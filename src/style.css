@@ -170,14 +170,14 @@ main {
   padding: 5px 0 5px 24px;
   margin-left: 13px;
 }
-.light {
+#mode .light {
   background: var(--bright);
   border-radius: 99px;
   width: 7px;
   height: 7px;
   box-shadow: 0 0 10px #4ee7c480;
 }
-.light.off {
+#mode .light.off {
   background: #fa946b;
 }
 .square {

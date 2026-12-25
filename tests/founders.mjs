@@ -26,6 +26,17 @@ try {
     await find('#loading').waitFor({state:'detached'})
     await page.context().setOffline(true)
     await page.evaluate(()=>document.fonts.ready)
+    // Home sets its theme on the root element. The status dot cannot style it.
+    for (const theme of ['dark','light']) {
+      await page.evaluate(theme=>{document.documentElement.className=theme},theme)
+      assert.equal(await find('html').evaluate(el=>el.offsetWidth),width)
+      assert(await find('#board').evaluate(el=>el.offsetWidth>innerWidth/2))
+      if (width>940) {
+        await find('#deskChat [data-do=chat]').click()
+        assert(await find('#chat-text').evaluate(el=>el===document.activeElement))
+        await find('#chat-text').blur()
+      }
+    }
     await snap('board')
     assert.equal(await find('#seats .portrait').count(),3)
     await find('[data-do=profile][data-id="1"]').click()
