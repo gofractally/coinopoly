@@ -13,8 +13,9 @@ const curve = { name: 'ECDH', namedCurve: 'P-256' }
 const lifetime = 90_000
 const fragment = 3500
 const keys = ['token', 'tokenId', 'ante', 'anteUnits', 'maxRounds', 'funded']
+const optionalRules = (s) => ['openingRoll', 'idleSeconds'].filter(k => s?.[k] !== undefined)
 const cfgOf = (s) => ({
-  ...Object.fromEntries(keys.map((k) => [k, s[k]])),
+  ...Object.fromEntries([...keys, ...optionalRules(s)].map((k) => [k, s[k]])),
   ...(s.earn === true ? { earn: true } : {}),
 })
 const exact = (obj, ...names) =>
@@ -33,7 +34,11 @@ export { validAccount, validInstance, validKey, exact, cfgOf, validTerms, json,
 function validTerms(s) {
   const earn = s?.earn === true
   return (
-    exact(s, ...(earn ? [...keys, 'earn'] : keys)) &&
+    exact(s, ...keys, ...(earn ? ['earn'] : []), ...optionalRules(s)) &&
+    (s.openingRoll === undefined || typeof s.openingRoll === 'boolean') &&
+    (s.idleSeconds === undefined || s.idleSeconds === 0 ||
+      (Number.isInteger(s.idleSeconds) && s.idleSeconds >= 75 && s.idleSeconds <= 3600)) &&
+    (!earn || !s.openingRoll) &&
     typeof s.funded === 'boolean' &&
     typeof s.token === 'string' &&
     /^[A-Z0-9.-]{1,16}$/.test(s.token) &&
@@ -48,7 +53,7 @@ function validTerms(s) {
     s.ante > 0 &&
     String(s.ante) === s.anteUnits &&
     Number.isInteger(s.maxRounds) &&
-    s.maxRounds >= 1 &&
+    (s.maxRounds >= 1 || (s.maxRounds === 0 && !earn && s.openingRoll === true && s.idleSeconds !== undefined)) &&
     s.maxRounds <= 32
   )
 }

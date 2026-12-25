@@ -252,7 +252,7 @@ export function createBoard(host, onPick) {
     return b
   })
   // The model belongs to the chosen piece. Its base always belongs to the seat.
-  const models = Array.from({ length: 7 }, (_, i) => {
+  const models = Array.from({ length: 8 }, (_, i) => {
       const model = makePiece(i)
       model.userData.piece = i
       return model
@@ -432,7 +432,7 @@ export function createBoard(host, onPick) {
         }
         d.top.needsUpdate = true
       }
-      d.side.color.set(t.owner === -1 ? '#494468' : colors[t.owner])
+      d.side.color.set(t.mortgaged ? '#716c78' : t.owner === -1 ? '#494468' : colors[t.owner])
     })
     const ds = s.dice[0] ? s.dice : [5, 3]
     ds.forEach((n, i) => drawDice(i, n))
@@ -624,14 +624,18 @@ export function createBoard(host, onPick) {
     rolling = true
     const start = dice.map((d) => d.quaternion.clone())
     sound('dice')
-    await animate(1050 * speed, (t) => {
+    await animate(1500 * speed, (t) => {
       flyby(t)
       s.dice.forEach((n, i) => drawDice(i, n, t, start[i]))
       render()
     })
     surface.dataset.faces = dice.map((d) => upFace(d.quaternion)).join(',')
+    if (prev.phase === 'order') {
+      rolling = false
+      return
+    }
     const i = prev.turn
-    const count = s.dice[0] + s.dice[1],
+    const count = s.card?.title === 'Double Spend Attack' ? 0 : s.dice[0] + s.dice[1],
       last = s.players[i].position,
       from = positions[i]
     if (from !== last || !prev.players[i].locked) {

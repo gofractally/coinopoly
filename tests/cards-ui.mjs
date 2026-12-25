@@ -37,7 +37,7 @@ try {
         assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
         if (
           [
-            'Market Crash',
+            'Market Crash','Lose Keys',
             'Block Found',
             'Double Spend',
             'Account Phished',
@@ -63,7 +63,7 @@ try {
     await click('Close')
     await page.locator('.tools [data-do=tiles]').click()
     await dialog.locator('[data-do=tile][data-id="14"]').click()
-    await click('See all nine Community cards')
+    await click('See all 9 Community cards')
     assert.equal(await dialog.locator('h3').innerText(), 'Block Found')
     assert.deepEqual(errors, [])
     console.log(

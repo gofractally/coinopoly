@@ -10,6 +10,10 @@ import assert from 'node:assert/strict'
 import { sdkImport } from '../tools/lab.mjs'
 
 function observeControls() {
+  if (!window.cryptopolyDock?.peer) {
+    top.postMessage({probe:'cryptopoly-missing-peer'}, '*')
+    return
+  }
   window.cryptopolyDock.ready.then(({ account }) => {
     const { port1, port2 } = new MessageChannel()
     port1.onmessage = ({ data: { id, selector, scroll } }) => {
@@ -42,6 +46,7 @@ function listen() {
   addEventListener(
     'message',
     (e) => {
+      if (e.data?.probe === 'cryptopoly-missing-peer') window.missingPeer = true
       if (e.data?.probe !== 'cryptopoly-ui' || !e.ports[0]) return
       const port = e.ports[0],
         pending = new Map()
@@ -103,6 +108,8 @@ const read = (user, selector = 'body', scroll = false) =>
 async function wait(user, selector, pattern) {
   const until = Date.now() + 20000
   while (Date.now() < until) {
+    if (await p.evaluate(() => window.missingPeer))
+      throw Error('This PsiDE preview does not expose the Home peer transport required for account invitations.')
     const m = await read(user, selector)
     if (m?.found && !m.disabled && (!pattern || pattern.test(m.text))) return m
     await p.waitForTimeout(100)
@@ -131,7 +138,7 @@ async function fill(user, selector, value) {
 async function next(selector, value) {
   if ((await read(alice, selector)).value === value) return
   await click(alice, selector)
-  await p.keyboard.type(value === 'earn' ? 'e' : value === 'sandbox' ? 'ps' : 'ch')
+  await p.keyboard.type(value === 'limit' ? 'f' : value === 'earn' ? 'e' : value === 'sandbox' ? 'ps' : 'ch')
   await p.waitForTimeout(140)
   assert.equal((await read(alice, selector)).value, value)
 }
@@ -169,6 +176,7 @@ try {
   await action(alice, 'mode-account')
   await next('#payment', earn ? 'earn' : 'sandbox')
   await fill(alice, '#opponent', 'bob')
+  if (!earn) await next('#finish', 'limit')
   await fill(alice, '#rounds', '1')
   if (!earn) {
     await wait(alice, '#token', /CHIPS/)
@@ -209,12 +217,11 @@ try {
     await screen('pay-' + user)
     await popup().locator('button.primary').click()
   }
-  await wait(alice, '[data-do=roll]')
+  await wait(alice, '#decision[data-phase=' + (earn ? 'roll' : 'order') + '] [data-do=roll]')
   await screen('board')
-  await action(bob, 'activity')
   await action(alice, 'roll')
   await Promise.all([alice, bob].map((user) => wait(user, '#receipt code', /#001/)))
-  await wait(bob, 'body', /rolled/)
+  if (!earn) await wait(bob, '#decision[data-phase=order] [data-do=roll]')
   if (earn) await Promise.all([alice, bob].map((u) => wait(u, '#powerStatus', /1\/2 proofs/)))
   await screen('roll')
   assert.deepEqual(errors, [])

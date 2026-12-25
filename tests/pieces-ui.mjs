@@ -15,7 +15,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
-    page.setDefaultTimeout(6000)
+    page.setDefaultTimeout(18000)
     if (!webgl)
       await page.addInitScript(() => {
         const get = HTMLCanvasElement.prototype.getContext
@@ -31,16 +31,16 @@ try {
     const snap = async (tag) =>
       directory && page.screenshot({ path: join(directory, width + '-' + tag + '.png') })
     const close = () => click('close', '.modal-head')
+    const labels = () =>
+      view('.seat').evaluateAll((els) =>
+        els.map((e) => e.querySelector('img')?.alt || e.querySelector('.who strong').textContent),
+      )
     try {
       await page.goto(pathToFileURL(resolve(file)).href)
       await view('#loading').waitFor({ state: 'detached' })
       await snap('board')
-      assert.deepEqual(await view('.seat img').evaluateAll((els) => els.map((e) => e.alt)), [
-        'Lambo',
-        'Anon',
-        'Doge',
-        'Rocket',
-      ])
+      assert.deepEqual(await labels(), ['Lambo', 'Bytemaster', 'Vitalik', 'CZ'])
+      assert.equal(await view('.seat .portrait').count(), 3)
       await click('tiles', '.tools')
       for (let i = 1; i <= 3; i++) {
         const node = view('dialog [data-do="tile"][data-id="' + i + '"]')
@@ -51,20 +51,54 @@ try {
       await snap('hive')
       await close()
       await click('new', 'header')
-      assert.equal(await view('.piece-choice').count(), 7)
+      assert.equal(await view('.piece-choice').count(), 8)
+      const pizza = view('button[data-do="piece"][data-id="7"]')
+      assert.match(
+        (await pizza.innerText()) +
+          ((await pizza.getAttribute('title')) || '') +
+          (await pizza.innerHTML()),
+        /Pizza/i,
+      )
       await view('button[data-do="piece"][data-id="4"]').click()
       await view('#preset').selectOption('ipo')
       await view('#count').selectOption('2')
+      assert.equal(await view('#lineup .portrait').count(), 1)
+      assert.equal(await view('#cast-1 option').count(), 6)
+      const opening = async () => {
+        // Ties need another opening roll. The other seat may start first.
+        await view('#round')
+          .filter({ hasText: /Opening/ })
+          .waitFor()
+        for (;;) {
+          const action = await page.waitForFunction(() => {
+            if (document.querySelector('#decision [data-do=readyIPOs]')) return 'done'
+            if (document.querySelector('#decision [data-do=decline]')) return 'decline'
+            if (
+              /Opening/.test(document.querySelector('#round').textContent) &&
+              document.querySelector('#decision [data-do=roll]:enabled')
+            )
+              return 'roll'
+          })
+          const type = await action.jsonValue()
+          await action.dispose()
+          if (type === 'done') return
+          const before = await view('#receipt code').textContent()
+          await click(type, '#decision')
+          await page.waitForFunction(
+            (prev) => document.querySelector('#receipt code').textContent !== prev,
+            before,
+          )
+        }
+      }
       await snap('pieces')
       await click('start', 'dialog')
       await view('.seat img[alt="Whale"]').waitFor()
-      assert.deepEqual(await view('.seat img').evaluateAll((els) => els.map((e) => e.alt)), [
-        'Whale',
-        'Lambo',
-      ])
+      assert.deepEqual(await labels(), ['Whale', 'Bytemaster'])
       const balance = async () =>
         Number((await view('.seat .amount .money').first().innerText()).replace(/[^0-9]/g, ''))
       assert.equal(await balance(), 595)
+      await opening()
+      const initial = await balance()
       await snap('practice')
       const tile = async () => {
         await click('shares', '.tabs')
@@ -79,7 +113,7 @@ try {
       for (let i = 2; i <= 5; i++) {
         await click('stake', 'dialog')
         await level(i)
-        assert.equal(await balance(), 595 - (i - 1) * 45)
+        assert.equal(await balance(), initial - (i - 1) * 45)
       }
       assert.equal(await view('dialog [data-do="stake"]').count(), 0)
       await snap('hub')
@@ -93,10 +127,14 @@ try {
       await view('#lotPrice').fill('75')
       await snap('lot')
       await click('ipo', 'dialog')
+      await view('#decision .auction-card').waitFor()
+      assert.equal(await view('#decision [data-do=raise]').count(), 0)
+      assert.match(await view('.bid-status').innerText(), /Your share lot/)
+      await snap('live-ipo')
       const ready = () => view('#decision [data-do="roll"]').waitFor({ timeout: 15000 })
       await ready()
       const after = await balance()
-      assert(after >= 490)
+      assert.equal(after, initial - 4 * 45 + 75)
       await tile()
       const shares = () => view('.dividend > b').allTextContents()
       assert.deepEqual(await shares(), ['70', '30'])
@@ -148,6 +186,7 @@ try {
       await view('#preset').selectOption('ipo')
       await view('#count').selectOption('2')
       await click('start', 'dialog')
+      await opening()
       await ready()
       await tile()
       await view('dialog .related [data-id="3"]').click()

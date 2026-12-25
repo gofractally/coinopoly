@@ -47,7 +47,20 @@ try {
     await p.locator('#offlineButton[data-ready=true]').waitFor()
     await p.locator('#loading').waitFor({ state: 'detached' })
   }
+  const checkpoint = async (p) => {
+    await p
+      .locator('#round')
+      .filter({ hasText: /Opening/ })
+      .waitFor()
+    assert.equal(await p.locator('.seat .portrait').count(), 3)
+    await p.locator('#receipt [data-do=proof]').click()
+    const hash = await p.locator('dialog[open] .hash').innerText()
+    assert.match(hash, /^[a-f0-9]{64}$/)
+    await p.locator('.modal-head [data-do=close]').click()
+    return hash
+  }
   await ready(page)
+  const hash = await checkpoint(page)
   const before = await page.evaluate(async () => {
     await caches.open('other-app')
     return caches.keys()
@@ -80,24 +93,36 @@ try {
   assert(res.fromServiceWorker())
   await page.locator('#offlineButton[data-ready=true]').waitFor()
   assert.equal(await page.title(), 'Cryptopoly')
+  assert.equal(await checkpoint(page), hash)
   await context.setOffline(false)
   mountPwa(assets, next)
   assert.equal(await upgrade(), 'installed')
   assert.equal(await page.title(), 'Cryptopoly')
   const client = await context.newPage()
   await client.goto(new URL('/observer', url).href)
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting)
+  // Wait for the replacement worker itself. The previous worker can
+  // still be "activated" for a short time after the last table closes.
+  const activated = await client.evaluateHandle(async (url) => {
+    const registration = await navigator.serviceWorker.getRegistration(url)
+    const next = registration.waiting
+    if (!next) throw Error('Missing waiting update')
+    const result = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Activation timed out')), 10000)
+      next.addEventListener('statechange', () => {
+        if (next.state === 'activated') {
+          clearTimeout(timer)
+          resolve(true)
+        }
+      })
+    })
+    return { result }
+  }, url)
   await page.close()
-  await client.waitForFunction(
-    async (url) => {
-      const reg = await navigator.serviceWorker.getRegistration(url)
-      return !reg.waiting && reg.active?.state === 'activated' && (await caches.keys()).length === 2
-    },
-    url,
-    { timeout: 6500 },
-  )
+  assert.equal(await activated.evaluate((value) => value.result), true)
+  await activated.dispose()
   await ready(client)
   assert.equal(await client.title(), 'Cryptopoly 2')
+  assert.equal(await checkpoint(client), hash)
   const keys = await client.evaluate(() => caches.keys())
   assert.deepEqual(
     keys.sort(),

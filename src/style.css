@@ -1603,7 +1603,7 @@ summary {
   width: 16px;
 }
 .piece-row {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 7px;
 }
 .piece-choice img {
@@ -1930,4 +1930,217 @@ summary {
 }
 @media(max-width:375px) {
   .nav:has(#screenMode) .help {display:none}
+}
+
+#seat-choices label {
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--seat-color);
+  min-width: 0;
+}
+#seat-choices small {
+  display: block;
+  color: #bdb9d9;
+  line-height: 1.45;
+  margin-top: 6px;
+  font-weight: 500;
+}
+#seat-choices select {
+  text-overflow: ellipsis;
+}
+.seat .model-name {
+  display: block;
+  color: #d2c7ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 670px) {
+  #seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .seat {
+    grid-template-columns: 43px minmax(0, 1fr);
+  }
+  .seat:has(.model-name) {
+    grid-template-rows: 38px 20px;
+  }
+  .seat .model-name {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+}
+
+#decision:has(.auction-card) {
+  z-index: 3;
+  top: 50%;
+  bottom: auto;
+  width: min(84%, 365px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(-50%, -50%);
+}
+.auction-card {
+  overflow: hidden;
+  border: 1px solid #595376;
+  border-top: 4px solid var(--lot-color);
+  border-radius: 16px;
+  background: #201c32;
+  box-shadow: 0 10px 32px #0e092c80;
+  color: #fcfaff;
+  text-align: left;
+}
+.lot-head { display: flex; align-items: center; gap: 12px; padding: 13px 17px 10px; }
+.lot-head img { flex: none; }
+.lot-head small { color: var(--lot-color); font-weight: 700; text-transform: uppercase; letter-spacing: 1.4px; font-size: 10px; }
+.lot-head h3 { margin: 2px 0; font: 700 23px/1.05 Space,sans-serif; }
+.lot-head span, .lot-details, .auction-card footer p { color: #d4cfe4; font-size: 12px; }
+.lot-stats { display: grid; grid-template-columns: repeat(3,1fr); margin: 0 16px; padding: 10px 0; border-block: 1px solid #484156; }
+.lot-stats dt { color: #c0b9d3; font-size: 11px; }
+.lot-stats dd { margin: 3px 0 0; font-size: 17px; font-weight: 700; }
+.lot-details { margin: 8px 16px 11px; line-height: 1.45; }
+.auction-card footer { padding: 10px 13px 13px; background: #171427; text-align: center; }
+.auction-card footer p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.auction-card .actions { gap: 8px; }
+.auction-card .actions :is(button,input,.waiting) { height: 40px; padding: 5px 13px; border-radius: 10px; font-size: 15px; }
+@media (max-width: 670px) {
+  .stage:has(.auction-card) { height: calc(75vw + 310px); }
+  .stage:has(.auction-card) #board { bottom: 310px; }
+  .stage:has(.auction-card) .tools { top: 6px; bottom: auto; }
+  #decision:has(.auction-card) { top: 100%; width: min(calc(100vw - 24px), 365px); transform: translateX(-50%); }
+}
+.auction-card .money { display: inline-flex; font-size: inherit; align-items: baseline; justify-content: flex-start; gap: 0.25em; }
+
+#table-tools:not([hidden]){display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;padding:10px 12px;border-bottom:1px solid var(--line)}
+#table-tools button{min-height:33px;flex:auto;font-size:12px;gap:6px;padding:6px 9px}
+#table-tools svg{width:15px;height:15px}
+#table-tools [data-do=trade]{background:#382b64;color:#d3c2ff}
+.pause-note{font-size:12px;width:100%;color:#ffdc87}
+#idle-ticker{color:#ffda91;background:#282138;border:1px solid #aa8255;font:700 14px Space,sans-serif;position:fixed;right:14px;bottom:16px;border-radius:16px;padding:8px 14px;pointer-events:none;z-index:18;font-variant-numeric:tabular-nums;box-shadow:0 6px 18px #09041699}
+#chat-log{overflow:auto;max-height:40vh;border-block:1px solid var(--line)}
+#chat-log strong{color:#a995ff;margin-right:8px}
+#decision:has(.offer-card){width:min(94%,410px);padding:0;border-radius:18px;max-height:84%;overflow:auto;top:50%;transform:translate(-50%,-50%);bottom:auto}
+.offer-card{padding:14px;background:#211c35;text-align:left}
+.deal-title{display:flex;justify-content:space-between;align-items:center;font-size:16px;gap:10px;overflow-wrap:anywhere}
+.deal-title b{color:#ffcf87;font-variant-numeric:tabular-nums}
+.deal-review{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin:12px 0}
+.deal-review section{border-radius:10px;background:#161429;padding:10px;overflow-wrap:anywhere;min-width:0}
+.deal-review strong{font-size:12px;color:#cbb2ff}
+.deal-review section+section strong{color:#60ecd4}
+.deal-review section div{display:flex;gap:6px;align-items:center;margin-top:5px}
+.offer-card .actions{margin-top:10px;gap:5px;flex-wrap:wrap}
+.offer-card button{padding:7px 10px;min-height:37px;font-size:13px}
+.offer-card .money{font-size:14px}
+.seat .retired{color:#edaa92}
+.modal-body .clock-help{font-size:12px}
+@media(max-height:860px) and (min-width:941px){.players .seat{min-height:54px} .players .heading{min-height:40px} #table-tools:not([hidden]){padding:6px 9px}}
+@media(max-width:670px){
+ .stage:has(.offer-card){height:calc(75vw + 300px)}
+ .stage:has(.offer-card) #board{bottom:300px}
+ .stage:has(.offer-card) .tools{top:6px;bottom:auto}
+ #decision:has(.offer-card){top:100%;width:min(calc(100vw - 20px),380px);transform:translateX(-50%);max-height:280px}
+ .deal-review section{max-height:125px;overflow:auto}
+}
+dialog:has(.trade-editor){width:min(690px,96vw)}
+.deal-sides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+.deal-leg{min-width:0;margin:0;padding:10px 14px 14px;border:1px solid #554470;border-radius:15px;background:#201c34}
+.deal-leg legend{font:700 16px Space,sans-serif;color:#c7abff;padding:0 6px}
+.deal-leg+fieldset{border-color:#305762;background:#182632}
+.deal-leg+fieldset legend{color:#62e5cd}
+.deal-asset{display:flex;gap:8px;align-items:center;border-top:1px solid #ffffff1c;margin:0;padding:10px 0;cursor:pointer}
+.deal-asset span{flex:1;overflow-wrap:anywhere}
+.deal-asset small{display:block;margin-top:3px;color:#bfb9d0;font-size:11px}
+.deal-asset input[type=number]{max-width:66px;margin:0;padding:7px;min-height:36px}
+.deal-asset:has(input:checked){color:#fff;background:#ffffff08}
+.deal-foot{position:sticky;bottom:0;background:#19192d;padding:13px 0 4px;text-align:center;color:#d0c7e8;font-size:13px}
+.trade-editor [data-offer-clock]{color:#ffcf87}
+@media(max-width:570px){.deal-sides{grid-template-columns:1fr}.deal-leg{padding:6px 12px 10px}.trade-editor label{margin-block:6px}}
+
+/* Static character art. Game pieces are kept separate on the board. */
+.portrait {
+  display:inline-block; flex:none; border-radius:50%; width:var(--size); height:var(--size);
+  background-image:var(--founders); background-size:300% 200%; background-repeat:no-repeat;
+  box-shadow:0 0 0 2px #ffffff26,0 4px 8px #07031255;
+}
+.seat .portrait { border:2px solid var(--player); }
+.founder-card { margin:4px 0 15px; padding:16px; background:#222138; border-radius:16px }
+.founder-card>div, .casting, .line-offline,.line-online { display:flex; gap:15px; align-items:center }
+.founder-card h3 { font-size:21px; margin:4px 0; line-height:1.15 }
+.founder-card small, .line-offline small,.line-online small { color:#c5bedc; font-size:11px }
+.founder-card b, #lineup b { color:var(--bright); letter-spacing:.04em }
+.founder-card summary, #lineup summary { color:#c5b6ff; cursor:pointer; font-size:13px; padding:4px 0 }
+.bio-links a { display:block; color:var(--bright); padding:5px; font-size:13px }
+.casting { align-items:flex-start; padding:9px 0; border-top:1px solid var(--line) }
+.casting .portrait { margin:4px 0 0 2px }
+.casting > div { flex:1; min-width:0 }
+.casting select { margin:0; padding:6px 10px; min-height:34px; font-size:14px }
+#chat-log p { color:#ece8ff; padding:7px 10px; line-height:1.45; overflow-wrap:anywhere }
+#chat-log p>span:last-child { min-width:0 }
+#chat-log p.line-online, #chat-log p.line-offline { background:#26243e; border-radius:12px; gap:10px; padding:12px }
+#chat-log p.line-online strong { color:var(--bright) }
+#chat-log p strong {color:#c9baff}
+label.chat-permission {display:flex;flex-direction:row;align-items:center;gap:10px}
+label.chat-permission input {width:18px;height:18px;margin:0;min-height:0;accent-color:#a18aff}
+#seats .rank {color:var(--player);font:700 12px Space;flex:none}
+#seats .rank:empty {display:none}
+.seat .who > div {gap:5px}
+@media(max-width:670px){.seat .who > div{gap:3px}.seat .who strong{font-size:12px}.seat .who .bot{display:none}}
+
+/* Desktop table. Keep the message composer mounted while using other panels. */
+#deskChat[hidden], #limit[hidden] { display: none; }
+@media (min-width: 941px) {
+  main:has(#deskChat:not([hidden])) {
+    grid-template-rows: minmax(0,1fr) clamp(119px,15dvh,174px);
+    row-gap: 10px;
+    padding-block: 14px;
+  }
+  main:has(#deskChat:not([hidden])) aside {grid-row: 1 / span 2; grid-column: 2}
+  #deskChat {
+    display: grid;
+    grid-template-columns: 140px minmax(0,1fr);
+    grid-column: 1;
+    grid-row: 2;
+    background:#18182c;
+    min-height:0;
+    overflow:hidden;
+    border-radius:17px;
+  }
+  #deskChat .chat-side {display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; border-right:1px solid var(--line)}
+  #deskChat .chat-side .quiet {color:#e1d7ff; min-height:26px; padding:4px; font-size:14px}
+  #deskChat .chat-side :is(small,[data-do=local-chat]) {color:#a7a5c7;font-size:12px}
+  #deskChat [data-do=local-chat] {border-color:#7f69b8}
+  #deskChat .chat-main, #peerChat {min-width:0; min-height:0; display:flex; flex-direction:column; gap:6px; padding:8px 13px 10px}
+  #deskChat #chat-log {scrollbar-width:thin; flex:1; border:0; display:flex; flex-direction:column; justify-content:safe end; gap:4px}
+  #deskChat #chat-log p {margin:0; font-size:13px; color:#d8d6ef; background:none; padding:2px 0; line-height:1.4}
+  #deskChat #chat-log br {display:none}
+  #deskChat #chat-log small {font-size:10px; color:#a09db7; margin:0 8px 0 0; vertical-align:middle}
+  #deskChat #chat-log p.line-online small {color:#79ebdd}
+  #deskChat #chat-log img {height:22px; width:22px}
+  #deskChat .desk-entry {display:flex; gap:9px}
+  #deskChat .desk-entry input {height:36px; min-width:0; flex:1; margin:0; padding:5px 12px; border-radius:10px; font:inherit; font-size:13px; background:#111022; border:1px solid #39374e; color:#fff}
+  #deskChat .desk-entry button {font-size:13px; padding:5px 14px; min-height:36px; border-radius:10px}
+  #deskChat .conversation {position:relative}
+  #deskChat .calltools {position:absolute; right:calc(100% + 14px); bottom:0; width:138px; background:none; border:0; justify-content:center; padding:0}
+  #deskChat:has(.conversation) .chat-side {justify-content:flex-start; padding-top:12px}
+  #deskChat .chatlines {padding:0 4px 5px}
+  #deskChat .writechat {margin:0; min-height:36px}
+}
+.auction-time {height:4px; background:#322c46; overflow:hidden}
+.auction-time:after {content:''; display:block; height:100%; background:var(--bright); transform-origin:left; transform:scaleX(var(--left,1)); transition:transform .25s linear}
+.auction-card .auction-floor {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px; text-align:left}
+.auction-floor .bid-info {font-size:12px; line-height:1.4; overflow-wrap:anywhere}
+.auction-floor .bid-info span {display:block; font-size:11px; color:#bbb9d1}
+.auction-floor .bid-info .money {display:inline-flex; color:white; font-size:inherit}
+.auction-floor [role=timer] {color:var(--bright); font-size:18px; font-variant-numeric:tabular-nums}
+.auction-floor [role=timer].urgent {color:#ffc88f}
+.auction-floor .bid-status {font-size:13px; color:#bba3ff}
+.auction-floor [data-do=raise] {touch-action:manipulation;white-space:nowrap}
+@media(max-width:670px){
+  .auction-card .auction-floor {grid-template-columns:minmax(0,1fr) auto; padding:7px 13px; gap:6px}
+  .auction-floor .actions {grid-row:2; grid-column:1 / -1; min-height:40px}
+  .auction-floor .actions button {flex:1}
+  .auction-floor .bid-info span {display:inline; margin-left:6px}
+  .lot-head {padding:9px 14px}
+  .lot-stats {padding:7px 0}
+  .lot-details {margin-block:6px}
 }

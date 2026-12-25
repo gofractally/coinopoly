@@ -389,7 +389,7 @@ export function canvasBoard(host, onPick) {
       if (key === tile.key) return
       tile.key = key
       tile.art = tileArt(id, t, s.players)
-      tile.edge = colors[t.owner] || '#524d73'
+      tile.edge = t.mortgaged ? '#716c78' : colors[t.owner] || '#524d73'
       changed = true
     })
     if (changed) drawTable()
@@ -422,15 +422,19 @@ export function canvasBoard(host, onPick) {
     previous = faces
     faces = s.dice.slice()
     sound('dice')
-    await animate(1050 * speed, (t) => {
+    await animate(1500 * speed, (t) => {
       flight = t
       draw()
     })
     surface.dataset.faces = faces.join(',')
+    if (prev.phase === 'order') {
+      busy = false
+      return
+    }
     const i = prev.turn,
       from = positions[i],
       final = s.players[i].position
-    const count = faces[0] + faces[1]
+    const count = s.card?.title === 'Double Spend Attack' ? 0 : faces[0] + faces[1]
     if (from !== final || !prev.players[i].locked) {
       const steps = count + Number(final !== (from + count) % BOARD.length)
       for (let j = 1; j <= steps; j++) {

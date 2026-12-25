@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MARKETS } from '../src/market.js'
 import {
-  BOARD, GROUPS, isAsset, createGame, legalActions, applyAction, botAction, availableBank,
+  BOARD, HISTORICAL_BOARD, GROUPS, isAsset, createGame, legalActions, applyAction, botAction, availableBank,
   rent, createIpoGame, sharesOf, splitShares, canIPO, BID_LIMIT, sellValue, minBid, stakeCost, unstakeValue, totalStaked, ownershipMasks, rankings
 } from '../src/engine.js'
 
@@ -101,7 +101,8 @@ test('board order, economy, default seats and group membership', () => {
     assert.throws(() => createGame(bad))
   }
   createGame(['🌕', '🔑'])
-  for (const rounds of [0,-1,33,2.5,null,NaN,Infinity,'12']) assert.throws(() => init(3, rounds))
+  assert.equal(init(3,0).maxRounds,0)
+  for (const rounds of [-1,33,2.5,null,NaN,Infinity,'12']) assert.throws(() => init(3, rounds))
 })
 
 test('strict actions, deterministic pure transitions, and no roll mutation', () => {
@@ -482,9 +483,9 @@ test('lock timeout, bail, even release, ordinary visits, bonuses and gas', () =>
 })
 
 test('each history deck draws its nine signed cards uniformly on each corresponding space', () => {
-  assert.deepEqual([4,14,36].map(i=>BOARD[i].name),['Chance','Community','Chance'])
-  assert.equal(new Set([...BOARD[4].cards,...BOARD[14].cards].map(c=>c.title)).size,18)
-  for (const space of BOARD.filter(t=>t.kind==='event')) {
+  assert.deepEqual([4,14,36].map(i=>HISTORICAL_BOARD[i].name),['Chance','Community','Chance'])
+  assert.equal(new Set([...HISTORICAL_BOARD[4].cards,...HISTORICAL_BOARD[14].cards].map(c=>c.title)).size,18)
+  for (const space of HISTORICAL_BOARD.filter(t=>t.kind==='event')) {
     const titles = space.cards.map(c=>c.title)
     assert.equal(titles.length,9)
     assert.ok(space.cards.every(c=>c.year>=2009 && c.year<=2025 && c.fact.length>35 && Object.isFrozen(c)))
@@ -553,7 +554,7 @@ test('historical draws move credits, reward stake levels and preserve the pot', 
     'UNI Airdrop':54, 'Bitcoin Faucet':-15, 'DAO Recovery':45,
     'Lost Hard Drive':-50, 'Bitcoin Pizza Day':-30, 'Gitcoin Grants':36,
   }
-  for (const space of [4,14]) for (const card of BOARD[space].cards) {
+  for (const space of [4,14]) for (const card of HISTORICAL_BOARD[space].cards) {
     const drawn = trigger(s,space,card.title)
     if (card.effect==='lock') {
       assert.equal(drawn.players[0].locked,true)

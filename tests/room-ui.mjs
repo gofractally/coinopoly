@@ -22,7 +22,7 @@ const pages = await Promise.all(
 )
 const [a, b] = pages
 const both = (fn) => Promise.all(pages.map(fn))
-const snapshot = (p, key) => dir && p.screenshot({ path: join(dir, key + '.png') })
+const snapshot = async (p, key) => dir && p.screenshot({ path: join(dir, key + '.png') })
 const click = (p, key, sel = 'dialog') =>
   p
     .locator(sel + ' [data-do="' + key + '"]:visible')
@@ -40,6 +40,19 @@ const practice = process.argv.includes('--practice')
 const cpl = process.argv.includes('--earn')
 if (cpl && process.argv.includes('--store'))
   await both((p) => p.setViewportSize({ width: 1280, height: 800 }))
+// A signed opening roll can change the first seat, and doubles keep the same seat.
+async function advanceTable() {
+  const controls = '#decision button:is([data-do=roll],[data-do=buy],[data-do=end]):enabled'
+  const p = await Promise.any(pages.map(async page => {
+    await page.locator(controls).first().waitFor()
+    return page
+  }))
+  const sequence = Number((await p.locator('#receipt code').innerText()).slice(1))
+  if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
+  await p.locator(controls).first().click()
+  const next = '#' + String(sequence + 1).padStart(3, '0')
+  await Promise.all(pages.map(page => page.locator('#receipt code').filter({hasText:next}).waitFor()))
+}
 const small = process.argv.includes('--small')
 try {
   await both(async (p, i) => {
@@ -127,6 +140,7 @@ try {
     await a.fill('#token', 'WAVE')
     await a.fill('#ante', '250')
   }
+  if (!cpl) await a.selectOption('#finish', 'limit')
   await a.fill('#rounds', '1')
   await a.locator('dialog [data-do=piece][data-id="4"]').click()
   await snapshot(a, 'host')
@@ -187,9 +201,9 @@ try {
   await click(a, 'ante')
   await click(b, 'ante')
   await both((p) => p.locator('dialog').waitFor({ state: 'hidden' }))
-  await both((p) => p.locator('aside .conversation').waitFor())
+  await both((p) => p.locator('.conversation:visible').waitFor())
   await once(b, 'Your roll!')
-  await a.locator('aside').getByText('Your roll!', { exact: true }).waitFor()
+  await a.getByText('Your roll!', { exact: true }).waitFor()
   await snapshot(a, 'playing')
   await both((p) => p.locator('[data-chat=leave]').click())
   await both((p) =>
@@ -202,12 +216,9 @@ try {
     approvals,
   )
   assert.deepEqual(approvals, practice || cpl ? [] : ['alice', 'bob'])
-  for (const p of pages) {
-    await click(p, 'roll', '#decision')
-    await p.locator('#decision button[data-do=buy],#decision button[data-do=end]').waitFor()
-    if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
-    if (await p.locator('#decision button[data-do=buy]').count()) await click(p, 'buy', '#decision')
-    await click(p, 'end', '#decision')
+  await a.locator('#decision[data-phase=' + (cpl ? 'roll' : 'order') + ']').waitFor()
+  while ((await a.locator('#decision').getAttribute('data-phase')) !== 'over') {
+    await advanceTable()
   }
   await both((p) => title(p, 'Game over'))
   await click(a, 'agree')

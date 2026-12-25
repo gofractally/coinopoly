@@ -1,3 +1,5 @@
+import { legalActions, auctionCanBid, auctionAsk } from './engine.js'
+import { startBotHistory, copyBotHistory } from './bot-history.js'
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 // One authoritative rules engine, whether all seats are local or held by
 // independent WebRTC peers. The UI only sees states signed by every seat.
@@ -11,6 +13,13 @@ export { verifyProof, calculatePayouts, termsId } from './receipts.js'
 const ZERO = '0'.repeat(64)
 const TIMEOUT = 300000
 const PREFIX='cryptopoly/v1/'
+const DEFAULT_IDLE_SECONDS=120
+const OFFER_SECONDS=30
+const AUCTION_SECONDS=7
+const CHAT_LIMIT=100
+const CHAT_LENGTH=240
+const idleAction=Object.freeze({order:'roll',roll:'roll',buy:'auction',auction:'pass',offer:'decline',end:'end'})
+const pauseIntents=new Set(['request','decline','resume'])
 const copy = x => structuredClone(x)
 const nativePower=!TEST_NETWORK && NATIVE_POWER===true
 const participant = (person, account, name, piece) => ({
@@ -21,7 +30,7 @@ const mask = (bits, i) => !!(bits & (1<<i))
 // Seat order decides conflicts. The host picks first, then every duplicate
 // takes the lowest remaining ID. A bot always requests the lowest ID.
 export function assignPieces(roster) {
-  const available=[0,1,2,3,4,5,6]
+  const available=[0,1,2,3,4,5,6,7]
   return roster.map(({piece})=>{
     check(validPiece(piece),'Invalid game piece in invitation')
     const index=available.indexOf(piece)
@@ -29,13 +38,35 @@ export function assignPieces(roster) {
   })
 }
 
+// Omitted fields stay absent in historical fixed-round invitations and saves.
+export function tableRules(options) {
+  const rules={}
+  if (options.openingRoll!==undefined) {
+    check(typeof options.openingRoll==='boolean','Invalid opening rules')
+    rules.openingRoll=options.openingRoll
+  }
+  const idle=options.idleSeconds
+  if (idle!==undefined) {
+    check(idle===0 || (Number.isInteger(idle) && idle>=75 && idle<=3600),
+      'Turn timer must be off or between 75 and 3600 seconds')
+    rules.idleSeconds=idle
+  }
+  return rules
+}
+
 export function tableOptions(options) {
   const maxRounds = options.maxRounds ?? 12
-  check(Number.isInteger(maxRounds) && maxRounds>0 && maxRounds<=32,'Use 1 to 32 rounds')
+  check(Number.isInteger(maxRounds) && maxRounds>=0 && maxRounds<=32,'Use elimination or 1 to 32 rounds')
+  const rules=tableRules({...options,maxRounds})
+  if(maxRounds===0) {
+    rules.openingRoll??=true
+    rules.idleSeconds??=DEFAULT_IDLE_SECONDS
+  }
   if (options.earn===true) {
+    check(maxRounds>0 && !rules.openingRoll,'Rewards require fixed rounds without opening rolls')
     check(!options.escrow && (options.token??'CPL')==='CPL' && (options.tokenId??0)===0 &&
       Number(options.ante??100000)===100000,'Rewards require a free CPL table')
-    return {token:'CPL',tokenId:0,ante:100000,anteUnits:'100000',maxRounds,funded:false,earn:true}
+    return {token:'CPL',tokenId:0,ante:100000,anteUnits:'100000',maxRounds,funded:false,earn:true,...rules}
   }
   const token = String(options.token ?? (options.tokenId!==undefined ? String(options.tokenId) : options.escrow?'PSI':'CREDITS')).trim().toUpperCase()
   const tokenId = Number(options.tokenId ?? (/^[1-9][0-9]*$/.test(token) ? token : 1))
@@ -48,7 +79,7 @@ export function tableOptions(options) {
   const legacyPSI = funded && tokenId===1 && token==='PSI'
   if (funded) check(legacyPSI || token===String(tokenId), 'Use the selected wallet token ID')
   const anteUnits = String(BigInt(ante)*(legacyPSI ? 10000n : 1n))
-  return {token,tokenId,ante,anteUnits,maxRounds,funded}
+  return {token,tokenId,ante,anteUnits,maxRounds,funded,...rules}
 }
 
 function makeTerms(cfg, roster, network, nonce) {
@@ -142,7 +173,7 @@ export async function recover(bundle,escrow,callbacks={}) {
   check(!Object.hasOwn(bundle.meta,'preset'),'A practice preset cannot use a wallet')
   check(!bundle.meta.earn && bundle.meta.terms.token!==0,'Free matches do not use escrow recovery')
   const {token,ante,maxRounds,terms}=bundle.meta
-  const s=makeSession({token,ante,maxRounds,tokenId:terms.token,escrow},callbacks,false,true)
+  const s=makeSession({token,ante,maxRounds,tokenId:terms.token,escrow,...tableRules(bundle.meta)},callbacks,false,true)
   await s.restore(copy(bundle))
   return s
 }
@@ -169,7 +200,7 @@ export async function restorePractice(callbacks={}) {
       !Object.hasOwn(bundle,'completion') && Array.isArray(names) && Array.isArray(seats) &&
       seats.length===names.length && terms.accounts.every((a,i)=>a===String(i+1)),
       'Invalid solo practice save')
-    const s=makeSession({names,piece:pieces[0],maxRounds,token,ante,tokenId:terms.token,preset,autoSave:true},callbacks,true)
+    const s=makeSession({names,piece:pieces[0],maxRounds,token,ante,tokenId:terms.token,preset,autoSave:true,tournament:saved.tournament===true,...tableRules(bundle.meta)},callbacks,true)
     await s.startLocal({store,bundle,seats})
     return s
   } catch (e) {
@@ -356,17 +387,257 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
   return {commit,receive,stop,settle,certificate:()=>copy(certificate)}
 }
 
+// Peer and mesh timers are local UI state. Only the subsequent legal
+// action enters the transcript. A pause never stops a ledger deadline.
+export function tableControls(s,{emit,send,direct,connected,state,closed,blocked,fail}) {
+  const local=s.local,me=()=>s.me
+  let idleUntil=0, idleFrozen=0, offerUntil=0, offerFrozen=0
+  let auctionUntil=0, auctionFrozen=0, intent=null
+  // A duel uses its public fields for invitations until prepare() supplies defaults.
+  if (s.group || s.recovery) s.idleSeconds??=DEFAULT_IDLE_SECONDS
+  Object.assign(s,{paused:false, pauseVotes:[], messages:[],
+    bidPending:false,raise,auctionRemaining,closeAuction,
+    idleRemaining,expireTurn,offerRemaining,expireOffer,requestPause,declinePause,resume,chat,chatActivity})
+  function commit() {
+    clearPause()
+    s.pauseVotes=s.state.players.map(()=>false)
+    resetIdle(false)
+    clearBid()
+    // Unsigned messages never start a clock. A new bid gets seven seconds
+    // only once every signature has been checked against the new state.
+    if (!inAuction()) auctionUntil=0
+    else if (!auctionUntil || state().action?.type==='raise')
+      auctionUntil=performance.now()+AUCTION_SECONDS*1000
+    offerUntil=s.state.phase==='offer' ? performance.now()+OFFER_SECONDS*1000 : 0
+  }
+  function inAuction() {
+    const snapshot=state()?.data.state
+    return snapshot?.phase==='auction' && snapshot.auction?.live===true && !s.finished
+  }
+  function auctionRemaining() {
+    if (!inAuction() || closed()) return 0
+    const ms=s.paused ? auctionFrozen : auctionUntil-performance.now()
+    return Math.ceil(Math.max(0,ms)/1000)
+  }
+  function clearBid() {
+    intent=null
+    s.bidPending=false
+  }
+  function available() {
+    return sidebandOpen() && inAuction() && (local || (s.ready && s.connected)) &&
+      !intent && !s.paused && !s.busy && !blocked() && !s.exitVotes[me()]
+  }
+  function eligible(bidder,price) {
+    return available() && auctionRemaining()>0 && Number.isInteger(bidder) &&
+      auctionCanBid(state().data.state,bidder) && price===auctionAsk(state().data.state)
+  }
+  // Bind a tap to one exact signed parent. Only the turn owner proposes.
+  // Losing a race clears the losing tap on commit, never at the new ask.
+  async function place(bidder,price) {
+    const {proof,data}=state()
+    const vote=intent={parent:proof.hash,bidder,price}
+    s.bidPending=true
+    try {
+      if (local || data.state.actor===me()) await s.play({type:'raise',bidder,price})
+      else {
+        direct(data.state.actor,{type:'bid-intent',parent:vote.parent,price})
+        emit('clock')
+      }
+      return true
+    } catch(e) {
+      if (intent===vote) clearBid()
+      throw e
+    }
+  }
+  async function raise(bidder,price) {
+    check(local || bidder===me(),'Bid only from your own seat')
+    if (!eligible(bidder,price)) return false
+    return place(bidder,price)
+  }
+  async function closeAuction() {
+    if (!available() || auctionRemaining()>0 || (!local && state().data.state.actor!==me())) return false
+    await s.play({type:'closeAuction'})
+    return true
+  }
+  function checkBid(action) {
+    check(intent && intent.parent===state().proof.hash && intent.bidder===action.bidder &&
+      intent.price===action.price,'A bid requires the bidder’s consent at this price')
+  }
+  async function checkProposal(action) {
+    if (action.type==='raise' && action.bidder===me()) checkBid(action)
+    // Honest peers can complete a signature exchange a little later than
+    // the auctioneer. Wait out that difference before co-signing a close.
+    if (action.type==='closeAuction' && inAuction()) {
+      const delay=auctionUntil-performance.now()
+      if (delay>0) await new Promise(resolve=>setTimeout(resolve,Math.ceil(delay)))
+      check(!s.paused && !closed() && s.connected && !s.deadline,'Cannot close this auction')
+    }
+  }
+  function chatActivity(seat) {
+    if (sidebandOpen() && seat===state().data.state.actor) resetIdle()
+  }
+  function checkAction(action) {
+    if (action.type==='raise') checkBid(action)
+    if (action.type==='closeAuction')
+      check(Object.keys(action).length===1 && !intent && inAuction() && auctionRemaining()===0,'The auction is still open')
+    if (state().data.state.phase==='offer' && ['accept','counter'].includes(action.type))
+      check(offerRemaining()>0,'The offer expired')
+    if (!local && s.pauseVotes[me()]) sendPause('decline')
+  }
+  function receive(i,m) {
+    if (m.type==='bid-intent') {
+      // i comes from the authenticated data channel, never the payload.
+      // Do not await an acknowledgement inside the inbound packet queue.
+      if (inAuction() && state().data.state.actor===me() && state().proof.hash===m.parent &&
+          eligible(i,m.price)) void place(i,m.price).catch(fail)
+      else if (hex32(m.parent) && s.connected) direct(i,{type:'bid-rejected',parent:m.parent})
+      return true
+    }
+    if (m.type==='bid-rejected') {
+      if (intent && i===state().data.state.actor && m.parent===intent.parent) {
+        clearBid()
+        emit('clock')
+      }
+      return true
+    }
+    if (m.type!=='chat' && m.type!=='pause') return false
+    check(m.seat===i && hex32(m.parent),'Unexpected message sender or state')
+    if (!sidebandOpen() || m.parent!==state().proof.hash) return true
+    if (m.type==='chat') addChat(i,chatText(m.text))
+    else {
+      check(pauseIntents.has(m.intent),'Invalid pause request')
+      if (m.intent!=='request' || (!s.busy && !blocked())) pauseIntent(i,m.intent)
+    }
+    return true
+  }
+  function idleRemaining() {
+    if (!s.idleSeconds || !state() || s.state.phase==='over' || s.finished || closed()) return 0
+    const ms = s.paused ? idleFrozen : idleUntil - performance.now()
+    return Math.ceil(Math.max(0, ms) / 1000)
+  }
+
+  function offerRemaining() {
+    if (s.state?.phase!=='offer' || s.finished || closed()) return 0
+    const ms=s.paused ? offerFrozen : offerUntil-performance.now()
+    return Math.ceil(Math.max(0,ms)/1000)
+  }
+
+  function resetIdle(notify=true) {
+    const duration=s.idleSeconds*1000
+    if (s.paused) idleFrozen=duration
+    else idleUntil=performance.now()+duration
+    if (notify) emit('clock')
+  }
+
+  function clearPause() {
+    s.pauseVotes.fill(false)
+    if (s.paused) {
+      const now=performance.now()
+      idleUntil=now+idleFrozen
+      if (s.state?.phase==='offer') offerUntil=now+offerFrozen
+      if (inAuction()) auctionUntil=now+auctionFrozen
+    }
+    idleFrozen=offerFrozen=auctionFrozen=0
+    s.paused=false
+  }
+
+  function pauseIntent(seat,intent) {
+    if (intent==='request') {
+      s.pauseVotes[seat]=true
+      if (!s.paused && (local || s.pauseVotes.every((vote,i)=>vote || s.state.players[i].out))) {
+        const now=performance.now()
+        idleFrozen=Math.max(0,idleUntil-now)
+        offerFrozen=Math.max(0,offerUntil-now)
+        auctionFrozen=Math.max(0,auctionUntil-now)
+        s.paused=true
+      }
+    } else clearPause()
+    emit('clock')
+  }
+
+  function sidebandOpen() {
+    return state() && s.state.phase!=='over' && !closed() && !s.finished && !s.recovery && !s.deadline
+  }
+
+  function sendPause(intent) {
+    if (!local) {
+      connected()
+      send({type:'pause',parent:state().proof.hash,seat:me(),intent})
+    }
+    pauseIntent(me(),intent)
+  }
+  function requestPause() {
+    check(sidebandOpen() && !s.busy && !blocked(),
+      'Wait for the pending move or complete settlement')
+    if (!s.pauseVotes[me()]) sendPause('request')
+  }
+  function declinePause() {
+    check(sidebandOpen() && !s.paused && s.pauseVotes.some(Boolean),'No pending pause request')
+    sendPause('decline')
+  }
+  function resume() {
+    check(sidebandOpen() && s.paused,'The table is not paused')
+    sendPause('resume')
+  }
+
+  function chatText(text) {
+    check(typeof text==='string' && text.length<=CHAT_LENGTH && text.trim() &&
+      !/[\x00-\x1f\x7f-\x9f]/.test(text), 'Enter a message of 1 to 240 characters on one line')
+    return text.trim()
+  }
+  if (local) s.botReply = (seat,text,online=false) => {
+    if (sidebandOpen() && seat!==me() && s.state.players[seat] && !s.state.players[seat].out)
+      addChat(seat,chatText(text),{online:!!online})
+  }
+  function addChat(seat,text,reply) {
+    if (s.messages.length>=CHAT_LIMIT) s.messages.shift()
+    s.messages.push({seat,text,...reply})
+    if (!reply && seat===state().data.state.actor) resetIdle(false)
+    emit('chat')
+    if (!reply && seat===state().data.state.actor) emit('clock')
+  }
+  function chat(input) {
+    check(sidebandOpen(),'Chat is available during play')
+    const text=chatText(input)
+    if (!local) {
+      connected()
+      send({type:'chat',parent:state().proof.hash,seat:me(),text})
+    }
+    addChat(me(),text)
+  }
+
+  async function expireTurn() {
+    if (inAuction() || (!local && !s.connected) || s.funded || s.earn || blocked() || !sidebandOpen() || !s.idleSeconds || s.paused || s.busy ||
+        state().data.state.actor!==me() || idleRemaining()>0) return false
+    const snapshot=state().data.state
+    const action=legalActions(snapshot).find(a=>a.type===idleAction[snapshot.phase])
+    if (!action) return false
+    await s.play(action)
+    return true
+  }
+
+  async function expireOffer() {
+    if (!sidebandOpen() || s.paused || s.busy || blocked() ||
+        (!local && (!s.connected || state().data.state.actor!==me())) ||
+        state().data.state.phase!=='offer' || offerRemaining()>0) return false
+    await s.play({type:'decline'})
+    return true
+  }
+
+  return {commit,checkAction,checkProposal,receive,clearPause,clearBid}
+}
+
 function makeSession(options,callbacks,local,recovery=false) {
   const {escrow,preset,rewards}=options
   check(preset===undefined || (preset==='ipo' && local && !escrow),'The IPO preset requires local practice')
   const preferredPiece=options.piece===undefined ? 0 : options.piece
-  check(validPiece(preferredPiece),'Choose a game piece from 0 to 6')
+  check(validPiece(preferredPiece),'Choose a game piece from 0 to 7')
   let cfg=tableOptions(options)
   const ledger=cfg.earn ? rewards : escrow
   if (cfg.earn) check(!local && !recovery && (TEST_NETWORK || nativePower) && rewards?.enroll && rewards?.attest,
     'Free CPL rewards require a named PsiDE test table')
   const s = {
-    ...cfg, me:0, local, recovery, preset, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
+    ...cfg, me:0, local, recovery, preset, tournament:local && options.tournament===true, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
     exitVotes:[], responded:[], evidence:null, terms:null, payouts:[], settlementBalances:null, stateHash:null, room:null, error:'',
     deadline:null, busy:false, finished:false, status:local?'Preparing practice':'Waiting for a peer',
     checkedIn:[false,false],checkIn,invite,join,connect,accept,fund,play,exit,declineExit,dispute,submit,finalize,claim,cancel,refresh,close,
@@ -479,7 +750,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     const names=roster.map(p=>p.name)
     if (!local) check(names.every(name=>typeof name==='string' && !/[<>]/.test(name)),'Invalid player name')
     const pieces=assignPieces(roster)
-    meta={terms,publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,token:cfg.token,ante:cfg.ante}
+    meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,token:cfg.token,ante:cfg.ante}
     if (cfg.earn) meta.earn=true
     if (s.asset) meta.asset=copy(s.asset)
     if (s.introduction) {
@@ -492,7 +763,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     genesis=await initial(meta)
     // Bind human-facing terms and rules to the transport check as well.
     challenge=await sha(canonical({sessionId,genesis:genesis.proof.hash}))
-    Object.assign(s,cfg,{names:[...names],pieces:Object.freeze([...pieces]),terms:copy(terms),sessionId,accepted:names.map(()=>local),
+    Object.assign(s,cfg,{idleSeconds:cfg.idleSeconds??DEFAULT_IDLE_SECONDS,openingRoll:!!cfg.openingRoll,names:[...names],pieces:Object.freeze([...pieces]),terms:copy(terms),sessionId,accepted:names.map(()=>local),
       exitVotes:names.map(()=>false),responded:names.map(()=>false)})
     if (cfg.earn) work=rewardSession({
       s,callbacks,rewards,terms,rounds:cfg.maxRounds,seat:me(),key:privates[me()].sign,publicKeys,
@@ -531,15 +802,31 @@ function makeSession(options,callbacks,local,recovery=false) {
       // Rebuilding the roster checks every seed commitment, public key,
       // piece, account and option. Also test possession of each private key.
       check(canonical(meta)===canonical(bundle.meta),'Saved practice roster differs')
-      const head=await replay(bundle,sessionId)
+      const head=await replay(bundle,sessionId,{history:true})
       s.legacyBoard=head.data.boardHash===LEGACY_BOARD_HASH
+      // A private renewal seed must reproduce the commitment agreed before
+      // each rollover, including a pending epoch that has not started yet.
+      const renewals=[]
+      let index=0
+      for(const item of bundle.history) if(item.action?.type==='roll') {
+        if(item.reveals[0]?.next) renewals.push({index,values:item.reveals})
+        index++
+      }
+      await Promise.all(privates.map(async(p,i)=>{
+        check((soloKeys[i].renewals?.length??0)===renewals.length,'Missing saved dice renewal')
+        for(const {index,values} of renewals)
+          check((await p.reveal(index)).next===values[i].next,'Saved dice renewal differs')
+      }))
       const test=random()
       await Promise.all(privates.map(async(p,i)=>
         checkPing(publicKeys[i],sessionId,test,await signPing(p.sign,sessionId,test))))
       history=bundle.history.slice(0,-1).map(({action,reveals,signatures})=>({action,reveals,signatures}))
       commit(head,null)
       s.status='Practice'
-    } else await signLocal(genesis,'start')
+    } else {
+      startBotHistory(genesis.data.state)
+      await signLocal(genesis,'start')
+    }
     delete s.startLocal
   }
 
@@ -549,7 +836,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     if (soloStore) {
       try {
         const bundle={format:'cryptopoly/v1',meta,history:[...history,entry(next)],proof:next.proof}
-        await soloStore.write(bundle,soloKeys,current?.proof.hash)
+        await soloStore.write(bundle,soloKeys,current?.proof.hash,s.tournament)
         if (next.proof.final) closeSave()
       } catch { saveFailed() }
     }
@@ -569,9 +856,11 @@ function makeSession(options,callbacks,local,recovery=false) {
     history.push(entry(next))
     s.evidence=copy(p)
     s.state=copy(next.data.state)
+    if (local) copyBotHistory(next.data.state,s.state)
     s.lastAction=copy(next.action)
     s.stateHash=p.hash
     s.finished=p.final
+    clocks.commit()
     payoutView(p.balances)
     s.busy=false
     s.error=''
@@ -607,6 +896,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     channel.send(JSON.stringify({ ...payload, table:challenge }))
   }
   function disconnected(reason) {
+    clocks.clearBid()
     clearInterval(heartbeat)
     s.social?.stop()
     s.connected=false
@@ -707,7 +997,9 @@ function makeSession(options,callbacks,local,recovery=false) {
     const offer=unpack(text,'offer')
     check(cfg.funded===offer.cfg?.funded && !!cfg.earn===!!offer.cfg?.earn,
       'The invitation and table must use the same practice or wallet mode')
+    const requireOrder=cfg.openingRoll
     cfg=tableOptions({...offer.cfg,escrow})
+    check(!requireOrder || cfg.openingRoll,'Ask the host to create a new table with opening rolls')
     check(canonical(cfg)===canonical(offer.cfg),'Mismatched table settings')
     s.me=1
     nonce=offer.nonce
@@ -798,8 +1090,12 @@ function makeSession(options,callbacks,local,recovery=false) {
   }
 
   let pending=null
+  const clocks=tableControls(s,{emit,send,direct:(_,m)=>send(m),fail,connected:requireConnected,
+    state:()=>current, closed:()=>closed,
+    blocked:()=>!!(pending || awaitingRoll || election || signingExit)})
   function canMove() {
     ensureOpen()
+    check(!s.paused,'Resume play first')
     check(!recovery && current && !s.busy && !s.deadline && !pending && !awaitingRoll && !election && !signingExit,
       'Wait for the pending move or complete settlement')
   }
@@ -807,8 +1103,9 @@ function makeSession(options,callbacks,local,recovery=false) {
     canMove()
     const action=copy(input)
     check(action && action.type!=='exit' && !Object.hasOwn(action,'dice'),'The table generates its own dice')
+    clocks.checkAction(action)
     const isRoll=action.type==='roll'
-    if (isRoll) check(Object.keys(action).length===1 && current.data.state.phase==='roll','Cannot roll now')
+    if (isRoll) check(Object.keys(action).length===1 && ['order','roll'].includes(current.data.state.phase),'Cannot roll now')
     if (!local) {
       requireConnected()
       check(current.data.state.actor===me(),'Wait for your turn')
@@ -818,9 +1115,9 @@ function makeSession(options,callbacks,local,recovery=false) {
     try {
       const reveals=[]
       if (isRoll) {
-        if (local) reveals.push(...privates.map(p=>p.reveal(current.data.rolls)))
+        if (local) reveals.push(...await Promise.all(privates.map(p=>p.reveal(current.data.rolls))))
         else {
-          reveals[me()]=privates[me()].reveal(current.data.rolls)
+          reveals[me()]=await privates[me()].reveal(current.data.rolls)
           send({type:'roll',parent,value:reveals[me()]})
           reveals[other()]=await waitFor(waits,'roll')
         }
@@ -871,6 +1168,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     if (s.finished) return
     const p=current.proof
+    if (clocks.receive(i,m)) return
     if (['exit','continue'].includes(m.type) && m.parent!==p.hash) return // A move crossed an exit request.
     check(m.parent===p.hash,'Stale game state')
     if (m.type==='dispute') {
@@ -903,7 +1201,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     if (m.type==='reveal') {
       check(waits.has('roll') && current.data.state.actor===me(),'Unexpected dice response')
-      await checkReveal(current.data.heads[i],m.value)
+      await checkReveal(current.data.heads[i],m.value,current.data.rolls)
       waits.get('roll')(m.value)
       return
     }
@@ -917,21 +1215,27 @@ function makeSession(options,callbacks,local,recovery=false) {
       waits.get('ack')?.(true)
       return
     }
-    check(!s.deadline && !s.busy && !pending && !election && current.data.state.actor===i,'Unexpected peer move')
+    check(!s.paused && !s.deadline && !s.busy && !pending && !election && current.data.state.actor===i,'Unexpected peer move')
     if (m.type==='roll') {
-      check(current.data.state.phase==='roll' && !awaitingRoll,'Unexpected roll')
-      await checkReveal(current.data.heads[i],m.value)
-      const value=privates[me()].reveal(current.data.rolls)
+      check(['order','roll'].includes(current.data.state.phase) && !awaitingRoll,'Unexpected roll')
       awaitingRoll=[]
-      awaitingRoll[me()]=value
-      awaitingRoll[i]=m.value
-      send({type:'reveal',parent:p.hash,value})
+      try {
+        await checkReveal(current.data.heads[i],m.value,current.data.rolls)
+        const value=await privates[me()].reveal(current.data.rolls)
+        awaitingRoll[me()]=value
+        awaitingRoll[i]=m.value
+        send({type:'reveal',parent:p.hash,value})
+      } catch (e) {
+        awaitingRoll=null
+        throw e
+      }
       return
     }
     check(m.type==='propose' && m.action?.type!=='exit' && (m.action?.type==='roll')===!!awaitingRoll,
       'Unexpected proposal')
     s.busy=true
     try {
+      await clocks.checkProposal(m.action)
       const next=await advance(current,m.action,awaitingRoll||[])
       check(canonical(next.action)===canonical(m.action),'Incorrect roll')
       await checkSignature(publicKeys[i],next.proof,m.sig)
@@ -998,7 +1302,10 @@ function makeSession(options,callbacks,local,recovery=false) {
     if (quiet===true && canonical(room)===canonical(s.room)) return room
     const keepDeadline=s.room?.deadline===room.deadline && s.room?.status===room.status
     s.room=room
-    if(['disputed','cancelled','settled'].includes(room.status))s.social?.stop()
+    if(['disputed','cancelled','settled'].includes(room.status)){
+      clocks.clearPause()
+      s.social?.stop()
+    }
     s.accepted=s.names.map((_,i)=>mask(room.joined,i))
     s.responded=s.names.map((_,i)=>mask(room.responded,i))
     if (!keepDeadline && !cfg.earn) s.deadline=['disputed','lobby'].includes(room.status) ? Date.now()+1000*(room.deadline-now) : null
@@ -1054,6 +1361,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     if (s.connected && s.room?.status==='settled') send({type:'settled'})
   }
   function openDispute(i,newer=false) {
+    clocks.clearPause()
     work?.stop('Only a completed game earns CPL')
     if (s.deadline && Date.now()>=s.deadline) throw new Error('The response window has ended')
     if (!s.deadline || newer) s.deadline=Date.now()+TIMEOUT
@@ -1084,6 +1392,8 @@ function makeSession(options,callbacks,local,recovery=false) {
     const candidate=copy(bundle)
     check(candidate?.meta?.preset===preset && (!preset || local),'The practice preset differs from this table')
     const next=await replay(candidate,sessionId)
+    check(candidate.meta.maxRounds===meta.maxRounds && canonical(tableRules(candidate.meta))===canonical(tableRules(meta)),
+      'The table rules differ')
     check(canonical(candidate.meta.pieces)===canonical(meta.pieces),'The game pieces differ from this table')
     check(!current || next.proof.sequence>=current.proof.sequence,'Stale evidence')
     check(next.proof.sequence!==current?.proof.sequence || next.proof.hash===current.proof.hash,'Conflicting evidence')

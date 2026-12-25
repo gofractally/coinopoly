@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { practice, peer, recover, verifyProof, calculatePayouts, termsId } from '../src/protocol.js'
-import { BOARD, GROUPS, applyAction, botAction, createGame, legalActions } from '../src/engine.js'
+import { BOARD, HISTORICAL_BOARD, GROUPS, applyAction, botAction, createGame, legalActions } from '../src/engine.js'
 import { BOARD_VERSION } from '../src/market.js'
 import { sha, canonical, initial, replay, newSeat, importKeys, signCompletion, checkCompletion } from '../src/receipts.js'
 import { CHAIN_ID, TEST_NETWORK } from '../src/network.js'
@@ -19,14 +19,17 @@ test('signed genesis binds the market snapshot, all spaces and color groups', as
   assert.equal(data.state.tiles.length,BOARD.length)
   const digest = (version,board,groups) =>
     sha('cryptopoly/board/v1|'+canonical({version,board,groups}))
-  assert.equal(data.boardHash,await digest(BOARD_VERSION,BOARD,GROUPS))
-  assert.notEqual(data.boardHash,await digest('next-'+BOARD_VERSION,BOARD,GROUPS))
-  assert.notEqual(data.boardHash,await digest(BOARD_VERSION,BOARD,GROUPS.slice().reverse()))
+  assert.equal(data.boardHash,await digest(BOARD_VERSION,HISTORICAL_BOARD,GROUPS))
+  const modern=await initial({...meta,openingRoll:true})
+  assert.equal(modern.data.boardHash,await digest(BOARD_VERSION,BOARD,GROUPS))
+  assert.notEqual(modern.data.boardHash,data.boardHash)
+  assert.notEqual(modern.data.boardHash,await digest('next-'+BOARD_VERSION,BOARD,GROUPS))
+  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,BOARD,GROUPS.slice().reverse()))
   const repriced=BOARD.map(t=>t.id===1 ? {...t,price:t.price+20} : t)
-  assert.notEqual(data.boardHash,await digest(BOARD_VERSION,repriced,GROUPS))
+  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,repriced,GROUPS))
   const changedDeck=structuredClone(BOARD)
   changedDeck[14].cards[0].amount++
-  assert.notEqual(data.boardHash,await digest(BOARD_VERSION,changedDeck,GROUPS))
+  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,changedDeck,GROUPS))
   assert.equal(proof.hash,match.evidence.hash)
   const header={session:proof.session,sequence:0,previous:null,action:null,data}
   assert.equal(proof.hash,await sha('cryptopoly/state/v1|'+canonical(header)))
@@ -36,9 +39,9 @@ test('signed genesis binds the market snapshot, all spaces and color groups', as
 
 test('piece preferences are unique and covered by every signature',async()=>{
   const names=['Owner','One','Two','Three']
-  for (const piece of [0,1,2,3,4,5,6]) {
+  for (const piece of [0,1,2,3,4,5,6,7]) {
     const s=await practice({names,piece})
-    const expected=[piece,...[0,1,2,3,4,5,6].filter(id=>id!==piece)].slice(0,names.length)
+    const expected=[piece,...[0,1,2,3,4,5,6,7].filter(id=>id!==piece)].slice(0,names.length)
     assert.deepEqual(s.pieces,expected)
     const genesis=s.export()
     assert.deepEqual(genesis.meta.pieces,expected)
@@ -55,13 +58,13 @@ test('piece preferences are unique and covered by every signature',async()=>{
     assert.deepEqual(s.export().meta.pieces,expected)
   }
   await assert.rejects(practice({names:[...names,'Fifth seat'],piece:4}),/four/)
-  for (const piece of [-1,7,'1',null,1.5,NaN]) {
+  for (const piece of [-1,8,'1',null,1.5,NaN]) {
     assert.throws(()=>peer({piece}),/piece/)
     await assert.rejects(practice({piece}),/piece/)
   }
   const ordinary=await practice({names:names.slice(0,2)})
   assert.deepEqual(ordinary.pieces,[0,1])
-  for (const ids of [null,[],[0],[0,0],[1,7],[1,-1],[0,1,2],['0',1],[null,1]]) {
+  for (const ids of [null,[],[0],[0,0],[1,8],[1,-1],[0,1,2],['0',1],[null,1]]) {
     const file=ordinary.export()
     file.meta.pieces=ids
     await assert.rejects(verifyProof(file),/piece/)

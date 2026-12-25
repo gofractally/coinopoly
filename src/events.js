@@ -7,7 +7,7 @@ const deck = (rows) =>
     ),
   )
 
-export const chance = deck([
+export const historicalChance = deck([
   [
     'Double Spend',
     2019,
@@ -80,6 +80,16 @@ export const chance = deck([
     10,
   ],
 ])
+export const chance = Object.freeze([...historicalChance,...deck([
+  [
+    'Lose Keys',
+    2013,
+    'James Howells says he accidentally discarded a hard drive holding his Bitcoin private key.',
+    'lock-keyhole',
+    'lock',
+  ],
+])])
+
 export const community = deck([
   [
     'Block Found',
@@ -156,12 +166,12 @@ export const community = deck([
   ],
 ])
 
-export function cardRule({ effect, amount, rate }) {
+export function cardRule({ effect, amount, rate }, {coldStorage=true}={}) {
   switch (effect) {
     case 'moon':
       return 'Fly straight to The Moon. No Block Reward for the flight.'
     case 'lock':
-      return 'Move to Validator Jail. Pay 25 next turn or roll an even total to move.'
+      return 'Move to ' + (coldStorage ? 'Cold Storage' : 'Validator Jail') + '. Pay 25 next turn or roll an even total to move.'
     case 'block':
       return 'Collect 50 credits from the bank. Other players share any shortfall from their cash.'
     case 'staking':
@@ -177,4 +187,21 @@ export function cardRule({ effect, amount, rate }) {
     case 'loss':
       return `Lose ${amount} credits.`
   }
+}
+
+// Pair favorable and adverse cards within each historical deck. The Rocket
+// card is neutral, so its flight is equally available at every position.
+const chancePairs = [7, 2, 1, 5, 3, 3, 6, 0, 2, 7]
+const communityPairs = [1, 0, 4, 5, 2, 3, 8, 4, 6]
+const favorable = new Set(['gain','staking','collect','block'])
+
+export function adjustEventIndex(cards,index,rank,count,rollData) {
+  if (count < 2 || rank < 0 || (rank !== 0 && rank !== count-1) || cards[index].effect === 'moon') return index
+  if ((rank === 0) !== favorable.has(cards[index].effect)) return index
+  let mix = rollData[0]
+  for (const value of rollData.slice(1)) mix = Math.imul(mix,16777619) ^ value
+  mix = Math.imul(mix ^ (mix >>> 16),0x45d9f3b)
+  mix = Math.imul(mix ^ (mix >>> 16),0x45d9f3b)
+  if (((mix ^ (mix >>> 16)) >>> 0) % 10 !== 0) return index
+  return (cards === chance || cards === historicalChance ? chancePairs : communityPairs)[index]
 }

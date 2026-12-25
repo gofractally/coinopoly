@@ -35,6 +35,7 @@ async function table() {
     await p.locator('#payment').selectOption('sandbox')
     await p.locator('#name').fill(i ? 'Bob' : 'Alice')
   }
+  await host.selectOption('#finish', 'limit')
   await host.locator('#rounds').fill('1')
   await host.locator('#token').selectOption('1')
   await host.locator('#ante').fill('1')
@@ -68,12 +69,35 @@ async function table() {
   assert.equal(approvals.length, before + 2)
   assert.equal(approvals.at(-1), approvals.at(-2))
 }
-async function turn(p) {
-  await click(p, 'roll', '#decision')
-  await p.locator('#decision button[data-do="buy"],#decision button[data-do="end"]').waitFor()
+let auctionTested = false
+// A signed opening roll can change the first seat, and doubles keep the same seat.
+async function advanceTable() {
+  const controls = '#decision button:is([data-do=roll],[data-do=buy],[data-do=end]):enabled'
+  const p = await Promise.any(pages.map(async page => {
+    await page.locator(controls).first().waitFor()
+    return page
+  }))
+  const sequence = Number((await p.locator('#receipt code').innerText()).slice(1))
   if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
-  if (await button(p, 'buy', '#decision').count()) await click(p, 'buy', '#decision')
-  await click(p, 'end', '#decision')
+  const startAuction = !auctionTested && process.argv.includes('--auction') &&
+    await p.locator('#decision button[data-do=auction]:enabled').count()
+  if (startAuction) await click(p, 'auction', '#decision')
+  else await p.locator(controls).first().click()
+  const next = '#' + String(sequence + 1).padStart(3, '0')
+  await Promise.all(pages.map(page => page.locator('#receipt code').filter({hasText:next}).waitFor()))
+  if (startAuction) {
+    auctionTested = true
+    const raise = await Promise.any(pages.map(async page => {
+      const control = page.locator('.auction-card [data-do=raise]:enabled')
+      await control.waitFor()
+      return control
+    }))
+    await raise.click()
+    const raised = '#' + String(sequence + 2).padStart(3, '0')
+    await both(page => page.locator('#receipt code').filter({hasText:raised}).waitFor())
+    await both(page => page.locator('#decision[data-phase=auction]').waitFor({state:'hidden', timeout:18000}))
+    console.log('Both seats signed the raise and observed the auction close after inactivity.')
+  }
 }
 try {
   await both(async (p, i) => {
@@ -122,8 +146,8 @@ try {
     const ranking = host.locator('dialog .market-group')
     assert.equal(await ranking.count(), 1)
     const networks = BOARD.filter((t) => t.kind === 'property').sort((a, b) => a.rank - b.rank)
-    const listed = await ranking.locator('.market-row strong').allTextContents()
-    assert.deepEqual(listed,networks.map((t) => t.name))
+    const rankedNames = await ranking.locator('.market-row strong').allTextContents()
+    assert.deepEqual(rankedNames,networks.map((t) => t.name))
     await shot(host, 'markets')
     await click(host, 'close', '.modal-head')
     for (const kind of ['exchange', 'pool']) {
@@ -145,8 +169,9 @@ try {
       await click(host, 'download', 'dialog')
       const genesis = await file
       await click(host, 'close', '.modal-head')
-      await turn(host)
-      await button(guest, 'roll', '#decision').waitFor()
+      // Advance beyond the genesis proof regardless of who wins the opener.
+      while (await host.locator('#decision[data-phase=order]').count()) await advanceTable()
+      await advanceTable()
       await shot(guest, 'before-dispute')
       await host.reload()
       await button(host, 'roll', '#decision').waitFor()
@@ -186,9 +211,13 @@ try {
       console.log(
         'Two different browser seats approved the same sandbox session after a signed WebRTC preflight.',
       )
-      await turn(host)
-      await shot(guest, 'guest-turn')
-      await turn(guest)
+      await host.locator('#decision[data-phase=order]').waitFor()
+      while ((await host.locator('#decision').getAttribute('data-phase')) !== 'over') {
+        await advanceTable()
+      }
+      if (process.argv.includes('--auction') && !auctionTested)
+        console.log('No purchasable lot landed during this round; auction coverage requires another run.')
+      await shot(guest, 'completed-round')
       await both((p) => heading(p, 'Game over'))
       await click(host, 'agree')
       await click(guest, 'declineExit')

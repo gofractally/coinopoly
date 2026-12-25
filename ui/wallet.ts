@@ -1,4 +1,5 @@
 // The standalone practice bundle imports the game without this Home adapter.
+import { registerHomeAI } from '../src/home-ai.js'
 import { clientPlugin } from '@psibase/common-lib'
 import { checkedIdentity, tokenId, walletToken } from '../src/accounts.js'
 
@@ -33,6 +34,12 @@ type Share = {
 }
 type Request<T> = { args: T; result: string }
 type Methods = {
+  ai_status: Request<Record<string, never>>
+  ai_models: Request<Record<string, never>>
+  ai_move: Request<{ provider: string; model: string; connection: string; actor: number; board: string }>
+  ai_banter: Request<{ provider: string; model: string; connection: string; actor: number; nickname: string; position: number; text: string }>
+  ai_poll: Request<{ id: string }>
+  ai_cancel: { args: { id: string }; result: void }
   inspect: { args: { session: string }; result: string[] }
   resolve: { args: { user: string }; result: string[] }
   add_contact: { args: { user: string; account: string }; result: boolean }
@@ -56,6 +63,7 @@ type Methods = {
 } & Record<'respond' | 'finalize' | 'cancel' | 'claim', Request<{ session: string }>>
 
 const plugin = clientPlugin<Methods, Record<string, never>>()
+registerHomeAI(plugin)
 const bridge = {
   async resolve(user: string) {
     const [name, account] = await plugin.call('resolve', { user })

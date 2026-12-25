@@ -1,15 +1,28 @@
 # How to play Cryptopoly
 
-**Finish with the most credits.** Each seat starts at Block Reward with 1,000 credits. A round gives every player one turn. At the end of the last round, the bank automatically buys back every asset. The proceeds of each public network go to its shareholders. The largest closing balance wins. Equal leaders share first place.
+Each seat starts at **Block Reward** with **1,000 credits**. Choose a game length when you create the table.
 
-Game credits are units of score. The ante and settlement token are separate match terms. An early exit uses the signed cash balances at that point. To include a holding in an early payout, sell it or release its stakes before requesting a close. Shares that you still hold at early close have no cash value in the settlement. At settlement, each eligible player's share of the pot is proportional to their final cash balance. See the settlement documentation for how signatures, rounding, disputes and missing players are handled.
+- **Elimination** continues until one player remains. A compulsory payment that the player cannot cover after emergency financing knocks them out. Having zero cash alone does not. A player may resign when they control the current decision, after the opening rolls. Eliminated players skip future turns, return wholly owned holdings to the bank, and forfeit their cash and fractional holdings. The remaining holders of each listed network divide the forfeited shares in proportion to their existing shares. The last surviving player wins and the bank buys back that player’s remaining assets.
+- **Fixed rounds** end after the selected 1–32 rounds. The bank buys back every asset and divides the proceeds of listed networks among their shareholders. The largest closing balance wins. Equal leaders share first place.
 
-## Your turn
+The game credits track the match. The ante and settlement token are separate terms. An agreed early exit uses the signed cash balances at that point. Assets and shares still held on early exit carry no settlement value. Each eligible player’s share of the pot is proportional to their final cash balance. See [ESCROW.md](ESCROW.md) for rounding, disputes and missing players.
 
-1. **Manage assets** before rolling, when deciding whether to buy, or before ending your turn. You can make up to eight portfolio moves per turn. A declined offer counts as one move.
-2. **Roll two dice** and follow the track clockwise. The same dice determine your move on every device. Passing or landing on Block Reward mines a block worth up to 45 credits.
-3. **Resolve the space.** Buy an unowned network, exchange or mining pool for its list price or open an auction. Rent is automatic on other players’ assets. Visiting a public network costs the rent less your share of the dividend. Visiting your wholly owned asset is free.
-4. **End your turn** when you're done managing your portfolio. Keep some cash on hand for other players' auctions.
+## Turn order and play
+
+Modern tables begin with **opening rolls**. Each player rolls two dice without moving a piece. The highest total goes first. Tied players reroll within their group until all positions are resolved. The opening order governs play, and seat IDs, pieces and share ledgers stay the same. A round ends once the last active player finishes all of their rolls.
+
+1. **Manage assets** before rolling, while deciding whether to buy, or before ending your turn. You have up to eight portfolio moves per turn. Sending an offer uses a move even if the recipient declines.
+2. **Roll two dice** and follow the track clockwise. All devices verify the same dice. Passing or landing on Block Reward mines a block worth up to 45 credits.
+3. **Resolve the space.** Buy an unowned property at list price or send it to auction. You pay rent on an active rival property. Visiting a listed network costs its rent less your own share of the dividend. Visiting your wholly owned asset is free.
+4. **End your turn** when you’re done. On a modern table, doubles give you another turn after you resolve the space. Three consecutive doubles trigger **Double Spend Attack** and send you directly to Cold Storage before movement or a payout. Entering Cold Storage cancels an extra roll.
+
+### Table chat, pause and clocks
+
+Table chat is available during play. In solo practice, fictional opponents can reply to you. They have offline replies, and an approved model can reply if you explicitly enable it for an eligible Home AI table. See [AI.md](AI.md).
+
+Pause stops all gameplay clocks. Solo pauses immediately. At a peer table, all active seats must agree, and either side can resume. Pause does not suspend an escrow dispute or settlement deadline.
+
+Practice turn idle time defaults to **120 seconds** and can be turned off or set to **75–3,600 seconds** through the game API. The countdown appears after a minute without activity in the current UI. A move or the current actor’s chat refreshes the turn clock. In supported practice sessions, expiry can advance the current actor with a roll, auction, pass, decline or end. It never buys, bids, or forfeits a seat. Funded and reward tables do not auto-advance idle turns. The independent auction and offer clocks still run.
 
 ## Price, rent and risk
 
@@ -45,35 +58,37 @@ All bonuses add together. A network listed at 120 charges 48 base rent. If you o
 
 ### Nodes and Validator hubs
 
-**You must own 100% of all three networks of a color to build.** The game checks before every stake, including the hub upgrade. If you trade a network or sell even a single share, existing buildings stay in place. You can build again once you own the whole set outright.
+**You must own 100% of all three networks of a color, with none mortgaged, to build.** The game checks before every stake, including the hub upgrade. If you trade a network or sell even a single share, existing buildings stay in place. You can build again once you own the whole set outright and have redeemed any mortgages.
 
 Each of your first four stakes builds one node on the selected network. The fifth stake converts the four nodes into a **Validator hub**. Each stake costs half the list price in game credits. The bank holds the full principal in reserve until release.
 
 A four-node network earns four times its base rent before color and featured-round bonuses. The hub raises this to 5.75 times base rent. For example, Hive starts at 36. Its four nodes raise the rent to 144 and the hub raises it to 207, before other bonuses.
 
-A 100% owner can **Unstake** to release the most recent stake. The owner gets 80% of its cost, rounded down to whole credits. The rest goes to the bank surplus. Unstaking a hub leaves four nodes. Two stakes on Hive cost 90 credits. Releasing one returns 36 and leaves 45 staked. Selling to the bank or finishing the last round refunds each remaining stake on the same terms.
+A 100% owner of an unmortgaged network can **Unstake** to release the most recent stake. The owner gets 80% of its cost, rounded down to whole credits. The rest goes to the bank surplus. Unstaking a hub leaves four nodes. Two stakes on Hive cost 90 credits. Releasing one returns 36 and leaves 45 staked. Selling to the bank or liquidating at game completion refunds each remaining stake on the same terms.
 
 ### Taking a network public
 
-To open an initial public offering (IPO), operate all three networks in one color and build at least one node on each. Select one private network, choose **1 to 99 shares** and set a positive opening price for the entire lot. Other players bid for the lot. The issuer cannot bid.
+To open an initial public offering (IPO), operate all three active networks in one color with at least one node on each. Select one private network, choose **1 to 99 shares** and set a positive opening price for the entire lot. Other players bid for the lot. The issuer cannot bid.
 
 - **Winning bid.** The winner pays the issuer directly. The network issues exactly 100 shares. The winner gets the offered shares and the issuer keeps the rest. There is no second issuance, even after a complete buyback.
 - **No bids.** The network stays private and no credits move. Each player can attempt one IPO on their turn, successful or otherwise. Starting an IPO counts as one portfolio move.
 - **Further offerings.** You can list another network in the same color on a later turn if you still operate the set and each network has at least one node.
 
-In the practice IPO scenario, the first player spends 270 credits on BitShares, Hive and EOS and 135 on one node for each. That player starts with 595 credits and can open an IPO immediately. The other players start with 1,000 each. The bank holds 405.
+In the practice IPO scenario, the first player spends 270 credits on BitShares, Hive and EOS and 135 on one node for each. That player starts with 595 credits and can open an IPO on their first turn. The other players start with 1,000 each. The bank holds 405.
 
 ### Trading shares and collecting dividends
 
-**Trading.** Offer to sell any whole number of shares you own or ask another shareholder to sell you some of theirs. Set a single price for the whole lot within the buyer’s balance. The other player can accept or decline. Trades move existing shares between players. They preserve the network’s listing and nodes.
+**Trading.** Offer a package of cash, wholly owned assets and listed share lots. Both sides must contribute something. A listed lot can contain any whole number of shares the seller owns. The recipient can accept the package as a single transaction, send a counteroffer, or decline. Use **Ask the table for offers** to invite players in turn order. Declining moves to the next eligible player. An acceptance ends the invitations. Every new offer or counter gets **30 seconds**. Expiry declines it. Chat and ordinary turn activity do not reset this deadline.
 
-**Control.** The issuer operates the network while holding at least one share. If the operator sells out, control moves to the largest remaining holder, with ties going to the earliest seat. Control determines color-set rent bonuses. Releasing a stake or selling one network requires 100% ownership of that network only.
+Trades preserve the listing, nodes and original purchase basis. Mortgaged assets cannot be included. Historical tables retain single-asset offers and share-lot trades.
 
-**Dividends.** Divide rent and scheduled liquidation proceeds by the share count. Pay each holder their whole credits first. Give any credits left over to the holders with the largest fractional remainders, breaking ties by seat order. For example, a 65/35 split on 117 rent pays 76 and 41. When the 35% holder visits, that player owes only the other holder’s 76. If cash is still short after automatic sales, divide the actual payment among the other holders using the same rounding rule.
+**Control.** The issuer operates the network while holding at least one share. If the operator sells out, control moves to the largest remaining holder, with ties going to the lowest seat ID. Control determines color-set rent bonuses. Releasing a stake or selling one network requires 100% ownership of that network only.
+
+**Dividends.** Divide rent and scheduled liquidation proceeds by the share count. Pay each holder their whole credits first. Give any credits left over to the holders with the largest fractional remainders, breaking ties by seat ID. For example, a 65/35 split on 117 rent pays 76 and 41. When the 35% holder visits, that player owes only the other holder’s 76. If emergency financing leaves a shortfall, the other holders divide the actual payment using the same rounding rule.
 
 ### Exchanges and mining pools
 
-Exchanges and pools support buying, auctions, offers and sales. Their own fee schedules apply. Only networks support staking, public offerings and color bonuses.
+Exchanges and pools support buying, auctions, offers, mortgages and sales. Their own fee schedules apply. Only networks support staking, public offerings and color bonuses.
 
 | Asset class | Spaces | Price each | Fee for a visit |
 | --- | --- | ---: | --- |
@@ -84,23 +99,27 @@ Count only the active holdings of the player who owns the space. For example, la
 
 ### Managing assets
 
-**Auctions.** A bank auction starts at half the list price. An IPO starts at the issuer’s chosen minimum. The next eligible seat bids first. Each raise must add at least 10% of the high bid rounded up, with a minimum increase of 5 credits. Passing withdraws you from that auction. Players who cannot meet the minimum automatically pass. The high bidder wins when no challenger remains or on the twentieth bid. For a bank sale, the player who triggered the auction can bid too. The winner pays the bank. If nobody bids, the bank keeps the asset.
+**Live auctions.** A bank auction starts at half the list price. An IPO starts at the issuer’s chosen minimum. Any active, eligible player can raise at the displayed price. This includes the player who opened a bank auction. The high bidder and an IPO issuer cannot raise. After the first bid, each increase is 10% of the high bid rounded up, with a minimum increase of 5 credits. Every confirmed bid restarts the **seven-second** window. The auction closes when the timer runs out or nobody can meet the next ask. The winner pays the bank or the IPO issuer. Without bids, the bank keeps its asset and a proposed IPO issues no shares.
 
-**Transfers.** Offer a wholly owned asset to another seat for a positive whole number of credits within the buyer’s balance. The buyer can accept or decline. All stakes and the original bank valuation transfer with the asset.
+**Sales.** The bank guarantees 80% of the original bank purchase or auction price, capped at 80% of list and rounded down. A sale also returns the stake refunds and clears the stakes. Any mortgage redemption cost is deducted. If the bank acquires a listed network, its next buyer receives all 100 existing shares.
 
-**Sales.** The bank guarantees 80% of the original bank purchase or auction price, capped at 80% of list and rounded down. A sale returns this amount plus the refunds for any stakes. The bank clears all stakes on sale. If a listed network returns to the bank, the next buyer receives all 100 existing shares.
+**Mortgages.** On a modern table, borrow against a wholly owned unlisted asset. The advance is two-thirds of its bank sale value including stake refunds, rounded down. A mortgaged asset collects no rent, provides no set or tier bonus, and cannot be traded. Existing stakes stay locked. Redemption costs 110% of the advance, rounded up. Redeeming restores the asset; selling is also available. A listed network cannot be mortgaged even if you own all 100 shares.
 
-**Shortfalls.** If you owe more than you hold in cash, the game sells wholly owned assets until you can pay or run out. It chooses the smallest sale that covers the shortfall or the largest available if none can. It leaves shared assets in place. The creditor receives what you can cover. You can recover from zero through rewards and dividends. Payments to the bank always leave at least one credit in circulation across all players.
+**Shortfalls.** The game first mortgages eligible assets, then sells wholly owned assets if needed. It picks the smallest advance or sale that covers the shortfall, or the largest available if none does. It does not sell a shareholder’s fractional holdings. A compulsory shortfall after financing eliminates a player in an elimination game. Payments to the bank keep at least one credit in circulation across the table.
+
+### Historical and reward tables
+
+Earlier fixed-round tables retain seat-order play without opening rolls or extra turns for doubles. They sell assets to cover shortfalls without mortgaging. Their auctions rotate eligible seats, a pass withdraws, and the high bidder wins when nobody can raise or on the twentieth bid. These rules also apply to the fixed schedules required by free PoWeR Play. Replaying an older proof uses the rules and board it signed.
 
 ## Other spaces
 
-**Validator Jail** on space 10 is safe to visit. Landing on **SEC** on space 30 or drawing **Exchange Freeze** sends you to jail and locks your validator. Pay 25 before your next roll to unlock it. Otherwise, an even total unlocks it and moves you immediately. An odd total costs you that move and releases you for the following turn.
+**Cold Storage** on space 10 is safe to visit. **SEC** on space 30 and the **Exchange Freeze** and **Lose Keys** cards send you straight there and lock your validator. Historical tables call this space Validator Jail. Pay 25 before your next roll to unlock it. Otherwise, an even total unlocks it and moves you immediately. An odd total costs you that move and releases you for the following turn.
 
 **The Moon** on space 20 is a safe stop with no fee or payout. **Rocket to the Moon** flies you there directly. The flight skips all intervening spaces and earns no extra Block Reward. You keep any reward earned on the original roll.
 
 ### Chance and Community
 
-Spaces 4 and 36 draw from the same nine **Chance** cards. Space 14 draws from nine **Community** cards. The previous and current dice, round, seat and landing space determine the draw. All nine cards in that deck are available every time, so a card can repeat. Inspect an event space to open its deck, choose **Browse both decks** in Help or read [the 18 cards and their sources](HISTORY.md).
+Spaces 4 and 36 draw from the same ten **Chance** cards. Space 14 draws from nine **Community** cards. Each draw is derived from the previous and current dice, round, seat and landing space. A card can repeat. On modern tables, about one in ten eligible favorable draws for the first active seat flips to an adverse card, and about one in ten eligible adverse draws for the last active seat flips to a favorable card. Middle seats and Rocket to the Moon are unaffected. The adjustment leaves the signed dice unchanged. Historical Chance has nine cards and no adjustment. Open a deck on the board, browse both in Help or read [the cards and their sources](HISTORY.md).
 
 The bank reserves the credits it owes for guaranteed asset sales. **Block Reward** and ordinary bank payouts use only the surplus and can pay zero. Three special rules apply to cards.
 
@@ -110,9 +129,9 @@ The bank reserves the credits it owes for guaranteed asset sales. **Block Reward
 
 ## Integrating a strategy
 
-The engine in `src/engine.js` supports two to four seats and one to 32 rounds. `legalActions(state)` returns valid intents for `state.actor`, who can differ from the turn owner during a trade or auction. The suggested bid is the minimum. A buyer may receive a custom offer up to their balance. Call `botAction(state)` for a local decision. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
+The engine in `src/engine.js` supports two to four seats, elimination (`maxRounds: 0`) and one to 32 fixed rounds. Pass `{ openingRoll: true }` as the third argument to `createGame(names, maxRounds, options)` or `createIpoGame(names, maxRounds, options)` for modern rules. `legalActions(state)` lists available intents. The actor can differ from the turn owner during trade or a historical auction. For live auctions, use `auctionAsk(state)` and `auctionCanBid(state, seat)` to get the exact ask and eligible seats. Use `botAuctionBid(state, seat)` for a local bidder and `botAction(state)` for a local move. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
 
-A different strategy can pick an intent from the same public state and send it through the normal match protocol. The protocol supplies the dice for a roll. Keep secrets and signing keys outside the strategy. `applyAction(state, action)` validates the completed action and returns a fresh state. `ownershipMasks(state)` returns compact bitsets for bank holdings and the assets operated by each seat. For public networks use `sharesOf(state, id, seat)` for ownership, `canIPO(state, id, seat)` for offering eligibility and `splitShares(state, id, amount)` for per-seat payouts. Bit i maps to space i on the board. Each mask is an exact 40-bit nonnegative integer, including Bitcoin at bit 39. Use `Math.floor(mask / 2 ** i) % 2` to read a bit without JavaScript’s 32-bit truncation.
+A different strategy can pick an intent from the same public state and send it through the normal match protocol. The protocol supplies the dice for a roll. Keep secrets and signing keys outside the strategy. `applyAction(state, action)` validates the completed action and returns a fresh state. `ownershipMasks(state)` returns compact bitsets for bank holdings and the assets operated by each seat. On modern tables it includes a mortgage mask. For public networks use `sharesOf(state, id, seat)` for ownership, `canIPO(state, id, seat)` for offering eligibility and `splitShares(state, id, amount)` for per-seat payouts. Bit i maps to space i on the board. Each mask is an exact 40-bit nonnegative integer, including Bitcoin at bit 39. Use `Math.floor(mask / 2 ** i) % 2` to read a bit without JavaScript’s 32-bit truncation.
 
 For a network at space `id`, `stakeCost(state, id)` quotes the cost of one additional stake and `unstakeValue(state, id)` quotes one available refund. A zero quote means the network cannot accept or release a stake in its current condition. `totalStaked(state, id)` returns the full principal of every stake on that network. Only legal `stake` and `unstake` actions can change the count during management.
 
@@ -120,7 +139,7 @@ Run the rules checks with `node --test tests/engine.test.mjs` on a current Node.
 
 ### Let a host choose moves
 
-A trusted host can expose `globalThis.cryptopolyStrategy.choose(request, signal)` to use a shared policy. The host receives a copy of the public game state and an ordered list of legal moves. It returns the zero-based index of one move, synchronously or by promise. An invalid index, a rejection or a two-second timeout selects the built-in strategy.
+A trusted host can expose `globalThis.cryptopolyStrategy.choose(request, signal)` to use a shared policy. The host receives a copy of the public game state, the public move history when available, and an ordered list of legal moves. It returns the zero-based index of one move, synchronously or by promise. An invalid index, a rejection or a two-second timeout selects the built-in strategy.
 
 ```js
 globalThis.cryptopolyStrategy = {

@@ -1,7 +1,7 @@
 // Offline practice only. A host exchanges one code pair per guest and moves
 // guest-to-guest offers over those links. All game traffic uses direct links.
 import { check, random, validPiece, hex32, canonical, sha } from './receipts.js'
-import { certificate, gather, tableOptions } from './protocol.js'
+import { certificate, gather, tableOptions, tableRules } from './protocol.js'
 import { table } from './table.js'
 
 const prefix = 'CPLAN1.'
@@ -12,8 +12,11 @@ const validName = (s) =>
   s.length <= 26 &&
   s.trim() === s &&
   /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]*$/u.test(s)
-const config = (maxRounds) =>
-  Object.freeze(tableOptions({ token: 'CREDITS', ante: 1000, maxRounds }))
+function config(maxRounds, rules) {
+  const cfg = tableOptions({ token: 'CREDITS', ante: 1000, maxRounds, ...tableRules(rules) })
+  check(maxRounds !== 0 || cfg.openingRoll, 'Elimination tables require an opening roll.')
+  return Object.freeze(cfg)
+}
 const validIndex = (i, n) => Number.isInteger(i) && i > 0 && i < n
 const labelNames = (names) =>
   names.map((n, i) =>
@@ -100,12 +103,12 @@ function decode(code, type) {
     )
     const fields =
       type === 'offer'
-        ? 'count,description,id,maxRounds,name,seat'
+        ? ['count','description','id','maxRounds','name','seat', ...Object.keys(tableRules(v))].sort().join(',')
         : 'description,id,name,reply,seat'
     check(Object.keys(v).sort().join(',') === fields && hex32(v.id) && validName(v.name))
     if (type === 'offer') {
       check(validCount(v.count) && validIndex(v.seat, v.count) && Number.isInteger(v.maxRounds))
-      config(v.maxRounds)
+      check(canonical(tableRules(config(v.maxRounds, v))) === canonical(tableRules(v)))
     } else check(hex32(v.reply))
     v.description = description(v.description, type)
     return v
@@ -138,7 +141,7 @@ export function lan(options = {}, callbacks = {}) {
   let id,
     me,
     n = count,
-    cfg = config(maxRounds),
+    cfg = config(maxRounds, options),
     names = [],
     channels = [],
     pcs = [],
@@ -166,6 +169,12 @@ export function lan(options = {}, callbacks = {}) {
     get maxRounds() {
       return cfg.maxRounds
     },
+    get openingRoll() {
+      return !!cfg.openingRoll
+    },
+    get idleSeconds() {
+      return cfg.idleSeconds ?? 120
+    },
     get names() {
       return [...names]
     },
@@ -183,12 +192,12 @@ export function lan(options = {}, callbacks = {}) {
       ms,
     )
   }
-  function begin(tableId, seat, size, rounds) {
+  function begin(tableId, seat, size, rounds, rules) {
     check(!closed && !id, 'Start a new local connection.')
     id = tableId
     me = seat
     n = size
-    cfg = config(rounds)
+    cfg = config(rounds, rules)
     names = Array(n).fill('')
     names[me] = name
     channels = Array(n).fill(null)
@@ -276,7 +285,7 @@ export function lan(options = {}, callbacks = {}) {
     return description(local, offer ? 'answer' : 'offer', true)
   }
   async function host() {
-    begin(random(), 0, count, maxRounds)
+    begin(random(), 0, count, maxRounds, cfg)
     try {
       offers = await Promise.all(
         Array.from({ length: n - 1 }, async (_, j) => ({
@@ -284,6 +293,7 @@ export function lan(options = {}, callbacks = {}) {
           seat: j + 1,
           count: n,
           maxRounds,
+          ...tableRules(cfg),
           name,
           description: await pair(j + 1),
         })),
@@ -296,7 +306,7 @@ export function lan(options = {}, callbacks = {}) {
   }
   async function join(code) {
     const invite = decode(code, 'offer')
-    begin(invite.id, invite.seat, invite.count, invite.maxRounds)
+    begin(invite.id, invite.seat, invite.count, invite.maxRounds, invite)
     names[0] = invite.name
     try {
       const reply = await sha(canonical(invite))

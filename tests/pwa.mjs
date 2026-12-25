@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
-import { verifyProof } from '../src/receipts.js'
+import { verifyProof, replay } from '../src/receipts.js'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const [directory, screenshots] = process.argv.slice(2)
 assert(directory, 'Pass the unpacked PWA folder, then an optional screenshot directory')
@@ -252,7 +252,9 @@ async function prepare() {
   await button('new', 'header').click()
   await page.selectOption('#preset', 'ipo')
   await page.selectOption('#count', '2')
-  await page.fill('#rounds', '3')
+  assert.equal(await page.inputValue('#finish'), 'last')
+  assert.equal(await page.locator('#lineup .portrait').count(), 1)
+  assert.equal(await page.inputValue('#cast-1'), '0')
   assert.equal(
     await page
       .locator(
@@ -262,53 +264,81 @@ async function prepare() {
     0,
   )
   await button('start').click()
+  await page
+    .locator('#round')
+    .filter({ hasText: /Opening/ })
+    .waitFor()
+  await playUntil(1)
+  const cash = async () =>
+    Number((await page.locator('.seat .amount .money').first().innerText()).replace(/\D/g, ''))
+  const initial = await cash()
+  await button('shares', '.tabs').click()
   await page.locator('#feed [data-do=tile][data-id="2"]').click()
   const level = page.locator('dialog[open] .stake-head')
   assert.match(await level.innerText(), /1 \/ 4 nodes/i)
   await button('stake').click()
   await level.getByText('2 / 4 nodes', { exact: true }).waitFor()
   await closeDialog()
-  assert.equal(
-    (await page.locator('.seat .amount .money').first().innerText()).replace(/\D/g, ''),
-    '550',
-  )
+  assert.equal(await cash(), initial - 45)
   const evidence = await receipt()
-  assert.equal(evidence.sequence, 1)
+  assert(evidence.sequence >= 3)
+  const [download] = await Promise.all([page.waitForEvent('download'), button('download').click()])
+  const bundle = JSON.parse(await readFile(await download.path(), 'utf8'))
+  assert.equal(bundle.history.at(-1).action.type, 'stake')
+  assert.equal(bundle.proof.hash, evidence.hash)
+  assert.deepEqual(await verifyProof(bundle), bundle.proof)
   await shot('pwa-online-state')
   await closeDialog()
-  return evidence
+  return { evidence, bundle }
 }
-async function playRound() {
-  await button('roll', '#decision').click()
-  // Outcomes are random. Buy where offered, close an event card, and
-  // decline any AI trade or auction until the next human roll is due.
-  for (let step = 0; step < 50; step++) {
-    const choice = await page.waitForFunction(() => {
-      const dialog = document.querySelector('dialog[open]')
-      if (dialog) return dialog.querySelector('[data-do=close].primary') ? 'card' : false
-      const action = document.querySelector(
-        '#decision button:not(:disabled):is([data-do=buy],[data-do=end],[data-do=decline],[data-do=pass],[data-do=roll])',
-      )?.dataset.do
-      if (action === 'roll' && document.querySelector('#round b')?.textContent === '1') return false
-      return action
-    })
-    const action = await choice.jsonValue()
-    await choice.dispose()
-    if (action === 'roll') {
-      assert.match(await page.locator('#round').innerText(), /\b2\b/)
+async function playUntil(round) {
+  // Wait out AI bids and close event cards. Extra rolls and tied openings
+  // can require several human rolls before the next ordinary turn.
+  for (let step = 0; step < 60; step++) {
+    const choice = page
+      .locator(
+        'dialog[open] [data-do=close].primary, body:not(:has(dialog[open])) #decision button:enabled:is([data-do=buy],[data-do=end],[data-do=decline],[data-do=pass],[data-do=roll])',
+      )
+      .first()
+    await choice.waitFor()
+    const action = await choice.getAttribute('data-do')
+    const counter = await page.locator('#round').innerText()
+    if (
+      action === 'roll' &&
+      !counter.includes('Opening') &&
+      Number(await page.locator('#round b').innerText()) >= round
+    )
       return
+    if (action === 'close') await page.locator('dialog[open] [data-do=close].primary').click()
+    else {
+      const prev = await page.locator('#receipt code').textContent()
+      await button(action, '#decision').click()
+      await page
+        .locator('#receipt code')
+        .filter({ hasNotText: prev })
+        .waitFor({ state: 'attached' })
     }
-    if (action === 'card') await page.locator('dialog[open] [data-do=close].primary').click()
-    else await button(action, '#decision').click()
   }
-  throw Error('AI turn did not finish')
+  throw Error('Human turn did not start')
 }
-async function checkProgress(before) {
+async function checkProgress({ evidence: before, bundle }) {
   const restored = await receipt()
   assert.deepEqual(restored, before, 'Cold offline launch did not restore the signed checkpoint')
   await shot('pwa-cold-state')
   await closeDialog()
-  await playRound()
+  // One share at a premium is affordable but unattractive. Verify that
+  // offline clocks settle the unsold IPO without issuing or charging.
+  await button('readyIPOs', '#decision').click()
+  await page.locator('dialog [data-do=prepareIPO][data-id="2"]').click()
+  await page.fill('#quantity', '1')
+  await page.fill('#lotPrice', '50')
+  const start = Date.now()
+  await button('ipo').click()
+  await page.locator('#decision [data-auction-clock]').waitFor()
+  await shot('pwa-offline-ipo')
+  await button('roll', '#decision').waitFor()
+  assert(Date.now() - start >= 7000, 'Auction closed before seven seconds')
+  await playUntil(2)
   await shot('pwa-offline-round')
   const after = await receipt()
   assert.notEqual(after.hash, before.hash)
@@ -317,28 +347,28 @@ async function checkProgress(before) {
   const proof = JSON.parse(await readFile(await download.path(), 'utf8'))
   assert.equal(proof.meta.preset, 'ipo')
   assert.equal(proof.meta.terms.network, '0'.repeat(64))
-  assert.deepEqual(proof.meta.names, ['You', 'Nova'])
+  assert.deepEqual(proof.meta.names, ['You', 'Bytemaster'])
+  assert.equal(proof.meta.maxRounds, 0)
+  assert.equal(proof.meta.openingRoll, true)
   assert.equal(proof.proof.hash, after.hash)
   assert.equal(proof.proof.sequence, after.sequence)
-  assert.equal(proof.history[1].action.type, 'stake')
+  // Verify the exact saved transcript remains the prefix, including all
+  // signatures and the actual balances after either seat opened first.
+  assert.deepEqual(proof.meta, bundle.meta)
+  assert.deepEqual(proof.history.slice(0, before.sequence + 1), bundle.history)
+  const sale = proof.history.slice(before.sequence + 1, before.sequence + 3)
+  assert.deepEqual(
+    sale.map((m) => m.action.type),
+    ['ipo', 'closeAuction'],
+  )
+  const { data } = await replay(proof)
+  assert.equal(data.state.round, 2)
+  assert.equal(data.state.actor, 0)
   for (const type of ['roll', 'end'])
-    assert.equal(proof.history.filter((m) => m.action?.type === type).length, 2)
-  // Checking the exported prefix independently catches forks that restored
-  // the visible balance but replaced the original signing keys or genesis.
+    assert(
+      proof.history.slice(before.sequence + 1).filter((m) => m.action?.type === type).length >= 2,
+    )
   assert.deepEqual(await verifyProof(proof), proof.proof)
-  const prefix = {
-    ...proof,
-    history: proof.history.slice(0, before.sequence + 1),
-    proof: {
-      session: proof.proof.session,
-      hash: before.hash,
-      sequence: before.sequence,
-      final: false,
-      balances: [550, 1000],
-      signatures: proof.history[before.sequence].signatures,
-    },
-  }
-  assert.equal((await verifyProof(prefix)).hash, before.hash)
   await button('verify').click()
   await page.getByText('All signatures and moves verified', { exact: true }).waitFor()
   await shot('pwa-verified')

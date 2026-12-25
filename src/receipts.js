@@ -1,7 +1,8 @@
 // Wire format shared with the PsiDE service. The browser verifies the full
 // transcript. Only the final compact receipt has to go to the chain.
-import { createGame, createIpoGame, applyAction, BOARD, LEGACY_BOARD, GROUPS } from './engine.js'
+import { createGame, createIpoGame, applyAction, BOARD, HISTORICAL_BOARD, LEGACY_BOARD, GROUPS } from './engine.js'
 import { BOARD_VERSION } from './market.js'
+import { startBotHistory } from './bot-history.js'
 
 const encoder = new TextEncoder()
 const curve = { name: 'ECDSA', namedCurve: 'P-256' }
@@ -17,7 +18,7 @@ const legacyRecords = new WeakSet()
 export function check(value, message) {
   if (!value) throw new Error(message)
 }
-export const validPiece = value => Number.isInteger(value) && value>=0 && value<7
+export const validPiece = value => Number.isInteger(value) && value>=0 && value<8
 export const hex = arr => Array.from(new Uint8Array(arr), x => x.toString(16).padStart(2,'0')).join('')
 export const hex32 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const unhex = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16))
@@ -45,14 +46,43 @@ async function material() {
   const seed = await sha(['cryptopoly/seed/v1',random(),random()].join('|'))
   return {sign:pair.privateKey,raw,seed}
 }
-async function seatFrom({sign,raw,seed}) {
-  const chain = [seed]
-  for (let i=0; i<links; ++i) chain.push(await link(chain[i]))
+// The signed penultimate roll commits a fresh chain for the next epoch.
+// A saved solo seat also retains renewal seeds in the private IndexedDB slot.
+async function seatFrom(secret) {
+  const {sign,raw,seed}=secret
+  const renewals=secret.renewals ?? []
+  check(Array.isArray(renewals) && Array.from(renewals).every(hex32),'Invalid saved dice chain')
+  const cache=new Map()
+  function build(epoch) {
+    if (!cache.has(epoch)) {
+      const start=epoch ? renewals[epoch-1] : seed
+      check(hex32(start),'Missing dice commitment')
+      cache.set(epoch,(async()=>{
+        const chain=[start]
+        for (let i=0; i<links; ++i) chain.push(await link(chain[i]))
+        return chain
+      })())
+    }
+    return cache.get(epoch)
+  }
+  const initial=await build(0)
+  function reveal(chain,epoch,offset) {
+    const value=chain[links-1-offset]
+    if (offset!==links-2) return value
+    if (epoch===renewals.length) {
+      renewals.push(random())
+      secret.renewals=renewals
+    }
+    return build(epoch+1).then(next=>({value,next:next[links]}))
+  }
   return {
-    sign, raw, key: compress(raw), commitment: chain[links],
+    sign, raw, key: compress(raw), commitment: initial[links],
     reveal(index) {
-      check(index>=0 && index<links, 'The seed chain is exhausted. Settle this game.')
-      return chain[links-1-index]
+      check(Number.isSafeInteger(index) && index>=0,'Invalid roll number')
+      const epoch=Math.floor(index/links), offset=index%links
+      if (epoch===0) return reveal(initial,epoch,offset)
+      cache.delete(epoch-1)
+      return build(epoch).then(chain=>reveal(chain,epoch,offset))
     }
   }
 }
@@ -60,8 +90,8 @@ export async function newSeat() {
   return seatFrom(await material())
 }
 
-// Only an opted-in local table keeps this record. Peer seats never expose
-// the seed, and the key remains a nonextractable CryptoKey in IndexedDB.
+// Only opted-in local tables persist unpublished chain material.
+// The key remains a nonextractable CryptoKey in IndexedDB.
 export async function soloSeat(secret) {
   if (secret===undefined) secret=await material()
   const key=secret?.sign
@@ -134,9 +164,10 @@ export const checkCompletion = async (key,c,rounds,sig) => checkBytes(key,comple
 // by other players. Every seat consumes exactly one link on every roll.
 async function diceFor(session, data, reveals) {
   check(Array.isArray(reveals) && reveals.length===data.heads.length &&
-    reveals.every(hex32), 'Missing dice contribution')
-  await Promise.all(reveals.map(async (x,i) => check(await link(x) === data.heads[i], 'Invalid dice contribution')))
-  const digest = await sha(['cryptopoly/dice/v1',session,data.diceHash,data.state.dice.join(','),data.rolls,...reveals].join('|'))
+    Array.from(reveals).every(Boolean), 'Missing dice contribution')
+  await Promise.all(reveals.map((x,i) => checkReveal(data.heads[i],x,data.rolls)))
+  const values = reveals.map(x => x.value ?? x)
+  const digest = await sha(['cryptopoly/dice/v1',session,data.diceHash,data.state.dice.join(','),data.rolls,...values].join('|'))
   // Six divides 252. Skip the highest four byte values to avoid modulo bias.
   const dice = []
   let stream = digest
@@ -148,7 +179,13 @@ async function diceFor(session, data, reveals) {
     stream = await sha(['cryptopoly/more/v1',digest,j].join('|'))
   }
 }
-export async function checkReveal(head, value) {
+export async function checkReveal(head, value, rolls = 0) {
+  if (rolls % links === links-2) {
+    check(value && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).length === 2 && Object.hasOwn(value,'value') && Object.hasOwn(value,'next') &&
+      hex32(value.next), 'Missing next dice commitment')
+    value = value.value
+  }
   check(hex32(value) && await link(value) === head,'Invalid dice contribution')
 }
 
@@ -173,9 +210,17 @@ export async function initial(meta) {
       'The IPO preset requires local practice')
   } else check(!Object.hasOwn(meta,'mode'),'Unexpected practice mode')
   // The signed genesis includes the exact board snapshot, prices and set boundaries.
-  const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board:BOARD, groups:GROUPS }))
-  const state = preset ? createIpoGame(names,maxRounds) : createGame(names,maxRounds)
+  const board = meta.openingRoll===true ? BOARD : HISTORICAL_BOARD
+  const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board, groups:GROUPS }))
+  check(meta.openingRoll===undefined || typeof meta.openingRoll==='boolean','Invalid opening rules')
+  const state = (preset ? createIpoGame : createGame)(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true})
   const data = { boardHash, pieces:[...pieces], state, heads:terms.commitments, rolls:0, diceHash:session, token, ante }
+  if (meta.openingRoll!==undefined) data.openingRoll=meta.openingRoll
+  if (meta.idleSeconds!==undefined || maxRounds===0) {
+    const idle=meta.idleSeconds===undefined ? 120 : meta.idleSeconds
+    check(idle===0 || (Number.isInteger(idle) && idle>=75 && idle<=3600),'Invalid idle timeout')
+    data.idleSeconds=idle
+  }
   if(Object.hasOwn(meta,'asset')){
     const a=meta.asset
     check(a && a.id===terms.token && token===String(a.id) && terms.ante===String(ante) &&
@@ -195,7 +240,7 @@ export async function initial(meta) {
     data.introduction=intro
   }
   if(terms.token===0 || Object.hasOwn(meta,'earn')){
-    check(terms.token===0 && meta.earn===true && token==='CPL' && ante===100000 &&
+    check(maxRounds>0 && !meta.openingRoll && terms.token===0 && meta.earn===true && token==='CPL' && ante===100000 &&
       !!data.introduction && !data.asset && !preset, 'Rewards require a free named match')
     data.earn=true
   }
@@ -211,23 +256,32 @@ export async function advance(current, input, reveals=[]) {
   let next = {...data}
   if (action.type==='roll') {
     const {dice,digest} = await diceFor(p.session,data,reveals)
-    next.heads = reveals
+    if (data.rolls % links === links-2) {
+      next.nextHeads = reveals.map(r => r.next)
+      check(new Set(next.nextHeads).size === reveals.length,'Duplicate dice commitment')
+      next.heads = reveals.map(r => r.value)
+    } else if (data.rolls % links === links-1) {
+      check(Array.isArray(data.nextHeads), 'Missing dice commitments')
+      next.heads = data.nextHeads
+      delete next.nextHeads
+    } else next.heads = [...reveals]
     next.diceHash = digest
     next.rolls++
     if (Object.hasOwn(action,'dice')) check(canonical(action.dice)===canonical(dice), 'Incorrect dice')
     action.dice = dice
   } else check(Array.isArray(reveals) && reveals.length===0,'Unexpected dice contribution')
   if (final) check(Object.keys(action).length===1, 'Invalid exit')
-  else next.state = applyAction(data.state,action,legacyRecords.has(current) ? LEGACY_BOARD : BOARD)
+  else next.state = applyAction(data.state,action,legacyRecords.has(current) ? LEGACY_BOARD : data.openingRoll ? BOARD : HISTORICAL_BOARD)
   const result = {data:next, action, reveals, proof:await receipt(p.session,p.sequence+1,p.hash,next,action,final)}
   if (legacyRecords.has(current)) legacyRecords.add(result)
   return result
 }
 
-export async function replay(bundle, expectedSession) {
+export async function replay(bundle, expectedSession, {history=false}={}) {
   check(bundle?.format==='cryptopoly/v1' && Array.isArray(bundle.history) && bundle.history.length>0 &&
-    bundle.history.length<=10000, 'Invalid proof file')
+    (bundle.meta?.maxRounds===0 || bundle.meta?.openingRoll===true || bundle.history.length<=10000), 'Invalid proof file')
   let current = await initial(bundle.meta)
+  if (history) startBotHistory(current.data.state)
   if (expectedSession!==undefined) check(current.proof.session===expectedSession, 'Evidence belongs to a different table')
   const keys = await importKeys(bundle.meta.publicKeys,bundle.meta.terms)
   const rolls=[]
@@ -243,7 +297,7 @@ export async function replay(bundle, expectedSession) {
     } catch (e) {
       // Only the opening has two possibilities. Rebuild the original board
       // locally and require unanimous signatures over that exact snapshot.
-      if (index!==0) throw e
+      if (index!==0 || current.data.openingRoll) throw e
       const boardHash=await sha('cryptopoly/board/v1|' + canonical({
         version:'history-v1-2026-12-25',board:LEGACY_BOARD,groups:GROUPS
       }))

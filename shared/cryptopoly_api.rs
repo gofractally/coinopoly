@@ -6,6 +6,14 @@ interface! {
         fn login(user: String, service: String, chain: String);
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
+        /// Optional advice for a local practice opponent. No escrow privilege.
+        fn ai_status() -> String;
+        fn ai_models() -> String;
+        fn ai_move(provider:String, model:String, connection:String, actor:u8, board:String) -> String;
+        /// Reply to one explicitly shared chat message under a separate approval.
+        fn ai_banter(provider:String, model:String, connection:String, actor:u8, nickname:String, position:u8, text:String) -> String;
+        fn ai_poll(id:String) -> String;
+        fn ai_cancel(id:String);
         fn inspect(session:String) -> Vec<String>;
         fn resolve(user: String) -> Vec<String>;
         fn add_contact(user: String, account: String) -> bool;

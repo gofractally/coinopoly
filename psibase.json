@@ -19,6 +19,9 @@
     },
     "home": {
       "reason": "Use the selected test identity and Wallet."
+    },
+    "ai": {
+      "reason": "Optional solo opponents can ask a shared model for a move or, with separate permission, a reply to your chat."
     }
   }
 }

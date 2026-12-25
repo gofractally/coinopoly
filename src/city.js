@@ -302,14 +302,20 @@ export function corners(scene, board, pos) {
       roll(hammer, wood, 0.176, 0.046, 0, 0.139, 0.336)
       for (const a of [-0.089, 0.19]) roll(hammer, glint, 0.176, a, 0, 0.154, 0.045)
     } else if (tile.kind === 'jail') {
-      const frame = mat('#716d96')
-      box(prop, panel, 0, 0.03, 0, 0.64, 0.06, 0.426)
-      for (const a of [-0.165, 0.165]) {
-        for (let i = -2; i <= 2; i++) box(prop, frame, i * 0.127, 0.25, a, 0.038, 0.45, 0.046)
+      const glacier = mat('#65d5ef', 0.18, 0.18)
+      const snow = mat('#e4ffff', 0.06, 0.46)
+      const core = mat('#245877', 0.15, 0.31)
+      box(prop, glacier, 0, 0.055, 0, 0.71, 0.11, 0.47)
+      box(prop, core, 0, 0.265, -0.16, 0.55, 0.37, 0.07)
+      for (const x of [-0.29, 0.29])
+        box(prop, glacier, x, 0.27, 0, 0.065, 0.43, 0.4)
+      for (const x of [-0.18, -0.06, 0.06, 0.18])
+        box(prop, glacier, x, 0.27, 0.18, 0.038, 0.42, 0.045)
+      box(prop, snow, 0, 0.49, 0, 0.73, 0.075, 0.49)
+      for (const [x, h] of [[-0.27, 0.15], [-0.16, 0.08], [0.08, 0.11], [0.24, 0.18]]) {
+        const icicle = obj(prop, new T.CylinderGeometry(0, 0.035, h, 5), glacier, x, 0.46-h/2, 0.22)
+        icicle.rotation.z = pi
       }
-      box(prop, frame, 0, 0.465, 0, 0.624, 0.071, 0.413)
-      box(prop, rim, 0, 0.237, 0.205, 0.183, 0.162, 0.036)
-      box(prop, panel, 0, 0.237, 0.226, 0.033, 0.078, 0.011)
     } else {
       prop.rotation.y = 0.605
       const block = mat('#228db7')

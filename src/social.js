@@ -220,6 +220,7 @@ export function createSocial(pc, s, send, { notice, changed }) {
     }
   })
   function append(from, body) {
+    s.chatActivity?.(from)
     const scroll = from === s.me || lines.scrollHeight - lines.scrollTop - lines.clientHeight < 48
     const el = document.createElement('div')
     el.className = 'chat-entry' + (from === s.me ? ' mine' : '')

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const sdk=process.argv[2]
 const files=new Map()
-for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','events','market','network'])
+for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','bot-history','events','market','network'])
   files.set('/'+f+'.js',await readFile(new URL('../src/'+f+'.js',import.meta.url)))
 for (const name of ['peer-preview.mjs','peer-codec.mjs']) files.set('/'+name,await readFile(join(sdk,name)))
 files.set('/schema',await readFile(new URL('../ui/message-schema',import.meta.url)))

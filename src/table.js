@@ -6,7 +6,7 @@ import {
   initial, advance, signPing, checkPing, checkReveal, signProof, checkSignature,
   replay, calculatePayouts
 } from './receipts.js'
-import { assignPieces, certificate, rewardSession } from './protocol.js'
+import { assignPieces, certificate, rewardSession, tableControls, tableRules } from './protocol.js'
 import { validTerms } from './invitations.js'
 
 const copy=x=>structuredClone(x)
@@ -47,6 +47,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   let keys, session, asset, history=[], poll, polling=false, accepting=false, playing=null
   const challenges=Array(n), confirmed=empty(), seatsByIndex=Array(n).fill(null)
   const stages=new Map(), pings=new Map()
+  const clocks=tableControls(s,{emit,send:all,direct:send,fail,connected:live,state:()=>current,closed:()=>closed,
+    blocked:()=>!!playing || !!s.exitVotes[me]})
   const secret=await newSeat()
   const hello={type:'seat',piece,raw:secret.raw,key:secret.key,commitment:secret.commitment}
   seatsByIndex[me]=hello
@@ -79,6 +81,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   function disconnected(i) {
     if (closed || s.connectionLost) return
     s.connected=s.ready=s.busy=false
+    clocks.clearBid()
     s.connectionLost=true
     const message='Connection lost to '+names[i]
     work?.stop(message,false)
@@ -90,6 +93,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   function close() {
     if (closed) return
     closed=true
+    clocks.clearBid()
     s.connected=s.ready=false
     clearInterval(poll)
     work?.stop('Table closed')
@@ -112,7 +116,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     const terms={network,accounts:[...mesh.numbers],token:cfg.tokenId,ante:cfg.anteUnits,
       keys:roster.map(p=>p.key),commitments:roster.map(p=>p.commitment),nonce:mesh.id}
     session=await termsId(terms)
-    meta={terms,publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,
+    meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,
       token:cfg.token,ante:cfg.ante}
     if (intro) meta.introduction=intro
     if (cfg.earn) meta.earn=true
@@ -238,7 +242,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (m.type==='signature') {
       if (!x.signatures[i]) x.signatures[i]=m
     } else if (m.type==='reveal') {
-      if (!x.reveals[i] && hex32(m.value)) x.reveals[i]=m
+      if (!x.reveals[i] && (hex32(m.value) || (hex32(m.value?.value) && hex32(m.value?.next)))) x.reveals[i]=m
     } else if (m.type==='proposal') {
       // Check the actor again when the predecessor commits.
       x.proposals??=new Map()
@@ -262,10 +266,16 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       const actor=current.data.state.actor
       const proposal=x.proposals?.get(actor)
       if (proposal && !x.action) {
+        check(!s.paused,'Resume play first')
         check(proposal.parent===parent && typeof proposal.action?.type==='string' &&
           proposal.action.type!=='exit' && !Object.hasOwn(proposal.action,'dice'),'Invalid group proposal')
-        x.action=proposal.action
+        if (actor!==me && ['raise','closeAuction'].includes(proposal.action.type)) {
+          s.busy=true
+          try { await clocks.checkProposal(proposal.action) }
+          catch(e) { s.busy=false; throw e }
+        }
         s.busy=true
+        x.action=proposal.action
         s.exitVotes=empty()
       }
       if (!x.action) {
@@ -280,14 +290,14 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       }
       let reveals=[]
       if (x.action.type==='roll') {
-        check(current.data.state.phase==='roll' && Object.keys(x.action).length===1,'Unexpected roll')
+        check(['order','roll'].includes(current.data.state.phase) && Object.keys(x.action).length===1,'Unexpected roll')
         // The actor must expose its own committed link first.
         const first=x.reveals[actor]
         if (!first) return
         check(first.parent===parent,'Stale roll')
-        await checkReveal(current.data.heads[actor],first.value)
+        await checkReveal(current.data.heads[actor],first.value,current.data.rolls)
         if (!x.reveals[me]) {
-          x.reveals[me]=packet(x,'reveal',{value:secret.reveal(current.data.rolls)})
+          x.reveals[me]=packet(x,'reveal',{value:await secret.reveal(current.data.rolls)})
           all(x.reveals[me])
         }
         if (x.reveals.includes(null)) return
@@ -352,6 +362,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (m.type==='power') { work?.receive(i,m.item); return }
     if (m.type==='ledger' && ledger) { await refresh(); return }
     if (s.finished) return
+    if (clocks.receive(i,m)) return
     if (m.type==='ready' && !current) {
       s.checkedIn[i]=true
       emit()
@@ -379,14 +390,19 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   }
   async function play(action) {
     movable()
+    check(!s.paused,'Resume play first')
     check(current.data.state.actor===me && !s.exitVotes[me],'Wait for your turn')
     const input=copy(action)
     check(typeof input?.type==='string' && input.type!=='exit' && !Object.hasOwn(input,'dice'),
       'The table generates its own dice')
-    if (input.type==='roll') check(current.data.state.phase==='roll' &&
+    if (input.type==='roll') check(['order','roll'].includes(current.data.state.phase) &&
       Object.keys(input).length===1,'Cannot roll now')
-    else await advance(current,input)
+    // These two actions are checked synchronously against the accepted
+    // intent or the timer. Reserve this stage before yielding to another tap.
+    else if (!['raise','closeAuction'].includes(input.type)) await advance(current,input)
     movable()
+    check(!s.paused,'Resume play first')
+    clocks.checkAction(input)
     const x=stage()
     const proposal=packet(x,'proposal',{action:input})
     s.busy=true
@@ -403,7 +419,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         transition(me,proposal)
         all(proposal)
         if (input.type==='roll') {
-          const reveal=packet(x,'reveal',{value:secret.reveal(current.data.rolls)})
+          const reveal=packet(x,'reveal',{value:await secret.reveal(current.data.rolls)})
           transition(me,reveal)
           all(reveal)
         }
@@ -440,6 +456,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     history.push({action:next.action,reveals:next.reveals,signatures:p.signatures})
     Object.assign(s,{state:copy(next.data.state),lastAction:copy(next.action),stateHash:p.hash,
       evidence:copy(p),finished:p.final,busy:false,error:'',exitVotes:Array(n).fill(p.final)})
+    clocks.commit()
     payout(p.balances)
     if (p.final) { s.deadline=null; s.social?.stop() }
     work?.commit(next,actor)
@@ -486,7 +503,10 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     s.room=room
     s.accepted=seats.map(i=>bit(room.joined,i))
     s.responded=seats.map(i=>bit(room.responded,i))
-    if (finished(room) || room.status==='disputed') s.social?.stop()
+    if (finished(room) || room.status==='disputed') {
+      clocks.clearPause()
+      s.social?.stop()
+    }
     if (finished(room)) {
       clearInterval(poll)
       s.finished=true
@@ -531,6 +551,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     wake()
   }
   function openDispute(i,newer=false) {
+    clocks.clearPause()
     check(!s.deadline || Date.now()<s.deadline,'Response window closed')
     if (!s.deadline || newer) s.deadline=Date.now()+timeout
     s.responded[i]=true

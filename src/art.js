@@ -378,10 +378,12 @@ export function coin(c, t, x, y, r) {
       box(c, 7, -51, 3, 27, 1, '#eee6ff')
       box(c, 9, -51, 22, 13, 2, '#ffcb46')
     } else if (k === 'jail') {
-      p('M-19 -2V-15A19 19 0 0 1 19 -15V0', 9, '#d2ceff')
-      box(c, -29, -8, 58, 43, 8, grad(c, -20, -8, 20, 45, '#fcbd7a', '#fe8050', '#ff4b45'))
-      disc(c, 0, 9, 7, '#632644')
-      box(c, -3, 9, 6, 15, 1, '#632644')
+      const ice = grad(c, -32, -28, 30, 30, '#efffff', '#86e9ff', '#3483cd')
+      box(c, -35, -31, 70, 64, 6, ice)
+      box(c, -27, -23, 54, 45, 3, '#183756')
+      for (const x of [-20, -7, 7, 20]) box(c, x - 2, -23, 5, 46, 2, ice)
+      p('M-39 -31L-28 -39L32 -37L40 -30L31 -24L27 -12L23 -24L3 -25L-1 -15L-4 -25L-27 -24L-32 -12L-34 -24Z', 0, '#eaffff')
+      p('M-40 33L-32 23L-21 26L-12 22L3 26L20 23L35 26L40 33Z', 0, '#b7faff')
     } else if (k === 'lock') {
       c.rotate(0.47)
       box(c, -4, -5, 9, 48, 4, '#e5a461')
@@ -410,7 +412,7 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
       start: '#46e7da',
       exchange: '#77c5ff',
       pool: '#ffb289',
-      jail: '#ff945d',
+      jail: '#83edff',
       fee: '#ffc95a',
       event: t.name === 'Community' ? '#69eece' : '#cb89ff',
       bonus: '#ffe572',

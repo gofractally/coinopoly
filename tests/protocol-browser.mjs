@@ -12,7 +12,7 @@ let offset=0
 Date.now=()=>actualNow()+offset*1000
 const lab=sdk&&release ? await createSandbox(sdk,release) : null
 const server=http.createServer(async(req,res)=>{
-  const allowed=['/protocol.js','/receipts.js','/engine.js','/events.js','/network.js','/market.js']
+  const allowed=['/protocol.js','/receipts.js','/engine.js','/bot-history.js','/events.js','/network.js','/market.js']
   const fixture=req.url.match(/^\/other-(board|exchange|pool)\//)?.[1]
   const file=fixture ? req.url.slice(('/other-'+fixture).length) : req.url
   if (!allowed.includes(file)) return res.end('<!doctype html><title>WebRTC test</title>')
@@ -20,11 +20,11 @@ const server=http.createServer(async(req,res)=>{
   // Only a single price or fee schedule differs. State dimensions, rules
   // and signing code are identical, so this checks board binding directly.
   if (fixture && file==='/engine.js') return res.end(`
-    import { BOARD as local } from '/engine.js'
+    import { HISTORICAL_BOARD as local } from '/engine.js'
     export * from '/engine.js'
     const fixture = ${JSON.stringify(fixture)}
     const slot = fixture === 'board' ? 1 : local.findIndex(t=>t.kind===fixture)
-    export const BOARD = local.map(t => t.id !== slot ? t :
+    export const HISTORICAL_BOARD = local.map(t => t.id !== slot ? t :
       fixture === 'board' ? {...t,price:t.price+20} : {...t,fees:[...t.fees.slice(0,-1),999]})
   `)
   res.end(await readFile(new URL('../src'+file,import.meta.url)))

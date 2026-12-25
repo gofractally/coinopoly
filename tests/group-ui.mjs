@@ -34,6 +34,19 @@ const click = (p, key, sel = 'dialog') =>
 const title = (p, name) => p.getByRole('heading', { name, exact: true }).waitFor()
 const errors = [],
   approvals = []
+// A signed opening roll can change the first seat, and doubles keep the same seat.
+async function advanceTable() {
+  const controls = '#decision button:is([data-do=roll],[data-do=buy],[data-do=end]):enabled'
+  const p = await Promise.any(pages.map(async page => {
+    await page.locator(controls).first().waitFor()
+    return page
+  }))
+  const sequence = Number((await p.locator('#receipt code').innerText()).slice(1))
+  if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
+  await p.locator(controls).first().click()
+  const next = '#' + String(sequence + 1).padStart(3, '0')
+  await Promise.all(pages.map(page => page.locator('#receipt code').filter({hasText:next}).waitFor()))
+}
 try {
   await all(async (p, i) => {
     p.setDefaultTimeout(18000)
@@ -86,6 +99,7 @@ try {
   assert.equal(await a.inputValue('#payment'), 'practice')
   await a.selectOption('#payment', payment)
   if (payment === 'sandbox') await a.selectOption('#token', '1')
+  if (payment !== 'earn') await a.selectOption('#finish', 'limit')
   await a.fill('#rounds', '1')
   const select = (p, i) =>
     p.locator('dialog [data-do=piece][data-id="' + [5, 6, 1, 2][i] + '"]').click()
@@ -151,7 +165,7 @@ try {
   await all((p) => p.locator('[data-do=ante]:enabled').waitFor())
   assert.equal(approvals.length, 0)
   for (const p of pages) await click(p, 'ante')
-  await all((p) => p.locator('aside .conversation').waitFor())
+  await all((p) => p.locator('.conversation:visible').waitFor())
   assert.equal(approvals.length, payment === 'sandbox' ? users.length : 0)
   await shot(b, 'playing')
   await all((p) => p.locator('[data-chat=leave]').click())
@@ -159,17 +173,13 @@ try {
     await click(a, 'pauseWork', '#powerStatus')
     await a.locator('#powerStatus').getByText('Resume').waitFor()
   } else await all(async (p) => assert(await p.locator('#powerStatus').isHidden()))
-  for (const [i, p] of pages.entries()) {
-    await click(p, 'roll', '#decision')
-    await p.locator('#decision button[data-do=buy],#decision button[data-do=end]').waitFor()
-    if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
-    if (i === 0 && payment === 'earn') {
-      assert((await p.locator('#powerStatus').innerText()).includes('0/' + users.length))
-      await click(p, 'pauseWork', '#powerStatus')
+  await a.locator('#decision[data-phase=' + (payment === 'earn' ? 'roll' : 'order') + ']').waitFor()
+  while ((await a.locator('#decision').getAttribute('data-phase')) !== 'over') {
+    await advanceTable()
+    if (payment === 'earn' && await a.locator('#powerStatus').getByText('Resume').isVisible()) {
+      assert((await a.locator('#powerStatus').innerText()).includes('0/' + users.length))
+      await click(a, 'pauseWork', '#powerStatus')
     }
-    if (await p.locator('#decision button[data-do=buy]').count()) await click(p, 'buy', '#decision')
-    await click(p, 'end', '#decision')
-    console.log('Signed turn', i + 1)
   }
   await all((p) => title(p, 'Game over'))
   for (const p of pages) await click(p, 'agree')

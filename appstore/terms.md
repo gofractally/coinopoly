@@ -16,6 +16,10 @@ Optional Wallet access lets Cryptopoly read balances, pending transfers and toke
 
 Home remembers successful login names and confirmed role paths for offline display. Only the selected name goes to the practice frame. The browser stores game files and one practice match per effective account, including its local game keys and roll seeds. Anyone sharing that browser profile may see those names and games. Local network games use unverified nicknames and simulated balances, with no transactions, mining or rewards. Starting a new solo match replaces the save. Finishing or settling clears it. Removing site data also removes your offline copy and progress. Practice tokens have no redemption value.
 
+## Computer opponents
+
+The illustrations and character replies are fictional. Built-in and tournament opponents work locally. If you choose a shared model, Home can send the model game rules, positions, actions, moves and play history. Model chat requires its own opt-in and can send the responding character’s name, position and your message. Keep personal information out of chat. Your provider may charge for requests. An unavailable model can fall back to local play.
+
 ## Private tables
 
 A direct connection can reveal network details to other players. Voice chat requires microphone access. Chat and voice stay out of the signed game record. The test ledger exposes account IDs, stakes and settlement details. Keep invitation codes and backups private.

@@ -6,16 +6,20 @@ Build a network, take it public and collect your share of the rent. Cryptopoly i
 
 ## Start playing
 
-[Open Cryptopoly inside Home](http://home.cpl.localhost:4876/@cryptopoly/) on this Mac. Run **Open Cryptopoly in Home.command** beside **Cryptopoly-Home.zip** to restart the preview. Sign-ins and tokens in this local fixture are disposable. The app stays in a separate Home iframe. Click the four-corners button and choose **Allow once** to fill the window. Select the account button at the top right to leave full screen.
+[Play inside Home](https://home.tix31.localhost:9657/@cryptopoly/) on the local development chain. Open the standalone HTML file for wallet-free solo practice. The source release includes both compiled Rust services and the test client for the disposable PsiDE ledger. A site-only App Store installation does not enable settlement.
 
 **Offline play.** Install Home, open Cryptopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
 
-Select **Roll dice**. The opening table has three computer opponents and 12 rounds. Under **New game → Solo**, choose one to three opponents, one to 32 rounds and a piece. Choose **Lambo, Anon, Doge, Rocket, Whale, Bull or Bear**. Anon wears a porcelain mask. A hooded Satoshi introduces the Chance and Community cards and hosts the game guide. Each seat gets a different piece.
+Select **Roll dice** to decide who plays first. The default table has three computer opponents. Play to the last player standing or opt into a fixed length of 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull, Bear or Pizza.
+
+Open a founder's portrait for the biography. The six static illustrations and all banter are fictional depictions. The offline and tournament strategies run locally. You can also share models through Home for individual seats or watch a match. Replies from models require a separate opt-in. [Model details](AI.md) and [portrait references](ARTWORK.md).
+
+**Raise hand** takes the current asking price. Anyone eligible can bid on a network, exchange, mining pool or IPO. Only one bid at each price can win. A successful raise restarts the seven-second clock. Inspect the price and yield right on the card. **Trade** lets you bundle properties, shares and cash on either side of a 30-second offer. Propose a counter or ask everyone at the table. Use **Pause** to stop a local game or ask the other players to pause together.
 
 | What you want to do | Control |
 | --- | --- |
 | Inspect a space | Click or tap it, or open the grid to see all 40 spaces |
-| Read all 18 cards | Choose **Browse both decks** in Help, or inspect a Chance or Community space to open its nine cards |
+| Read all 19 cards | Choose **Browse both decks** in Help, or inspect a Chance or Community space to open its deck |
 | Orbit the 3D board | Drag with a mouse or one finger |
 | Pan | Shift-drag or move two fingers together |
 | Zoom | Scroll or pinch |
@@ -25,12 +29,12 @@ Select **Roll dice**. The opening table has three computer opponents and 12 roun
 
 Use **Game settings** to adjust sound and animation speed or enable quick computer turns. Without WebGL 2, the game uses a 2D Canvas board with the same rules.
 
-Each standard seat starts with 1,000 game credits. The ◈ symbols on the board and in **Portfolio** show credits. The token ante sets the size of the settlement pot separately. Both are simulated in the standalone edition. At the end of the last round, the bank buys back all holdings and splits public networks’ proceeds among their shareholders. The highest cash balance wins. An early exit settles signed cash balances as they stand. Sell holdings or release stakes first to include their value.
+Each standard seat starts with 1,000 game credits. The ◈ symbols on the board and in **Portfolio** show credits. The token ante sets the size of the settlement pot separately. Both are simulated in the standalone edition. At the end of a fixed-length game, the bank buys back all holdings and splits public networks’ proceeds among their shareholders. The highest cash balance wins. An early exit settles signed cash balances as they stand. Sell holdings or release stakes first to include their value.
 
 ### Try an IPO on your first turn
 
 1. Choose **New game → Solo**. Under **Starting position**, select **IPO practice · light-blue set built**, then **Start game**. You own BitShares, Hive and EOS with one node each. Their purchase and node costs leave you 595 credits.
-2. Select **Start IPO** and choose Hive. For example, offer 25 shares at an opening bid of 27 credits for the whole lot. Select **Open auction**. The computer players decide whether to bid.
+2. Roll for order. On your first turn select **Start IPO** and choose Hive. For example, offer 25 shares at an opening bid of 27 credits for the whole lot. Select **Open auction**. The computer players decide whether to bid.
 3. If the lot sells, you receive the winning bid and keep 75 of the 100 shares. Open **Shares → Hive** to see the split. While you operate the full set in the first round, Hive earns 117 in rent per visit. With 75 shares you receive 88 and the buyer receives 29.
 4. Use **Buy shares** to propose a buyback or **Sell shares** to offer another lot. The recipient can accept or decline. A network issues shares only once. If nobody bids at the IPO, it stays private and you can try again on your next turn.
 
@@ -63,9 +67,9 @@ Operating all three networks of a color doubles base rent. The featured color ro
 
 Mt. Gox, Kraken, Bullish and Coinbase collect fees according to how many exchanges their owner operates. Foundry USA and AntPool collect a multiple of the dice total. These [exchanges](https://www.coingecko.com/en/exchanges) and [mining pools](https://hashrateindex.com/hashrate/pools) are separate from the color sets. Their in-game prices and fees are fictional.
 
-Pass or land on **Block Reward** to mine a block worth up to 45 credits from the bank surplus. **The Moon** is a safe stop opposite Block Reward. **SEC** sends you to **Validator Jail**. Pay 25 to leave or roll an even total to move.
+Pass or land on **Block Reward** to mine a block worth up to 45 credits from the bank surplus. **The Moon** is a safe stop opposite Block Reward. **SEC** sends you to **Cold Storage**. Pay 25 to leave or roll an even total to move.
 
-The two **Chance** spaces (4 and 36) share one nine-card deck. **Community** (14) has its own nine cards. Draw **Rocket to the Moon** and fly directly to The Moon without another Block Reward. **Block Found** pays up to 50 credits, with the other players covering any bank shortfall from their cash. [See both decks and the history behind all 18 cards](HISTORY.md).
+The two **Chance** spaces (4 and 36) share a ten-card deck. **Lose Keys** sends you directly to Cold Storage. **Community** (14) has its own nine cards. Draw **Rocket to the Moon** and fly directly to The Moon without another Block Reward. **Block Found** pays up to 50 credits, with the other players covering any bank shortfall from their cash. [See both decks and the history behind all 18 cards](HISTORY.md).
 
 ## Play with two to four people
 
@@ -89,7 +93,7 @@ The local ledger checks real work over simulated PoWeR Play rounds. It cannot pa
 ### Try a private table with two accounts
 
 1. In the updated PsiDE editor, open the source folder and **Build**. With **@alice** selected, choose **Reset → Reset + CHIPS** if you want a second token for this test. Reset discards the previous test ledger. Then choose **Peer → @bob**. The two Home views share the new ledger. On the development Mac, the separate **Open Cryptopoly Sandbox.command** launcher opens two tabs with the same test asset choices.
-2. In Alice's view, choose **Invite**. Type `bob` or use **Contacts**. Pick a piece, rounds and **PsiDE test wallet**. Choose a token, check its ID and issuer and enter the amount for each player. Try **2.50 CHIPS** per seat. The total pot is 5.00 CHIPS. You can choose **Free practice** instead and label a simulated stake without a payment.
+2. In Alice's view, choose **Invite**. Type `bob` or use **Contacts**. Pick a piece, game length and **PsiDE test wallet**. Choose a token, check its ID and issuer and enter the amount for each player. Try **2.50 CHIPS** per seat. The total pot is 5.00 CHIPS. You can choose **Free practice** instead and label a simulated stake without a payment.
 3. Choose **Send invitation**. Bob has 90 seconds to accept. Choose a piece and **Join room**. A connection check verifies the signed table terms and the two browsers' WebRTC certificates. The host has first choice of piece. Check both assignments in the room.
 4. Type in **Table chat** or choose **Join voice**. Voice is optional. Each player grants microphone permission separately. In a deployed Home dock the account must first allow Cryptopoly under **May use the camera and microphone**. Cryptopoly requests audio only. **Mute** pauses outgoing sound, the speaker icon silences the other player and the red phone leaves voice. **Add contact** suggests the authenticated opponent to Contacts for review. Preview contacts last for this test session only.
 5. Check the names, token, amount, pot and round count. Choose **Ready up** on each side, then **Approve test ante** separately. The invitation and ready check never spend a token. To change the terms, leave and propose another table. When both players fund the table, both sign the opening position. **Chat** stays available beside the board.

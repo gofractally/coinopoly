@@ -1,6 +1,6 @@
 # The history behind the cards
 
-Land on **Chance** at space 4 or 36, or **Community** at space 14. Inspect a space to see its nine cards. In Help, choose **Browse both decks** to see all 18.
+Land on **Chance** at space 4 or 36, or **Community** at space 14. Inspect a space to see its deck. In Help, choose **Browse both decks** to see all 19 modern cards. Historical tables retain nine cards per deck, without Lose Keys.
 
 The years mark real events. The effects are game rules, and amounts in the last column are game credits. Bank payouts depend on the available surplus. See [the rules for shortfalls, gifts and operating bonuses](RULES.md#chance-and-community).
 
@@ -12,11 +12,12 @@ The years mark real events. The effects are game rules, and amounts in the last 
 | Gas Fee | 2022 | Demand for [Otherdeed NFTs](https://www.fortune.com/2022/05/01/bored-ape-metaverse-frenzy-raises-millions-crashes-ethereum/) drove Ethereum transaction fees sharply higher. | Pay 35 to the bank. |
 | Deregulation | 2025 | The SEC [withdrew its SAB 121 accounting guidance](https://www.sec.gov/rules-regulations/staff-guidance/staff-accounting-bulletins/staff-accounting-bulletin-122) on safeguarding crypto assets. | Collect up to 70 from the bank. |
 | Legal Tender | 2021 | On September 7, [El Salvador became the first country to adopt bitcoin as legal tender](https://www.imf.org/en/News/Articles/2021/11/22/mcs-el-salvador-staff-concluding-statement-of-the-2021-article-iv-mission). | Collect 12 from each other player. |
-| Exchange Freeze | 2014 | The Tokyo District Court [opened bankruptcy proceedings for Mt. Gox](https://www.mtgox.com/img/pdf/20140521_announce.pdf#page=4) in April. | Go to Validator Jail. Pay 25 next turn or roll an even total to move. |
+| Exchange Freeze | 2014 | The Tokyo District Court [opened bankruptcy proceedings for Mt. Gox](https://www.mtgox.com/img/pdf/20140521_announce.pdf#page=4) in April. | Go to Cold Storage, called Validator Jail on historical tables. Pay 25 next turn or roll an even total to move. |
 | Capital Gains | 2014 | The IRS [classified virtual currency as property](https://www.irs.gov/pub/irs-drop/n-14-21.pdf) and explained when a sale could result in a capital gain. | Pay 40 to the bank. |
 | Rocket to the Moon | 2024 | Bitcoin [crossed $100,000 for the first time](https://www.fxcm.com/markets/insights/bitcoin-surpasses-100000-amid-optimism-over-sec-leadership/) in December. | Fly to The Moon. The flight earns no Block Reward. |
 | Spot Bitcoin ETFs | 2024 | The SEC [approved the first US spot bitcoin exchange-traded products](https://www.sec.gov/newsroom/speeches-statements/gensler-statement-spot-bitcoin-011023) for listing and trading. | Collect up to 60 from the bank. |
 | Market Crash | 2020 | Bitcoin fell below $4,000 during [March’s Black Thursday sell-off](https://cointelegraph.com/magazine/black-thursday-anniversary-can-crypto-markets-see-another-huge-crash). | Pay the bank 20 plus 10 per network you operate. |
+| Lose Keys | 2013 | James Howells said [he accidentally discarded a drive holding his Bitcoin private key](https://www.bailii.org/ew/cases/EWHC/Ch/2025/22.html). | Go directly to Cold Storage. The transfer itself earns no Block Reward. |
 
 ## Community
 
