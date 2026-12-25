@@ -1,6 +1,12 @@
 # How to play Cryptopoly
 
-**The last player standing wins.** Everyone starts at Genesis with 1,000 credits. A round gives each active player one turn. There is no round limit in a normal game. Play continues until everyone except one player has resigned or gone bankrupt. The bank then buys back the winner’s remaining assets.
+**The last player standing wins.** Everyone starts at Genesis with 1,000 credits. A round goes through each active player in the opening order, including any extra turns. There is no round limit in a normal game. Play continues until everyone except one player has resigned or gone bankrupt. The bank then buys back the winner’s remaining assets.
+
+## Who goes first?
+
+Each player rolls two dice without moving. The highest total starts, followed by the next highest. Only tied players roll again. A tie-break sets the order within its group, so a higher tie-break cannot overtake a player who won outright. Opening rolls do not count toward doubles. The numbers alongside names show the order, which also governs bidding and invitations. Departing players are skipped.
+
+During play, roll doubles and finish the landing as usual. Choose **Take extra turn** to roll again. A third double in a row triggers a **Double Spend Attack**. Go directly to Validator Jail without moving around the board or collecting a Genesis payout. Going to jail ends the streak. A double that releases you from jail also earns another turn unless your landing sends you back.
 
 ## Leaving a game
 
@@ -111,13 +117,13 @@ Other players bid under the usual raise and pass rules. The issuer cannot bid. T
 ## Other spaces
 
 - **Validator Jail** is safe to visit. Landing on **Slashed** or drawing Double signing sends you there and locks your validator. Pay 25 before your next roll to unlock it. Otherwise, an even total unlocks it and moves you immediately. An odd total costs one move and releases you for the following turn.
-- **Signal** draws one of eight events. These include grants, unexpected fees, rewards tied to the size of your portfolio, payments between validators, and lockup. The previous dice, current dice, round, seat and position determine the card.
+- **Signal** draws one of eight events. These include grants, unexpected fees, rewards tied to the size of your portfolio, payments between validators, and lockup. The signed dice and game state determine the card. To offset first-move advantage, the first active player in the order has about one in ten favorable draws replaced by the paired unfavorable card. The last active player gets the reverse on about one in ten unfavorable draws. Middle players keep the original draw. The pairs are Bug bounty and Gas fee, Uptime streak and Storage renewal, Public goods and Referral pool, Airdrop and Double signing. The correction never changes either die.
 - The **Gas fee** card costs 35. The **Airdrop** card pays up to 60. Landing on **Epoch bonus** pays up to 40 plus 12 per active asset.
 - The bank holds the credits needed for guaranteed sales in reserve. All bank rewards, including Genesis and Signal payouts, draw from the remaining surplus. They can pay zero early in a game.
 
 ## Integrating a strategy
 
-The engine in `src/engine.js` supports two to four seats. Pass `0` for `maxRounds` to play until one survivor remains. Legacy sessions with an explicit limit of 1 to 32 rounds retain their original rules. Players can recover from zero, the bank settles holdings after the last turn, and equal leaders share first place. The engine’s omitted-argument default remains 12 for compatibility.
+The engine in `src/engine.js` supports two to four seats. Use `createGame(names, 0, {openingRoll:true})` for the current rules and play until one survivor remains. Legacy sessions with an explicit limit of 1 to 32 rounds retain their original rules. Players can recover from zero, the bank settles holdings after the last turn, and equal leaders share first place. The engine’s omitted-argument default remains 12 for compatibility.
 
 `legalActions(state)` lists the standard decisions for `state.actor`, which can differ from the turn owner during a trade or auction. The suggested bid is the minimum. The explicit controls for resignation, opening a negotiation and composing custom terms are separate from the standard menu. A trade invitation uses `state.offer.type === 'request'`. Its recipient may decline or send a counter. Check `player.out` for `'resigned'` or `'bankrupt'` and ignore these seats in turn forecasts.
 

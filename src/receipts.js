@@ -153,7 +153,8 @@ export async function initial(meta) {
   check(typeof token === 'string' && /^[a-zA-Z0-9.-]{1,16}$/.test(token) && Number.isSafeInteger(ante) && ante>0 && Number.isSafeInteger(ante*names.length), 'Invalid ante')
   // The signed genesis includes the exact board snapshot, prices and set boundaries.
   const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board:BOARD, groups:GROUPS }))
-  const data = { boardHash, pieces:[...pieces], state:createGame(names,maxRounds,{history:false}), heads:terms.commitments, rolls:0, diceHash:session, token, ante }
+  check(meta.openingRoll===undefined || typeof meta.openingRoll==='boolean' && (!meta.openingRoll || maxRounds===0), 'Invalid opening rules')
+  const data = { boardHash, pieces:[...pieces], state:createGame(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true}), heads:terms.commitments, rolls:0, diceHash:session, token, ante }
   if (maxRounds === 0 || meta.idleSeconds !== undefined) {
     const idle = meta.idleSeconds === undefined ? 120 : meta.idleSeconds
     check(idle === 0 || (Number.isInteger(idle) && idle >= 75 && idle <= 3600), 'Invalid idle timeout')

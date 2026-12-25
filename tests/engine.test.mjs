@@ -62,6 +62,8 @@ test('board order, economy, default seats and group membership', () => {
   const s = createGame()
   assert.deepEqual(s.players.map(p => p.name), ['You','Nova','Atlas'])
   assert.equal(s.maxRounds, 12)
+  assert.equal(s.phase, 'roll')
+  assert.ok(!Object.hasOwn(s, 'order') && !Object.hasOwn(s, 'doubles'))
   invariant(s)
   for (const bad of [null, 'not an array', ['A'], [...seats, 'x'], ['', 'B'],
     [' A', 'B'], ['A'.repeat(33), 'B'], ['A', 'B\nC'], ['A','\ud800'], new Array(2)]) {

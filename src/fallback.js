@@ -369,10 +369,14 @@ export function canvasBoard(host, onPick) {
       draw()
     })
     surface.dataset.faces = faces.join(',')
+    if (prev.phase === 'order') {
+      busy = false
+      return
+    }
     const i = prev.turn,
       from = positions[i],
       final = s.players[i].position
-    const count = faces[0] + faces[1]
+    const count = s.card?.title==='Double Spend Attack' ? 0 : faces[0] + faces[1]
     if (from !== final || !prev.players[i].locked) {
       const steps = count + Number(final !== (from + count) % BOARD.length)
       for (let j = 1; j <= steps; j++) {

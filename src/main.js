@@ -53,7 +53,8 @@ const row = (title, value) =>
   `<div class="pair"><span>${title}</span><strong>${value}</strong></div>`
 const warn = (text) => `<div class="warning">${I('info', 18)}<span>${text}</span></div>`
 const logo = `<svg class="logo" viewBox="0 0 44 46" fill="none" aria-hidden="true"><path fill="#b296ff" d="M22 1 42 12 34 17 22 10 10 17 2 12Z"/><path fill="#916aff" d="M2 15 11 20 11 29 21 35 21 45 2 34Z"/><path fill="#6549ea" d="M42 15 33 20 33 29 23 35 23 45 42 34Z"/><path fill="#56eed5" d="M22 14 30 19 22 24 14 19Z"/><path fill="#2ebdbf" d="M14 21 21 25 21 32 14 28Z"/><path fill="#58dfdf" d="M30 21 23 25 23 32 30 28Z"/></svg>`
-const seatNames = ['Vega', 'Nova', 'Atlas', 'Echo']
+import { castNames, lineup, bioPanel, portrait, character, tableBanter } from './cast.js'
+let banter
 const watchLimit = 24
 let opponents = [],
   watch,
@@ -162,6 +163,8 @@ dialog.addEventListener('click', (e) => {
 })
 
 function avatar(i, size = 54) {
+  const f = character(session, i)
+  if (f) return portrait(f, size, 'pilot')
   const id = session.pieces?.[i] ?? i
   return `<img class="pilot" width="${size}" height="${size}" src="${board.avatars[id]}" alt="${pieces[id]}" title="${pieces[id]}">`
 }
@@ -216,13 +219,22 @@ function tableTools() {
 function chatLog() {
   const record=$('#chat-log')
   if (!record || page!=='chat') return
-  record.innerHTML=session.messages.map(m=>'<p><strong>'+name(m.seat)+'</strong> '+html(m.text)+'</p>').join('') ||
-    '<p>'+(session.local?'Leave a note at this practice table.':'Messages stay at this table.')+'</p>'
+  record.innerHTML=session.messages.map(m=>{
+    const f = character(session,m.seat)
+    const mode = m.online ? 'online' : 'offline'
+    return f ? '<p class="line-'+mode+'">'+portrait(f,36)+'<span><strong>'+name(m.seat)+'</strong><small>'+
+      (m.online?'AI via Home':'Offline')+'</small><br>'+html(m.text)+'</span></p>' :
+      '<p><strong>'+name(m.seat)+'</strong> '+html(m.text)+'</p>'
+  }).join('') ||
+    '<p>'+(session.local?'Say hello, ask about rent or challenge a rival to a deal. Mention a nickname to pick who replies.':'Messages stay at this table.')+'</p>'
   record.scrollTop=record.scrollHeight
 }
 function openChat(){
   unread=false
-  modal('chat','Table chat','<div id="chat-log" aria-live="polite"></div><label>Message<input id="chat-text" maxlength="240" autocomplete="off"></label>'+
+  const disclosure = banter ? '<p class="clock-help">Replies are fictional game banter. '+
+    (banter.enabled?'A model may receive your next message, the character’s nickname and board position.</p>'+
+      btn('local-chat','Switch to offline replies',null,'quiet'):'Replies stay on this device.</p>') : ''
+  modal('chat','Table chat',disclosure+'<div id="chat-log"  aria-live="polite"></div><label>Message<input id="chat-text" maxlength="240" autocomplete="off"></label>'+
     btn('chat-send','Send','arrow-right','primary wide')+'<p>Sending a message on your turn resets the idle clock. Offers still expire in 30 seconds.</p>')
   chatLog()
   $('#chat-text').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('[data-do="chat-send"]').click()}}
@@ -306,16 +318,18 @@ function panels() {
     g = GROUPS[p.hotGroup]
   $('#mode').innerHTML =
     `<span class="light ${!s.local && !s.connected ? 'off' : ''}"></span>${statusLine(s)}`
-  $('#round').innerHTML = `Round <b>${p.round}</b>${p.maxRounds?' / '+p.maxRounds:''}`
+  $('#round').innerHTML = p.phase==='order' ? 'Opening · round <b>1</b>' : `Round <b>${p.round}</b>${p.maxRounds?' / '+p.maxRounds:''}`
   $('#seats').innerHTML = p.players
     .map((person, i) => {
       const active = i === p.actor && !s.finished && p.phase !== 'over'
       const holdings = p.tiles.filter(t => t.shares ? t.shares[i]>0 : t.owner===i).length
+      const rank = p.order?.length ? p.order.indexOf(i)+1 : 0
+      const opening = p.phase==='order' ? p.openingRolls[i] : null
       const bot = opponents[i]
       const strategy = bot?.active ? bot.label : 'Built-in · offline'
       const isBot = s.local && (watch || i !== s.me)
       return `<button class="seat ${active ? 'active' : ''}" style="--player:${colors[i]}" data-do="profile" data-id="${i}" aria-label="${name(i)} portfolio${isBot ? ' · ' + html(strategy) : ''}">
-    ${avatar(i)}<div class="who"><div><strong>${name(i)}</strong>${isBot ? '<span class="bot">' + (bot?.active ? 'AI' : 'BOT') + '</span>' : !s.local && i === s.me ? '<span class="bot">YOU</span>' : ''}${person.locked ? I('lock-keyhole', 14) : ''}</div>
+    ${avatar(i)}<div class="who"><div><span class="rank">${rank?rank+'.':opening?.length?'⚄ '+opening.at(-1):''}</span><strong>${name(i)}</strong>${isBot ? '<span class="bot">' + (bot?.active ? 'AI' : 'BOT') + '</span>' : !s.local && i === s.me ? '<span class="bot">YOU</span>' : ''}${person.locked ? I('lock-keyhole', 14) : ''}</div>
     ${person.out ? '<small class="retired">'+(person.out==='bankrupt'?'Bankrupt':'Resigned')+'</small>' : bot ? `<small class="model-name" title="${html(strategy)}">${html(strategy)}</small>` :
       `<small>${I('layers', 14)} ${holdings} ${holdings === 1 ? 'property' : 'properties'}</small>`}</div>
     <div class="amount">${money(person.balance)}${active ? '<small>' + (mine() ? 'Your turn' : watch ? 'Active' : 'Playing') + '</small>' : ''}</div>
@@ -349,7 +363,7 @@ function panels() {
                   : 'layers'
       return [symbol, html(t)]
     })
-  let turns =
+  const turns = p.phase === 'order' ? '' :
     p.phase === 'roll'
       ? mine()
         ? 'Your turn. Roll the dice!'
@@ -446,6 +460,7 @@ function decision() {
   let output = '',
     extra = '',
     title = ''
+  area.dataset.phase=p.phase
   const onTurn = mineNow ? 'Your turn' : name(p.actor) + '’s turn'
   const act = (t, label, ic, cls = 'primary') => btn(t, label, ic, cls, can(t) ? '' : 'disabled')
   if (moving) {
@@ -480,22 +495,25 @@ function decision() {
     title='Game paused'
     output='<div class="waiting">Clocks are stopped</div>'
   } else if (watch) {
-    const event = { buy: 'purchase', auction: 'auction', offer: 'offer', end: 'manage', roll: 'roll' }[p.phase]
+    const event = { order:'opening roll', buy: 'purchase', auction: 'auction', offer: 'offer', end: 'manage', roll: 'roll' }[p.phase]
     title = (watch.moves ? '' : 'Paused · ') + name(p.actor) + ' · ' + event
     output = watch.moves
       ? btn('ai-pause', 'Pause', 'pause', 'secondary')
       : btn('ai-step', 'Step', 'step-forward', 'secondary') + btn('ai-round', 'Run round', 'play', 'primary')
   } else if (!mineNow) {
     title = onTurn
-    output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${html({ buy: 'Considering a purchase', auction: 'Considering bid', offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])} <b>•••</b></div>`
+    output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${html({ order:'Rolling for order', buy: 'Considering a purchase', auction: 'Considering bid', offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])} <b>•••</b></div>`
     if (s.local)
       output += ctrl(
         'fast',
         fast ? 'Normal computer turns' : 'Quick computer turns',
         fast ? 'play' : 'fast-forward',
       )
+  } else if (p.phase === 'order') {
+    title = p.openingRolls[p.actor].length ? 'Tie · roll again' : 'Roll for order · highest starts'
+    output = act('roll', 'Roll dice', 'dices', 'primary roll')
   } else if (p.phase === 'roll') {
-    title = p.players[p.turn].locked ? 'Locked · roll even to move' : onTurn
+    title = p.doubles ? (p.doubles===2?'Two doubles · one more sends you to jail':'Doubles · roll again') : p.players[p.turn].locked ? 'Locked · roll even to move' : onTurn
     output = act('roll', 'Roll dice', 'dices', 'primary roll')
     if (can('bail')) output += act('bail', 'Unlock Ψ 25', 'lock-keyhole-open', 'secondary')
   } else if (p.phase === 'buy') {
@@ -529,7 +547,7 @@ function decision() {
       !p.tiles[here].mortgaged
     )
       extra = btn('tile', 'Staking', 'coins', 'secondary', `data-id="${here}"`)
-    output = act('end', 'End turn', 'arrow-right') + extra
+    output = act('end', p.doubles ? 'Take extra turn' : 'End turn', 'arrow-right') + extra
   }
   if (p.phase==='offer' && p.offer && s.state && !s.paused && !s.finished && !s.deadline && !s.recovery &&
       (s.local || s.connected) && !s.exitVotes?.some(Boolean)) {
@@ -542,7 +560,7 @@ function decision() {
     area.innerHTML = auctionCard(p, output, watch && !watch.moves ? 'Paused' : '')
     return
   }
-  const turn = p.phase === 'roll' && !s.finished && !s.deadline && !s.recovery
+  const turn = ['order','roll'].includes(p.phase) && !s.finished && !s.deadline && !s.recovery
   area.innerHTML = `<div class="turn ${turn ? 'is-turn' : ''}" style="--turn:${colors[p.actor]}">${title}</div><div class="actions">${output}</div>`
 }
 function draw() {
@@ -588,7 +606,7 @@ function schedule() {
       if (s !== session || view !== move || !mayRun()) return
       const action = botTask.action
       botTask = undefined
-      if (watch) watch.moves--
+      if (watch && (watch.moves===1 || move.phase!=='order')) watch.moves--
       if (action) await play(action)
     } catch (e) {
       if (s === session) {
@@ -600,6 +618,8 @@ function schedule() {
   }, fast ? 95 : view.phase === 'buy' ? 720 : 400)
 }
 function closeOpponents() {
+  banter?.disable()
+  banter = undefined
   for (const bot of opponents) bot?.close()
   opponents = []
   botTask = undefined
@@ -613,7 +633,7 @@ function replace(s, models, strategy = 'offline') {
     opponents = models.map((model, i) => model ? homeOpponent(model, reason => {
       if (session !== s) return
       panels()
-      toast((reason === 'context' ? 'Full history exceeds the model limit. ' : 'AI unavailable. ') + seatNames[i] + ' will use the built-in strategy.')
+      toast((reason === 'context' ? 'Full history exceeds the model limit. ' : 'AI unavailable. ') + s.names[i] + ' will use the built-in strategy.')
     }, undefined, i) : undefined)
   }
   clearTimeout(botTimer)
@@ -624,6 +644,7 @@ function replace(s, models, strategy = 'offline') {
     lobby = null
   }
   session = s
+  if (s.local && !watch) banter = tableBanter(s,models,strategy==='ai' && !!$('#live-banter')?.checked,i=>opponents[i]?.active)
   unread=false
   moving = false
   working = false
@@ -719,7 +740,7 @@ async function play(action) {
 async function solo(count = 4, rounds = 0, ante = 1000, token = 'PSI', models, strategy, idleSeconds=savedIdle) {
   const s = await protocol.practice(
     {
-      names: seatNames.slice(0, count).map((name, i) => i || strategy === 'watch' ? name : 'You'),
+      names: castNames().slice(0, count).map((name, i) => i || strategy === 'watch' ? name : 'You'),
       maxRounds: rounds, idleSeconds,
       token,
       ante,
@@ -879,7 +900,7 @@ function showCard() {
   if (c)
     modal(
       'card',
-      'Signal card',
+      c.title==='Double Spend Attack' ? 'Validator Jail' : 'Signal card',
       `<div class="signal-card">${glyph(BOARD.find((x) => x.kind === 'event').id, 78)}<h3>${html(c.title)}</h3><p>${html(c.text)}</p></div>` +
         btn('close', 'Continue', 'arrow-right', 'primary wide'),
     )
@@ -890,9 +911,14 @@ function help() {
     'How to play',
     `
  <p class="intro">Each player starts with Ψ 1,000. Win by being the last player left. If you cannot cover a debt after emergency financing, you are bankrupt. You can resign on your move through Game settings.</p>
+ <h4>Roll for order</h4>
+ <p>Everyone rolls two dice. Highest goes first. Tied players roll again to settle their places. Opening rolls never move pieces or earn extra turns.</p>
+ <p>During play, doubles earn another turn after you resolve your landing. Three doubles in a row trigger a Double Spend Attack. Go straight to Validator Jail. Going to jail ends the streak.</p>
+ <p>Signals slightly favor the last active player in the order. About one in ten favorable draws flips against the first player, and the reverse applies to the last. Middle players and the dice stay neutral.</p>
  <h4>Trades, shares and time</h4>
  <p>Choose Trade to make an offer or ask the table. Include cash, whole properties or IPO shares on both sides. Accept, counter or pass within 30 seconds. Each reply gets a fresh clock. A pause stops both clocks.</p>
  <p>Own all three networks of a color and stake on each. Select a network, then Open an IPO. Sell 1–99 shares in an auction. Holders split rent and the eventual sale proceeds.</p>
+ <p>Tap a rival to see their bio and portfolio. Type a nickname in Chat to address a specific character.</p>
  <p>Send a chat message or make a move to reset your idle clock. After one minute the remaining time appears. Peer games require agreement to pause.</p>
  <h4>On your turn</h4>
  <p>Roll both dice and move clockwise. Buy an available property or send it to auction. Pass to drop out of a bidding round. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
@@ -923,7 +949,7 @@ function settings() {
     `
  ${row('This table’s idle timeout',idleLabel(session.idleSeconds))}
  ${idleSelect('idle-pref')}
- ${mine() && view.maxRounds===0 && !session.paused && view.phase!=='over' ? btn('resign','Resign game','log-out','wide'):''}
+ ${mine() && view.maxRounds===0 && !session.paused && !['order','over'].includes(view.phase) ? btn('resign','Resign game','log-out','wide'):''}
  <label>Animation speed<select id="speed"><option value="1" ${speed === 1 ? 'selected' : ''}>Normal</option><option value=".45" ${speed === 0.45 ? 'selected' : ''}>Fast</option><option value="0" ${speed === 0 ? 'selected' : ''}>Instant</option></select></label>
  <label class="check"><input type="checkbox" id="fast" ${fast ? 'checked' : ''}>Quick computer turns</label>
  <label class="check"><input type="checkbox" id="sounds" ${!mute ? 'checked' : ''}>Sound effects</label>
@@ -976,10 +1002,17 @@ function newTable(mode = 'solo') {
      : `<p>Practice with game credits. Built-in opponents play offline.</p><label>Table size<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>
  <label>Strategy<select id="opponent"><option value="offline">Built-in · offline</option><option value="learned">${learnedBot.label}</option>${hasHomeAI() ? '<option value="ai">AI via Home</option><option value="watch">Watch AI vs AI</option>' : ''}</select></label>
  <p id="learned-note" hidden>Trained on 1,412 games played by three AI strategies. Runs entirely on this device.</p>
+ <h4>Choose your rivals</h4>
+ <div id="lineup"></div>
+ <p class="clock-help">Fictional characters. Open a bio to meet the founder behind each one.</p>
  <div id="ai-picker" hidden>
  <div id="seat-choices"></div>
  <button id="ai-refresh" type="button" class="quiet">Share models</button>
  <p id="ai-note" role="status"></p>
+ <div id="banter-option">
+ <label class="chat-permission"><input type="checkbox" id="live-banter">Let selected models reply to table chat</label>
+ <p class="clock-help">If enabled, the responding model can receive your message and the character’s nickname and position. Provider fees may apply. Otherwise replies run offline.</p>
+ </div>
  </div>`
  }
  ${
@@ -995,10 +1028,13 @@ function newTable(mode = 'solo') {
   )
   const strategy = $('#opponent')
   if (strategy) {
-    strategy.onchange = () => refreshModels(false)
-    $('#count').onchange = () => {
+    const updateModels = () => {
       if (!$('#ai-picker').hidden && !$('#ai-refresh').disabled) renderChoices()
     }
+    const renderCast = () => lineup(updateModels)
+    renderCast()
+    strategy.onchange = () => { renderCast(); refreshModels(false) }
+    $('#count').onchange = () => { renderCast(); updateModels() }
     $('#ai-refresh').onclick = () => refreshModels(true)
   }
 }
@@ -1006,7 +1042,7 @@ function newTable(mode = 'solo') {
 let tableModels = [], discovery = 0
 const seatPicker = i => i === 1 ? 'ai-model' : 'ai-model-' + i
 function chosenModels() {
-  return seatNames.slice(0, Number($('#count').value)).map((_, i) =>
+  return castNames().slice(0, Number($('#count').value)).map((_, i) =>
     tableModels.find(model => model.connection === $('#' + seatPicker(i))?.value))
 }
 function renderChoices() {
@@ -1034,7 +1070,7 @@ function renderChoices() {
       if (tableModels.some(m => m.connection === previous)) select.value = previous
       select.onchange = update
       label.style.setProperty('--seat-color', colors[i])
-      label.append('Seat ' + (i+1) + ' · ' + seatNames[i], select, details)
+      label.append('Seat ' + (i+1) + ' · ' + castNames()[i], select, details)
       slots.append(label)
     }
   }
@@ -1048,6 +1084,8 @@ async function refreshModels(request) {
   const strategy = $('#opponent').value, watching = strategy === 'watch'
   const useAI = strategy === 'ai' || watching
   $('#learned-note').hidden = strategy !== 'learned'
+  $('#banter-option').hidden = strategy !== 'ai'
+  if (strategy !== 'ai') $('#live-banter').checked=false
   $('.piece-picker').hidden = watching
   for (const option of $('#count').options) {
     const n = Number(option.value)
@@ -1094,6 +1132,7 @@ onHomeAccountChange(() => {
   if (opponents.length && !opponents.includes(learnedBot)) {
     pauseWatch()
     closeOpponents()
+    if (session.local && !watch) banter=tableBanter(session,null,false,()=>false)
     panels()
     decision()
     schedule()
@@ -1195,6 +1234,7 @@ function proof() {
  ${row('Mode', statusLine(s))}${row('Table', short(s.sessionId))}${row('Ante', num(s.ante) + ' ' + html(s.token))}
  ${p ? row('Latest roll', view.dice[0] ? view.dice.join(' + ') : 'No roll yet') + row('Type', p.final ? 'Signed exit' : 'Checkpoint') : ''}
  ${p ? `<h4>State hash</h4><code class="hash">${html(p.hash)}</code>` : ''}
+ ${l.openingRoll ? '<p>Roll highest to start. Doubles earn an extra turn. Signals slightly favor the last active player and disadvantage the first.</p>' : ''}
  <p>Every move is signed. Each die uses a new contribution from every seat and the previous roll digest. The exported proof contains the full public transcript.</p>
  ${s.local ? warn('All practice keys are held in this tab. These signatures test the rules and cannot withdraw funds.') : ''}
  ${s.backupError ? warn(html(s.backupError)) : ''}
@@ -1437,8 +1477,13 @@ async function command(type, id) {
       return
     case 'chat':
       return openChat()
+    case 'local-chat':
+      banter?.disable()
+      openChat()
+      return
     case 'chat-send':
       session.chat($('#chat-text').value)
+      if (banter) void banter.answer(session.messages.at(-1).text).catch(error)
       $('#chat-text').value=''
       $('#chat-text').focus()
       return
@@ -1558,6 +1603,9 @@ async function command(type, id) {
       modal(
         'profile',
         name(id) + ' · Portfolio',
+        bioPanel(character(session,id)) +
+        (view.order?.length ? row('Turn order', (view.order.indexOf(id)+1)+' of '+view.order.length) : '') +
+        (view.openingRolls?.[id].length ? row('Opening rolls', view.openingRolls[id].join(' → ')) : '') +
         (opponents[id] ? row('Strategy', html(opponents[id].active ? opponents[id].label : 'Built-in · offline')) : '') +
           row('Balance', money(view.players[id].balance)) +
           row('Piece', pieces[session.pieces?.[id] ?? id]) +
@@ -1692,7 +1740,7 @@ document.addEventListener('keydown', (e) => {
     e.target.matches('button,input,select,textarea')
   )
     return
-  const a = view.phase === 'roll' ? 'roll' : view.phase === 'end' ? 'end' : ''
+  const a = ['order','roll'].includes(view.phase) ? 'roll' : view.phase === 'end' ? 'end' : ''
   if (a) {
     e.preventDefault()
     $('[data-do="' + a + '"]')?.click()

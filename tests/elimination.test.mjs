@@ -208,12 +208,13 @@ test('whole holdings, share lots and cash transfer together, control survives un
 test('signed elimination play crosses a dice chain rollover and binds timeout settings',async()=>{
   const match=await practice({names:['A','B'],maxRounds:0,idleSeconds:0})
   const {meta}=match.export()
-  const {idleSeconds,...old}=meta
+  const {idleSeconds,openingRoll,...old}=meta
+  assert.equal(openingRoll,true)
   assert.equal((await initial(old)).data.idleSeconds,120)
   assert.equal((await initial({...old,maxRounds:12})).data.idleSeconds,undefined)
   for (const bad of [-1,74,75.5,3601,null]) await assert.rejects(initial({...meta,idleSeconds:bad}))
   for (let rolls=0;rolls<257;) {
-    const type={roll:'roll',auction:'pass',buy:'auction',end:'end'}[match.state.phase]
+    const type={order:'roll',roll:'roll',auction:'pass',buy:'auction',end:'end'}[match.state.phase]
     await match.play({type})
     if (type==='roll') rolls++
   }
@@ -304,21 +305,23 @@ test('expiry declines one counter and then starts the next live invitation',asyn
   t.mock.method(performance,'now',()=>now)
   const m=await practice({names:['A','B','C'],maxRounds:0,idleSeconds:0})
   t.after(()=>m.close())
+  while (m.state.phase==='order') await m.play({type:'roll'})
+  const [first,,last]=m.state.order
   await m.play({type:'openTrade'})
-  await m.play({type:'counter',to:0,give:[],take:[],giveCash:2,takeCash:1})
+  await m.play({type:'counter',to:first,give:[],take:[],giveCash:2,takeCash:1})
   now=29999
   assert.equal(await m.expireOffer(),false)
   now=30000
   await assert.rejects(m.play({type:'accept'}),/expired/)
   assert.equal(await m.expireOffer(),true)
-  assert.equal(m.state.actor,2)
+  assert.equal(m.state.actor,last)
   assert.equal(m.offerRemaining(),30)
   await m.play({type:'decline'})
-  assert.equal(m.state.actor,0)
+  assert.equal(m.state.actor,first)
   assert.deepEqual(m.state.players.map(p=>p.balance),[1000,1000,1000])
   await m.play({type:'resign'})
   await m.play({type:'resign'})
-  assert.equal(m.state.winner,2)
+  assert.equal(m.state.winner,last)
   assert.deepEqual(await verifyProof(m.export()),m.evidence)
 })
 

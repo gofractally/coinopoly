@@ -1,5 +1,5 @@
 import { BOARD } from './engine.js'
-import { botRules, eliminationRules } from './bot-rules.js'
+import { botRules, eliminationRules, orderedRules } from './bot-rules.js'
 import { botHistory } from './bot-history.js'
 
 // Transport for a host-granted, single-purpose AI session. Works in a tab
@@ -62,7 +62,8 @@ export function strategyFromClient(client) {
       if (moves.length === 1) return 0
       const { round, maxRounds, hotGroup, phase, actor, auction, offer, tiles, players } = state
       const request = {
-        rules: maxRounds ? botRules : eliminationRules,
+        rules: maxRounds ? botRules : state.order ? orderedRules : eliminationRules,
+        ...(state.order ? {order:state.order,openingRolls:state.openingRolls,doubles:state.doubles} : {}),
         ...(!maxRounds ? {
           shares: Object.fromEntries(tiles.flatMap((t,i)=>t.shares?[[i,t.shares]]:[])),
           ipoUsed: !!state.ipoUsed, inviteQueue: state.tradeQueue || [],

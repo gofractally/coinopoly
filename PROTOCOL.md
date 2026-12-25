@@ -19,6 +19,8 @@ Use the shared sandbox for wallet tests. Independent PsiDE previews have separat
 
 ## How the dice and signatures work
 
+New elimination games set `openingRoll: true` in the invitation and signed genesis state includes the initial order phase, empty roll history for each seat and the doubles count. Every opening roll, tie-break and bonus roll uses the usual signed roll action and advances the same sequence. The resulting `order` holds stable seat indices. No key, account, piece or payout changes seats. A proof from before this rule uses the original order and dice rules. Signal adjustments are deterministic functions of public signed state.
+
 Each seat creates an ephemeral P-256 key with Web Crypto. A separate random 32-byte seed and random 32-byte salt start a chain of 256 SHA-256 links. Only the final commitment is published at setup. At each roll every seat reveals one preimage of its last commitment. Each device verifies those links before calculating the dice. A player cannot choose a different preimage for an unfavorable result in the ordinary protocol.
 
 The input to SHA-256 includes the session, previous dice digest, previous pair of dice, zero-based roll number and every seat's new reveal in seat order. The first roll uses the session as its previous digest and two zeros for its previous pair. Bytes 252 through 255 are skipped. Each of the first two remaining bytes modulo six plus one gives a die. The renderer receives those two values after validation. Animation timing has no effect on gameplay.

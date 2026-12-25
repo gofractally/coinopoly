@@ -2,9 +2,17 @@
 
 Cryptopoly plays offline by default. The computer players evaluate legal trades, auction bids, reserves, exposure to other players and expected rents. See [RULES.md](RULES.md) for the move selection hook.
 
-## A learned opponent without a connection
+## Characters and chat
 
-Choose **New game → Solo → Strategy → Learned bot · offline**. The device scores legal moves using 76 boosted decision trees. No key, wallet or training on personal games is needed. The training set covers 395,966 non-forced choices in 1,412 games. Independent strategies from GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol played 990 fixed-length and 420 elimination games. Two additional six-round games included 51 direct purchase, bid-limit and trade decisions from Astra 6.3 and Sol 6.2.
+The six [illustrated characters](src/founders.js) have independent names, biographies and fictional dialogue. You can pair each with any available strategy. Portraits are static. Selecting a character never changes gameplay odds or a model's tactics. Source links open externally when chosen.
+
+**Chat** works entirely offline by default. The [local responder](src/banter.js) uses the current position, public rules and recent messages. A named rival replies directly. Other messages rotate among remaining opponents. Replies have no action authority, never enter the move history and cannot extend a deadline.
+
+For a solo game using **AI via Home**, check **Let selected models reply to table chat** to enable provider replies for that game. The responding model receives one message, its character nickname and its current square through a separate Home permission. The client accepts a single plain-text reply up to 180 characters. It can fall back to local banter if the model declines, times out or gives an invalid response. **Switch to offline replies** in Chat turns model chat off. Starting another game or changing Home accounts clears the choice. No bot dialogue runs in peer or escrow games.
+
+## Tournament strategy without a connection
+
+Choose **New game → Solo → Strategy → Tournament · offline**. The device scores legal moves using 76 boosted decision trees. No key, wallet or training on personal games is needed. The training set covers 395,966 non-forced choices in 1,412 games. Independent strategies from GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol played 990 fixed-length and 420 elimination games. Two additional six-round games included 51 direct purchase, bid-limit and trade decisions from Astra 6.3 and Sol 6.2.
 
 The model estimates future visits from public dice probabilities. Elimination play uses a rolling 12-turn planning horizon. It can submit the listed bid amount. For new multi-asset proposals and table invitations it delegates to the local portfolio evaluator. In paired elimination matches it won 353 of 600 against the built-in bot. It rarely originates deals and did not launch an IPO during its identical-opponent evaluation. The default remains **Built-in · offline**.
 
@@ -19,7 +27,7 @@ The model estimates future visits from public dice probabilities. Elimination pl
 
 Under **Strategy**, choose **Watch AI vs AI** for a two- to four-seat table. Assign a model to at least one seat. For example, put a cloud model in seat 1 and a local model in seat 2. You can use the built-in strategy as a baseline in another seat. The player panel and final score show which seat used each model. Tap a player to see the full model name.
 
-The table starts paused. **Step** advances one action. **Run round** stops at the next round or after 24 actions, whichever comes first. **Pause** stops further decisions. A pending call may finish and be billed. Returning to the same move uses that answer. Hiding the tab or opening a game dialog pauses automatic rounds. For auction bids and trade offers, the game asks the player who owes the decision, even during another player’s turn.
+The table starts paused. **Step** advances one action. **Run round** stops at the next round or after 24 gameplay actions following the opening rolls, whichever comes first. **Pause** stops further decisions. A pending call may finish and be billed. Returning to the same move uses that answer. Hiding the tab or opening a game dialog pauses automatic rounds. For auction bids and trade offers, the game asks the player who owes the decision, even during another player’s turn.
 
 Only shared chat models are offered. Models with no reported chat capability stay available with a warning. Model terms show available context and estimated input and output prices per million tokens. Missing rates are marked unavailable. Check billing with the provider.
 

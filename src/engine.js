@@ -75,7 +75,7 @@ function validName(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 32 &&
     name.trim() === name && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(name)
 }
-export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, { history = true } = {}) {
+export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, { history = true, openingRoll = false } = {}) {
   requireRule(Array.isArray(names) && names.length >= 2 && names.length <= 4 &&
     Array.from(names).every(validName), 'Use 2 to 4 player names of 1 to 32 characters.')
   requireRule(Number.isInteger(maxRounds) && maxRounds >= 0 && maxRounds <= 32,
@@ -89,6 +89,13 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, { h
     card: null, auction: null, offer: null, winner: null
   }
   if (maxRounds === 0) state.ipoUsed = false
+  if (openingRoll) {
+    state.phase = 'order'
+    state.order = []
+    state.openingRolls = names.map(() => [])
+    state.doubles = 0
+    note(state, 'Roll two dice for turn order. Highest goes first. Tied players roll again.')
+  }
   if (history) startBotHistory(state)
   return state
 }
@@ -243,6 +250,50 @@ function suggestedCounter(s) {
   }
 }
 
+// The rolled order references existing seat identities. Legacy games retain
+// their original clockwise seat order and omit the new state fields.
+function seatAtOffset(s, from, offset) {
+  const order = s.order
+  if (!order) return (from + offset) % s.players.length
+  return order[(order.indexOf(from) + offset) % order.length]
+}
+
+function openingRoll(s, dice) {
+  const total = dice[0] + dice[1]
+  s.dice = [...dice]
+  s.openingRolls[s.actor].push(total)
+  note(s, s.players[s.actor].name + ' rolled ' + total + ' for turn order.')
+
+  // Resolve each score group independently. A reroll can only change the
+  // order within that group, even if its new total beats the original winner.
+  const pending = [{ seats:s.players.map((_,seat) => seat), depth:0 }]
+  const order = []
+  while (pending.length) {
+    const {seats,depth} = pending.pop()
+    if (seats.length === 1) {
+      order.push(seats[0])
+      continue
+    }
+    const next = seats.find(seat => s.openingRolls[seat].length === depth)
+    if (next !== undefined) {
+      s.turn = s.actor = next
+      return
+    }
+    const groups = new Map()
+    for (const seat of seats) {
+      const score = s.openingRolls[seat][depth]
+      if (!groups.has(score)) groups.set(score, [])
+      groups.get(score).push(seat)
+    }
+    for (const score of [...groups.keys()].sort((a,b) => a-b))
+      pending.push({ seats:groups.get(score), depth:depth+1 })
+  }
+  s.order = order
+  s.turn = s.actor = order[0]
+  s.phase = 'roll'
+  note(s, 'Turn order: ' + order.map(seat => s.players[seat].name).join(', ') + '.')
+}
+
 function nextInvitation(s,returnPhase) {
   while (s.tradeQueue.length) {
     const to = s.tradeQueue.shift()
@@ -264,6 +315,7 @@ export function legalActions(s) {
   const player = s.players[actor]
   const out = []
   if (phase === 'over') return out
+  if (phase === 'order') return [{type:'roll'}]
   if (phase === 'offer') {
     if (s.offer.type === 'request') {
       const proposal = suggestedCounter(s)
@@ -356,7 +408,7 @@ function validateAction(s, action) {
     return
   }
   if (action.type === 'resign') {
-    requireRule(s.maxRounds === 0 && s.phase !== 'over' && !s.players[s.actor].out &&
+    requireRule(s.maxRounds === 0 && !['over','order'].includes(s.phase) && !s.players[s.actor].out &&
       Object.keys(action).length === 1, 'Resignation is unavailable.')
     return
   }
@@ -493,7 +545,7 @@ function acquire(s, id, owner, amount) {
 function nextBidder(s) {
   const a = s.auction
   for (let offset = 1; (a.bids ?? 0) < 20 && offset <= s.players.length; offset++) {
-    const seat = (s.actor + offset) % s.players.length
+    const seat = seatAtOffset(s,s.actor,offset)
     if (s.players[seat].out || seat === a.seller || seat === a.bidder || a.passed.includes(seat)) continue
     if (bidBudget(s, seat) < minBid(s)) {
       a.passed.push(seat)
@@ -528,12 +580,34 @@ function lock(player) {
   player.locked = true
 }
 
+const signalPairs = [1, 0, 6, 5, 7, 3, 2, 4]
+const favorableSignal = new Set([0, 2, 3, 7])
+
+function adjustSignal(s, previous, card) {
+  if (!s.order) return card
+  const active = s.order.filter(seat => !s.players[seat].out)
+  const first = s.turn === active[0]
+  const last = s.turn === active.at(-1)
+  if (first === last || first !== favorableSignal.has(card)) return card
+
+  // A separate deterministic bucket from the draw formula, built from the
+  // same signed roll data. About one in ten eligible cards flips to its pair.
+  const p = s.players[s.turn]
+  let mix = s.round
+  for (const value of [...previous, ...s.dice, p.position, s.turn, s.doubles])
+    mix = Math.imul(mix, 16777619) ^ value
+  mix = Math.imul(mix ^ (mix >>> 16), 0x45d9f3b)
+  mix = Math.imul(mix ^ (mix >>> 16), 0x45d9f3b)
+  return ((mix ^ (mix >>> 16)) >>> 0) % 10 === 0 ? signalPairs[card] : card
+}
+
 function draw(s, previous) {
   const { players, turn, dice } = s
   const p = players[turn]
   // The position and epoch bind the draw to this turn. No additional RNG.
-  const drawId = (6 * previous[0] + previous[1] + 5 * (6 * dice[0] + dice[1]) +
+  const original = (6 * previous[0] + previous[1] + 5 * (6 * dice[0] + dice[1]) +
     3 * s.round + 5 * turn + p.position) % 8
+  const drawId = adjustSignal(s,previous,original)
   const count = activeCount(s, turn)
   let title, text
   switch (drawId) {
@@ -594,10 +668,21 @@ function roll(s, dice) {
   if (player.locked) {
     player.locked = false
     if (total % 2) {
+      if (s.order) s.doubles = 0
       note(s, player.name + ' rolled ' + total + '. Wait here this turn, then rejoin.')
       return
     }
     note(s, player.name + ' unlocked a validator.')
+  }
+  if (s.order) {
+    s.doubles = dice[0] === dice[1] ? s.doubles + 1 : 0
+    if (s.doubles === 3) {
+      lock(player)
+      s.doubles = 0
+      s.card = {title:'Double Spend Attack',text:'Three doubles in a row. Move directly to Validator Jail.'}
+      note(s, player.name + ' rolled a third double and went directly to Validator Jail for a Double Spend Attack.')
+      return
+    }
   }
   const next = player.position + total
   if (next >= BOARD.length) {
@@ -631,6 +716,7 @@ function roll(s, dice) {
       break
     }
   }
+  if (s.order && player.locked) s.doubles = 0
 }
 
 // Retired seats forfeit their assets and cash. Preserve the last circulating
@@ -686,7 +772,20 @@ function endTurn(s) {
   s.card = null
   s.managed = 0
   if (s.maxRounds === 0) s.ipoUsed = false
-  if (s.turn === s.players.length - 1 && s.round === s.maxRounds) {
+  if (s.order && s.doubles > 0 && !s.players[s.turn].out && !s.players[s.turn].locked) {
+    s.actor = s.turn
+    s.phase = 'roll'
+    note(s, s.players[s.turn].name + ' rolls again after doubles.')
+    return
+  }
+  if (s.order) s.doubles = 0
+  const previous = s.turn
+  let offset = 1
+  let next = seatAtOffset(s,previous,offset)
+  while (s.players[next].out) next = seatAtOffset(s,previous,++offset)
+  const wraps = s.order ? s.order.indexOf(next) <= s.order.indexOf(previous) : next <= previous
+  const lastTurn = s.order ? wraps : previous === s.players.length - 1
+  if (lastTurn && s.round === s.maxRounds) {
     for (let id = 0; id < s.tiles.length; id++) {
       if (s.tiles[id].owner !== -1) sell(s, id, true)
     }
@@ -698,11 +797,9 @@ function endTurn(s) {
       (leaders.length === 1 ? ' won.' : ' tied for first.'))
     return
   }
-  const previous = s.turn
-  do { s.turn = (s.turn + 1) % s.players.length } while (s.players[s.turn].out)
-  s.actor = s.turn
+  s.actor = s.turn = next
   s.phase = 'roll'
-  if (s.turn <= previous) {
+  if (wraps) {
     s.round++
     s.hotGroup = (s.round - 1) % GROUPS.length
     note(s, 'Round ' + s.round + '. ' + GROUPS[s.hotGroup].name + ' earns a rent boost.')
@@ -720,7 +817,8 @@ export function applyAction(state, action) {
       retire(s, actor, 'resigned')
       break
     case 'roll':
-      roll(s, action.dice)
+      if (s.phase === 'order') openingRoll(s,action.dice)
+      else roll(s, action.dice)
       break
     case 'bail':
       deposit(s, actor, BAIL)
@@ -791,7 +889,7 @@ export function applyAction(state, action) {
       s.managed++
       s.tradeQueue = []
       for (let j=1; j<players.length; j++) {
-        const seat = (actor+j)%players.length
+        const seat = seatAtOffset(s,actor,j)
         if (!players[seat].out) s.tradeQueue.push(seat)
       }
       nextInvitation(s,s.phase)
@@ -865,7 +963,8 @@ function expectedVisits(s, id) {
   let visits = 0
   for (let i = 0; i < n; i++) {
     if (i === s.actor || s.players[i].out) continue
-    const turns = s.maxRounds === 0 ? 12 : s.maxRounds - s.round + Number(i > s.turn)
+    const afterTurn = s.order ? s.order.indexOf(i) > s.order.indexOf(s.turn) : i > s.turn
+    const turns = s.maxRounds === 0 ? 12 : s.maxRounds - s.round + Number(afterTurn)
     if (!turns) continue
     const target = (id - s.players[i].position + BOARD.length) % BOARD.length
     const p = Math.max(0, 6 - Math.abs(7 - target)) / 36
@@ -898,6 +997,7 @@ export function botAction(s) {
   // Different seats value future rent differently, without re-rolling or peeking.
   const optimism = [1.25, 1.5, 1.1, 1.35][s.actor]
   if (s.phase === 'over') return null
+  if (s.phase === 'order') return get('roll')
   if (s.phase === 'offer') {
     if (s.offer.type === 'request') return get('counter') || get('decline')
     if (s.offer.give) {

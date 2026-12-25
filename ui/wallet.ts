@@ -24,6 +24,7 @@ type Methods = {
   ai_status: Request<Record<string, never>>
   ai_models: Request<Record<string, never>>
   ai_move: Request<{ provider: string; model: string; connection: string; actor: number; board: string }>
+  ai_banter: Request<{ provider: string; model: string; connection: string; actor: number; nickname: string; position: number; text: string }>
   ai_poll: Request<{ id: string }>
   ai_cancel: { args: { id: string }; result: void }
   inspect: { args: { session: string }; result: string[] }

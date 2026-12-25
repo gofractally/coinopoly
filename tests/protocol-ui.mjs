@@ -49,12 +49,41 @@ async function table() {
   assert.equal(approvals.length,before+2)
   assert.equal(approvals.at(-1),approvals.at(-2))
 }
+// Both peers must render the same signed result before another roll (including
+// an extra roll by the same seat or a repeated roll to break an opening tie).
+async function commit(p, key) {
+  const before = await p.locator('#receipt code').innerText()
+  await click(p,key,'#decision')
+  await both(peer=>peer.waitForFunction(previous=>{
+    const code=document.querySelector('#receipt code')?.textContent
+    return code && code!==previous
+  },before))
+}
+async function actingPage(phase, action) {
+  const selector='#decision[data-phase="'+phase+'"] [data-do="'+action+'"]:enabled'
+  return Promise.any(pages.map(async p=>{await p.locator(selector).waitFor(); return p}))
+}
+async function rollForOrder() {
+  await both(p=>p.locator('#decision[data-phase="order"]').waitFor())
+  while (await host.locator('#decision').getAttribute('data-phase')==='order') {
+    assert.equal(await button(host,'trade','#decision').count(),0)
+    assert.equal(await button(guest,'trade','#decision').count(),0)
+    await commit(await actingPage('order','roll'),'roll')
+  }
+  await both(p=>p.locator('#decision[data-phase="roll"]').waitFor())
+}
 async function turn(p) {
-  await click(p,'roll','#decision')
-  await p.locator('#decision button[data-do="buy"],#decision button[data-do="end"]').waitFor()
+  await commit(p,'roll')
   if (await p.locator('dialog[open]').count()) await click(p,'close','.modal-head')
-  if (await button(p,'buy','#decision').count()) await click(p,'buy','#decision')
-  await click(p,'end','#decision')
+  if (await p.locator('#decision').getAttribute('data-phase')==='buy') {
+    if (await p.locator('#decision [data-do=buy]:enabled').count()) await commit(p,'buy')
+    else {
+      await commit(p,'auction')
+      while (await p.locator('#decision').getAttribute('data-phase')==='auction')
+        await commit(await actingPage('auction','pass'),'pass')
+    }
+  }
+  await commit(p,'end')
 }
 try {
   await both(async(p,i)=>{
@@ -75,7 +104,7 @@ try {
       } else { errors.push('Unexpected wallet approval'); await d.dismiss() }
     })
     await p.goto(base+'/'+user)
-    await button(p,'roll','#decision').waitFor()
+    await p.locator('#seats .seat').first().waitFor()
   })
   await table()
   await click(host,'tiles','.tools')
@@ -111,11 +140,11 @@ try {
     await click(host,'download','dialog')
     const genesis=await file
     await click(host,'close','.modal-head')
-    await turn(host)
-    await button(guest,'roll','#decision').waitFor()
+    await rollForOrder()
+    await turn(await actingPage('roll','roll'))
     await shot(guest,'before-dispute')
     await host.reload()
-    await button(host,'roll','#decision').waitFor()
+    await host.locator('#seats .seat').first().waitFor()
     await click(host,'new','header')
     await click(host,'recover')
     const choose=host.waitForEvent('filechooser')
@@ -144,10 +173,15 @@ try {
     console.log('The old file correctly showed the other player’s newer balances while the window remained open.')
   } else {
     console.log('Two different browser seats approved the same sandbox session after a signed WebRTC preflight.')
-    await turn(host)
-    await shot(guest,'guest-turn')
-    await turn(guest)
-    await button(host,'roll','#decision').waitFor()
+    await rollForOrder()
+    const played=new Set()
+    for (;;) {
+      const actor=await actingPage('roll','roll')
+      if (played.size===2 && actor===host) break
+      if (actor===guest && !played.has(guest)) await shot(guest,'guest-turn')
+      await turn(actor)
+      played.add(actor)
+    }
     await click(host,'settings','header')
     await click(host,'resign','dialog')
     await click(host,'resign-confirm','dialog')
@@ -163,7 +197,7 @@ try {
     assert.equal(amounts[0].reduce((sum,money)=>sum+Math.round(Number(money)*10000),0),20000)
     await shot(host,'settled')
     await guest.reload()
-    await button(guest,'roll','#decision').waitFor()
+    await guest.locator('#seats .seat').first().waitFor()
     await click(guest,'new','header')
     await click(guest,'recover')
     await click(guest,'restore')

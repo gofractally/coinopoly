@@ -28,6 +28,8 @@ window.tableTest = {
     offerKind: session.state.offer?.type,
     phase: session.state.phase,
     actor: session.state.actor,
+    order: session.state.order,
+    openingRolls: session.state.openingRolls,
     sequence: session.evidence.sequence,
     balances: session.state.players.map(p => p.balance),
     out: session.state.players.map(p => !!p.out),
@@ -74,6 +76,40 @@ async function open() {
   return page
 }
 
+async function finishSoloOrder(page) {
+  // If the AI goes first it may open auctions and offers before the human's
+  // first regular turn. Resolve those decisions without buying anything.
+  for (;;) {
+    await page.waitForFunction(()=>{
+      const s=tableTest.view()
+      const action={order:'roll',roll:'roll',auction:'pass',offer:'decline'}[s.phase]
+      return s.actor===0 && action &&
+        document.querySelector('#decision[data-phase="'+s.phase+'"] [data-do="'+action+'"]:enabled')
+    })
+    const s=await snapshot(page)
+    if (s.phase==='roll') return
+    await click(page,{order:'roll',auction:'pass',offer:'decline'}[s.phase])
+    await page.waitForFunction(n=>tableTest.view().sequence>n,s.sequence)
+  }
+}
+async function finishPeerOrder(pages) {
+  for (;;) {
+    const state=await snapshot(pages[0])
+    if (state.phase!=='order') {
+      assert.equal(state.phase,'roll')
+      const [first,second]=state.order
+      const winningRolls=state.openingRolls[first], otherRolls=state.openingRolls[second]
+      assert.equal(winningRolls.length,otherRolls.length)
+      assert.deepEqual(winningRolls.slice(0,-1),otherRolls.slice(0,-1))
+      assert(winningRolls.at(-1)>otherRolls.at(-1))
+      assert.equal(state.actor,first)
+      return first
+    }
+    const actor=pages[state.actor]
+    await actor.locator('#decision[data-phase="order"] [data-do="roll"]:enabled').click()
+    await Promise.all(pages.map(peer=>peer.waitForFunction(n=>tableTest.view().sequence>n,state.sequence)))
+  }
+}
 async function solo(page,idle) {
   await click(page,'new')
   assert.equal(await find(page,'#rounds').count(),0)
@@ -84,7 +120,8 @@ async function solo(page,idle) {
   await find(page,'#count').selectOption('2')
   await timer.selectOption(String(idle))
   await click(page,'start')
-  await control(page,'roll').waitFor()
+  await waitView(page,'idleSeconds',idle)
+  await finishSoloOrder(page)
   assert.equal((await snapshot(page)).maxRounds,0)
 }
 
@@ -110,7 +147,7 @@ try {
   await click(local,'clock-resume')
   await waitView(local,'paused',false)
   await advance(local,paused.idle+1)
-  await waitView(local,'last','roll')
+  await local.waitForFunction(n=>tableTest.view().sequence>n && tableTest.view().last==='roll',paused.sequence)
   await local.close()
 
   const resign=await open()
@@ -149,47 +186,50 @@ try {
   await click(host,'connect')
   await Promise.all([control(host,'ante').waitFor(),control(guest,'ante').waitFor()])
   await Promise.all([click(host,'ante'),click(guest,'ante')])
-  await control(host,'roll').waitFor()
-  await waitView(guest,'idleSeconds',75)
+  await Promise.all([host,guest].map(p=>waitView(p,'idleSeconds',75)))
+  const peers=[host,guest]
+  const first=await finishPeerOrder(peers)
+  const acting=peers[first], other=peers[1-first]
+  await acting.locator('#decision[data-phase="roll"] [data-do="roll"]:enabled').waitFor()
 
-  await advance(host,16)
-  await advance(guest,16)
-  const literal='<b>Guest message</b>'
-  await sendChat(guest,literal)
-  await host.waitForFunction(text=>tableTest.view().messages.some(m=>m.text===text),literal)
-  assert((await snapshot(host)).idle<=59)
-  await click(host,'chat')
-  const messages=find(host,'#chat-log p').filter({hasText:literal})
+  await advance(acting,16)
+  await advance(other,16)
+  const literal='<b>Other seat message</b>'
+  await sendChat(other,literal)
+  await acting.waitForFunction(text=>tableTest.view().messages.some(m=>m.text===text),literal)
+  assert((await snapshot(acting)).idle<=59)
+  await click(acting,'chat')
+  const messages=find(acting,'#chat-log p').filter({hasText:literal})
   await messages.waitFor()
-  assert.equal(await find(host,'dialog b').filter({hasText:'Guest message'}).count(),0)
-  await sendChat(host,'Host message')
-  assert((await snapshot(host)).idle>=73)
-  await guest.waitForFunction(()=>tableTest.view().messages.some(m=>m.text==='Host message'))
-  await host.keyboard.press('Escape')
-  await guest.keyboard.press('Escape')
+  assert.equal(await find(acting,'dialog b').filter({hasText:'Other seat message'}).count(),0)
+  await sendChat(acting,'Active seat message')
+  assert((await snapshot(acting)).idle>=73)
+  await other.waitForFunction(()=>tableTest.view().messages.some(m=>m.text==='Active seat message'))
+  await acting.keyboard.press('Escape')
+  await other.keyboard.press('Escape')
 
-  await click(host,'clock-pause')
-  await control(guest,'clock-agree').waitFor()
-  assert.equal((await snapshot(host)).paused,false)
-  await click(guest,'clock-agree')
-  await waitView(host,'paused',true)
-  const frozen=await snapshot(host)
-  await advance(host,20)
-  await advance(guest,20)
-  assert.equal((await snapshot(host)).idle,frozen.idle)
-  await click(host,'clock-resume')
-  await waitView(guest,'paused',false)
+  await click(acting,'clock-pause')
+  await control(other,'clock-agree').waitFor()
+  assert.equal((await snapshot(acting)).paused,false)
+  await click(other,'clock-agree')
+  await waitView(acting,'paused',true)
+  const frozen=await snapshot(acting)
+  await advance(acting,20)
+  await advance(other,20)
+  assert.equal((await snapshot(acting)).idle,frozen.idle)
+  await click(acting,'clock-resume')
+  await waitView(other,'paused',false)
 
-  await click(host,'trade')
-  const proposal=find(host,'form.trade-editor')
+  await click(acting,'trade')
+  const proposal=find(acting,'form.trade-editor')
   await proposal.locator('[name=giveCash]').fill('12')
   await proposal.locator('[name=takeCash]').fill('9')
   await proposal.locator('[type=submit]').click()
-  await control(guest,'accept').waitFor()
-  await control(guest,'decline').waitFor()
-  await find(guest,'#decision [data-offer-clock]').waitFor()
-  await click(guest,'counter')
-  const editor=find(guest,'form.trade-editor')
+  await control(other,'accept').waitFor()
+  await control(other,'decline').waitFor()
+  await find(other,'#decision [data-offer-clock]').waitFor()
+  await click(other,'counter')
+  const editor=find(other,'form.trade-editor')
   await editor.waitFor()
   await editor.locator('[data-offer-clock]').waitFor()
   await editor.locator('fieldset[data-side=give]').waitFor()
@@ -197,31 +237,31 @@ try {
   await editor.locator('[name=giveCash]').fill('11')
   await editor.locator('[name=takeCash]').fill('13')
   await editor.locator('[type=submit]').click()
-  await control(host,'accept').waitFor()
-  await find(host,'#decision [data-offer-clock]').waitFor()
-  assert((await snapshot(host)).offer>=27)
+  await control(acting,'accept').waitFor()
+  await find(acting,'#decision [data-offer-clock]').waitFor()
+  assert((await snapshot(acting)).offer>=27)
 
-  await advance(host,14)
-  const activeOffer=await snapshot(host)
+  await advance(acting,14)
+  const activeOffer=await snapshot(acting)
   assert(activeOffer.offer>0 && activeOffer.offer<20)
-  await sendChat(host,'Still deciding')
-  const afterChat=await snapshot(host)
+  await sendChat(acting,'Still deciding')
+  const afterChat=await snapshot(acting)
   assert(afterChat.offer<=activeOffer.offer)
-  await host.keyboard.press('Escape')
-  await advance(host,20)
-  await waitView(host,'last','decline')
-  await waitView(guest,'last','decline')
-  assert.deepEqual((await snapshot(host)).balances,[1000,1000])
-  await find(host,'#decision [data-offer-clock]').waitFor({state:'hidden'})
+  await acting.keyboard.press('Escape')
+  await advance(acting,20)
+  await waitView(acting,'last','decline')
+  await waitView(other,'last','decline')
+  assert.deepEqual((await snapshot(acting)).balances,[1000,1000])
+  await find(acting,'#decision [data-offer-clock]').waitFor({state:'hidden'})
 
-  await click(host,'trade')
-  await click(host,'invite-offers')
-  await waitView(guest,'offerKind','request')
-  await find(guest,'#decision [data-offer-clock]').waitFor()
-  await advance(guest,31)
-  await waitView(guest,'phase','roll')
-  await waitView(host,'phase','roll')
-  assert.deepEqual((await snapshot(guest)).balances,[1000,1000])
+  await click(acting,'trade')
+  await click(acting,'invite-offers')
+  await waitView(other,'offerKind','request')
+  await find(other,'#decision [data-offer-clock]').waitFor()
+  await advance(other,31)
+  await waitView(other,'phase','roll')
+  await waitView(acting,'phase','roll')
+  assert.deepEqual((await snapshot(other)).balances,[1000,1000])
   assert.deepEqual(faults,[])
   console.log('Practice and peer timer controls, chat, resignation, counteroffers, and expiry passed')
 } finally {

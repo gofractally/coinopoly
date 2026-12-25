@@ -1640,3 +1640,33 @@ dialog:has(.trade-editor){width:min(690px,96vw)}
 .deal-foot{position:sticky;bottom:0;background:#19192d;padding:13px 0 4px;text-align:center;color:#d0c7e8;font-size:13px}
 .trade-editor [data-offer-clock]{color:#ffcf87}
 @media(max-width:570px){.deal-sides{grid-template-columns:1fr}.deal-leg{padding:6px 12px 10px}.trade-editor label{margin-block:6px}}
+
+/* Static character art. Game pieces are kept separate on the board. */
+.portrait {
+  display:inline-block; flex:none; border-radius:50%; width:var(--size); height:var(--size);
+  background-image:var(--founders); background-size:300% 200%; background-repeat:no-repeat;
+  box-shadow:0 0 0 2px #ffffff26,0 4px 8px #07031255;
+}
+.seat .portrait { border:2px solid var(--player); }
+.founder-card { margin:4px 0 15px; padding:16px; background:#222138; border-radius:16px }
+.founder-card>div, .casting, .line-offline,.line-online { display:flex; gap:15px; align-items:center }
+.founder-card h3 { font-size:21px; margin:4px 0; line-height:1.15 }
+.founder-card small, .line-offline small,.line-online small { color:#c5bedc; font-size:11px }
+.founder-card b, #lineup b { color:var(--bright); letter-spacing:.04em }
+.founder-card summary, #lineup summary { color:#c5b6ff; cursor:pointer; font-size:13px; padding:4px 0 }
+.bio-links a { display:block; color:var(--bright); padding:5px; font-size:13px }
+.casting { align-items:flex-start; padding:9px 0; border-top:1px solid var(--line) }
+.casting .portrait { margin:4px 0 0 2px }
+.casting > div { flex:1; min-width:0 }
+.casting select { margin:0; padding:6px 10px; min-height:34px; font-size:14px }
+#chat-log p { color:#ece8ff; padding:7px 10px; line-height:1.45; overflow-wrap:anywhere }
+#chat-log p>span:last-child { min-width:0 }
+#chat-log p.line-online, #chat-log p.line-offline { background:#26243e; border-radius:12px; gap:10px; padding:12px }
+#chat-log p.line-online strong { color:var(--bright) }
+#chat-log p strong {color:#c9baff}
+label.chat-permission {display:flex;flex-direction:row;align-items:center;gap:10px}
+label.chat-permission input {width:18px;height:18px;margin:0;min-height:0;accent-color:#a18aff}
+#seats .rank {color:var(--player);font:700 12px Space;flex:none}
+#seats .rank:empty {display:none}
+.seat .who > div {gap:5px}
+@media(max-width:670px){.seat .who > div{gap:3px}.seat .who strong{font-size:12px}.seat .who .bot{display:none}}

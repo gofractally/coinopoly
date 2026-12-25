@@ -175,7 +175,7 @@ async function until(done) {
 test('peer sessions synchronize mutual pause and time out offers without timing signatures',async t=>{
   const tick=clock(t)
   const wire=mockWebRTC(t)
-  const host=peer({maxRounds:0,idleSeconds:75})
+  const host=peer({maxRounds:0,openingRoll:false,idleSeconds:75})
   const guest=peer()
   t.after(()=>{host.close();guest.close()})
   await host.connect(await guest.join(await host.invite()))

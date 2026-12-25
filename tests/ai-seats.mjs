@@ -41,8 +41,8 @@ try {
     assert(await find('#learned-note').isVisible())
     await click('start')
     await find('[data-do=roll]').waitFor()
-    assert.equal(await find('.model-name').innerText(), 'Learned bot · offline')
-    assert.equal(await find('#mode').innerText(), 'Learned bot · offline')
+    assert.equal(await find('.model-name').innerText(), 'Tournament · offline')
+    assert.equal(await find('#mode').innerText(), 'Tournament · offline')
     if (inHome) assert.equal(await page.evaluate(() => window.homeCalls), 0)
   }
   await page.goto('http://localhost/')
@@ -140,7 +140,9 @@ try {
     if (earlier) assert(c.board.history.startsWith(earlier.board.history) && c.board.history.length > earlier.board.history.length)
     assert.equal(c.model, c.actor ? 'model-b' : 'model-a')
     assert.equal(c.connection, c.actor ? second : first)
-    assert(!JSON.stringify(c.board).includes('Nova'))
+    assert(!/Bytemaster|Satoshi/.test(JSON.stringify(c.board)))
+    assert.equal(c.board.order.length,2)
+    assert.match(c.board.rules,/Double Spend Attack/)
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await snap('phone')

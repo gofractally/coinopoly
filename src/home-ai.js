@@ -174,3 +174,80 @@ export function homeOpponent(selected, onOffline, plugin = bridge, seat) {
     },
   }
 }
+
+// Banter is a separate Home grant. Callers must pass consent:true from the
+// current table's explicit toggle and abort this request when consent ends.
+export async function liveBanter(selected, { consent, text, state, seat, profile }, signal) {
+  const plugin = bridge
+  const nickname = profile?.nick
+  const position = state?.players?.[seat]?.position
+  if (consent !== true || !plugin || !selected || !Number.isInteger(seat) || seat < 0 || seat >= 4 ||
+      !Number.isInteger(position) || position < 0 || position >= 40 ||
+      !['Bytemaster','Vitalik','CZ','Toly','coblee','Satoshi'].includes(nickname) ||
+      typeof text !== 'string' || !text.trim() || text.length > 1024 ||
+      new TextEncoder().encode(text).length > 1024 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text))
+    throw Error('Live table chat unavailable')
+  const stop = new AbortController()
+  const cancel = () => stop.abort()
+  if (signal?.aborted) throw Error('Cancelled')
+  signal?.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(cancel, 30000)
+  let job, terminal = false
+  const { identity, provider, model, connection } = selected
+  const check = () => {
+    stop.signal.throwIfAborted()
+    if (bridge !== plugin || account(plugin) !== identity) throw Error('The Home account changed')
+  }
+  const cancelJob = () => {
+    if (job && !terminal && bridge === plugin && account(plugin) === identity) {
+      terminal = true
+      void plugin.call('ai_cancel', { id: job }).catch(() => {})
+    }
+  }
+  const aborted = new Promise((_, reject) =>
+    stop.signal.addEventListener('abort', () => reject(Error('Cancelled')), { once: true }))
+  async function request() {
+    check()
+    const shared = await homeModels(false, plugin)
+    check()
+    if (!shared.some(m => m.identity === identity && m.provider === provider &&
+        m.model === model && m.connection === connection)) throw Error('The selected model is no longer shared')
+    job = await plugin.call('ai_banter', { provider, model, connection, actor:seat, nickname, position, text })
+    try {
+      for (;;) {
+        check()
+        const response = await plugin.call('ai_poll', { id:job })
+        check()
+        if (typeof response !== 'string' || response.length > 32768) throw Error('Invalid chat response')
+        const result = JSON.parse(response)
+        if (result?.state === 'done') {
+          terminal = true
+          if (typeof result.reply !== 'string' || result.reply.length > 16384) throw Error('Invalid chat response')
+          const { choices } = JSON.parse(result.reply)
+          const message = Array.isArray(choices) && choices.length === 1 && choices[0]?.message
+          const content = message?.content
+          if (message?.tool_calls || message?.function_call || message?.refusal ||
+              (message?.role && message.role !== 'assistant') || typeof content !== 'string' ||
+              content.length > 360 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>{}`]|https?:\/\/|www\./iu.test(content))
+            throw Error('Expected one line of table banter')
+          const line = content.trim()
+          if (!line || Array.from(line).length > 180) throw Error('Expected a short reply')
+          return line
+        }
+        if (result?.state === 'failed') terminal = true
+        if (!['queued','running'].includes(result?.state)) throw Error('Table banter unavailable')
+        await pause(stop.signal)
+      }
+    } finally {
+      // If approval returned after a timeout, cancel that newly created job.
+      cancelJob()
+    }
+  }
+  try {
+    return await Promise.race([request(), aborted])
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+    cancelJob()
+  }
+}

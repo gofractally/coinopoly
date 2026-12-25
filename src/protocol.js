@@ -16,7 +16,7 @@ const DEFAULT_IDLE_SECONDS=120
 const OFFER_SECONDS=30
 const CHAT_LIMIT=100
 const CHAT_LENGTH=240
-const idleAction=Object.freeze({roll:'roll',buy:'auction',auction:'pass',offer:'decline',end:'end'})
+const idleAction=Object.freeze({order:'roll',roll:'roll',buy:'auction',auction:'pass',offer:'decline',end:'end'})
 const pauseIntents=new Set(['request','decline','resume'])
 const copy = x => structuredClone(x)
 const participant = (person, account, name, piece) => ({
@@ -49,7 +49,7 @@ function tableOptions(options) {
   const idleSeconds = options.idleSeconds ?? DEFAULT_IDLE_SECONDS
   check(idleSeconds===0 || (Number.isInteger(idleSeconds) && idleSeconds>=75 && idleSeconds<=3600),
     'Turn timer must be off or between 75 and 3600 seconds')
-  return {token,tokenId,ante,anteUnits,maxRounds,idleSeconds,funded}
+  return {token,tokenId,ante,anteUnits,maxRounds,idleSeconds,funded,openingRoll:maxRounds===0 && options.openingRoll!==false}
 }
 
 function makeTerms(cfg, roster, network, nonce) {
@@ -229,7 +229,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     const names=roster.map(p=>p.name)
     if (!local) check(names.every(name=>typeof name==='string' && !/[<>]/.test(name)),'Invalid player name')
     const pieces=assignPieces(roster)
-    meta={terms,publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,idleSeconds:cfg.idleSeconds,token:cfg.token,ante:cfg.ante}
+    meta={terms,openingRoll:cfg.openingRoll,publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,idleSeconds:cfg.idleSeconds,token:cfg.token,ante:cfg.ante}
     publicKeys=await importKeys(meta.publicKeys,terms)
     genesis=await initial(meta)
     // Bind human-facing terms and rules to the transport check as well.
@@ -373,7 +373,9 @@ function makeSession(options,callbacks,local,recovery=false) {
     ensureOpen()
     const offer=unpack(text,'offer')
     check(cfg.funded===offer.cfg?.funded,'The invitation and table must use the same practice or wallet mode')
+    const requireOrder = cfg.openingRoll
     cfg=tableOptions({...offer.cfg,escrow})
+    check(!requireOrder || cfg.openingRoll,'Ask the host to create a new table with opening rolls')
     check(canonical(cfg)===canonical(offer.cfg),'Mismatched table settings')
     s.me=1
     nonce=offer.nonce
@@ -527,12 +529,16 @@ function makeSession(options,callbacks,local,recovery=false) {
       !/[\x00-\x1f\x7f-\x9f]/.test(text), 'Enter a message of 1 to 240 characters on one line')
     return text.trim()
   }
-  function addChat(seat,text) {
+  if (local) s.botReply = (seat,text,online=false) => {
+    if (sidebandOpen() && seat!==me() && s.state.players[seat] && !s.state.players[seat].out)
+      addChat(seat,chatText(text),{online:!!online})
+  }
+  function addChat(seat,text,reply) {
     if (s.messages.length>=CHAT_LIMIT) s.messages.shift()
-    s.messages.push({seat,text})
-    if (seat===current.data.state.actor) resetIdle(false)
+    s.messages.push({seat,text,...reply})
+    if (!reply && seat===current.data.state.actor) resetIdle(false)
     emit('chat')
-    if (seat===current.data.state.actor) emit('clock')
+    if (!reply && seat===current.data.state.actor) emit('clock')
   }
   function chat(input) {
     check(sidebandOpen(),'Chat is available during play')
@@ -576,7 +582,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     if (current.data.state.phase==='offer' && (action.type==='accept' || action.type==='counter'))
       check(offerRemaining()>0,'The offer expired')
     const isRoll=action.type==='roll'
-    if (isRoll) check(Object.keys(action).length===1 && current.data.state.phase==='roll','Cannot roll now')
+    if (isRoll) check(Object.keys(action).length===1 && ['order','roll'].includes(current.data.state.phase),'Cannot roll now')
     if (!local) {
       requireConnected()
       check(current.data.state.actor===me(),'Wait for your turn')
@@ -700,7 +706,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     check(!s.paused && !s.deadline && !s.busy && !pending && !election && current.data.state.actor===i,'Unexpected peer move')
     if (m.type==='roll') {
-      check(current.data.state.phase==='roll' && !awaitingRoll,'Unexpected roll')
+      check(['order','roll'].includes(current.data.state.phase) && !awaitingRoll,'Unexpected roll')
       awaitingRoll=[]
       try {
         await checkReveal(current.data.heads[i],m.value,current.data.rolls)
@@ -851,7 +857,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     const candidate=copy(bundle)
     const next=await replay(candidate,sessionId)
     check(canonical(candidate.meta.pieces)===canonical(meta.pieces),'The game pieces differ from this table')
-    check(candidate.meta.maxRounds===cfg.maxRounds && (candidate.meta.idleSeconds ?? DEFAULT_IDLE_SECONDS)===cfg.idleSeconds,
+    check(!!candidate.meta.openingRoll===!!meta.openingRoll && candidate.meta.maxRounds===cfg.maxRounds && (candidate.meta.idleSeconds ?? DEFAULT_IDLE_SECONDS)===cfg.idleSeconds,
       'The game options differ from this table')
     check(!current || next.proof.sequence>=current.proof.sequence,'Stale evidence')
     check(next.proof.sequence!==current?.proof.sequence || next.proof.hash===current.proof.hash,'Conflicting evidence')

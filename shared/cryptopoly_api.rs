@@ -10,6 +10,8 @@ interface! {
         fn ai_status() -> String;
         fn ai_models() -> String;
         fn ai_move(provider:String, model:String, connection:String, actor:u8, board:String) -> String;
+        /// Reply to one explicitly shared chat message under a separate approval.
+        fn ai_banter(provider:String, model:String, connection:String, actor:u8, nickname:String, position:u8, text:String) -> String;
         fn ai_poll(id:String) -> String;
         fn ai_cancel(id:String);
         fn inspect(session:String) -> Vec<String>;

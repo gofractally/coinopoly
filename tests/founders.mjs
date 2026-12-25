@@ -1,0 +1,72 @@
+// Exercise the same static portraits, offline replies and opening rolls as Home.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
+const browser = await chromium.launch({channel:'chrome'})
+try {
+  for(const width of [1410,375]){
+    const page=await browser.newPage({viewport:{width,height:910},reducedMotion:'reduce'})
+    const faults=[]
+    page.on('pageerror',e=>faults.push(String(e)))
+    page.setDefaultTimeout(12000)
+    const find=s=>page.locator(s), click=id=>find('[data-do="'+id+'"]').first().click()
+    const snap=async id=>{
+      if(process.argv[2]) await page.screenshot({path:process.argv[2]+'/cast-'+id+'-'+width+'.png'})
+    }
+    await page.route('**/*',async route=>{
+      const path=new URL(route.request().url()).pathname.slice(1)
+      if (!path) return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><div id="root"></div>'})
+      if (!/^[a-z-]+\.(?:css|js)$/.test(path)) return route.abort()
+      const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
+      await route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',
+        body:path==='main.js'?source.replace(/^import '.+\.css'$/gm,''):source})
+    })
+    await page.goto('http://localhost/')
+    await page.evaluate(()=>import('./main.js'))
+    await find('#loading').waitFor({state:'detached'})
+    await page.context().setOffline(true)
+    await page.evaluate(()=>document.fonts.ready)
+    await snap('board')
+    assert.equal(await find('#seats .portrait').count(),3)
+    await find('[data-do=profile][data-id="1"]').click()
+    assert.match(await find('.founder-card').innerText(),/Daniel Larimer[\s\S]+2009/)
+    assert.ok(await find('.founder-card a[href^="https:"]').count()>=2)
+    await snap('profile')
+    await click('close')
+    await click('chat')
+    for(const [nick,line,pattern] of [['Bytemaster','Tell a joke','Offline'],['CZ','What if I roll doubles?','Double Spend Attack'],['Vitalik','What is the price of Bitcoin?','340']]){
+      await find('#chat-text').fill(nick+', '+line)
+      await find('#chat-text').press('Enter')
+      const response=find('#chat-log .line-offline').last()
+      assert.equal(await response.locator('strong').innerText(),nick)
+      assert.match(await response.innerText(),new RegExp(pattern))
+    }
+    assert.equal(await find('#receipt code').innerText(),'#000')
+    await snap('chat')
+    await click('close')
+    await click('new')
+    assert.equal(await find('#cast-1 option').count(),6)
+    await find('#cast-1').selectOption('1')
+    assert.equal(await find('#cast-2').inputValue(),'0')
+    await find('#cast-1').selectOption('4')
+    await find('#cast-2').selectOption('3')
+    await find('#cast-3').selectOption('5')
+    await find('#lineup details summary').first().click()
+    await snap('picker')
+    await click('start')
+    assert.deepEqual(await find('#seats .who strong').allTextContents(),['You','coblee','Toly','Satoshi'])
+    assert.equal(await find('#decision').getAttribute('data-phase'),'order')
+    await click('roll')
+    for(let i=0;i<12;i++){
+      await find('#decision:not([data-phase="order"]),#decision[data-phase="order"] [data-do=roll]').first().waitFor()
+      if(await find('#decision').getAttribute('data-phase')!=='order')break
+      await click('roll')
+    }
+    assert.deepEqual((await find('#seats .rank').allTextContents()).sort(),['1.','2.','3.','4.'])
+    await snap('order')
+    assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+    assert.deepEqual(faults,[])
+    console.log('Offline roster, profile, banter and opening round passed at',width)
+    await page.close()
+  }
+} finally {await browser.close()}

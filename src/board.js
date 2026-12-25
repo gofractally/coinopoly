@@ -452,8 +452,12 @@ export function createBoard(host, onPick) {
       render()
     })
     surface.dataset.faces = dice.map((d) => upFace(d.quaternion)).join(',')
+    if (prev.phase === 'order') {
+      rolling = false
+      return
+    }
     const i = prev.turn
-    const count = s.dice[0] + s.dice[1],
+    const count = s.card?.title==='Double Spend Attack' ? 0 : s.dice[0] + s.dice[1],
       last = s.players[i].position,
       from = positions[i]
     if (from !== last || !prev.players[i].locked) {

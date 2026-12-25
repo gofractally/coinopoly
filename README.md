@@ -10,9 +10,13 @@ Open the source in PsiDE, build it and choose **Test UI**. You can also build th
 
 **New game** lets you choose a Lambo, Pizza, Doge or Rocket. Each seat uses a distinct model. If both people pick the same piece, the host keeps it and the other player gets the first free piece. Check both assignments before accepting. In a solo game, choose one to three computer opponents. The last player left wins. Choose an idle timeout or turn it off. A direct trade can include credits, properties and IPO shares. Ask the table to hear offers from all players in order. Under **Game settings** you can accelerate the bots, mute the effects or disable motion. In a narrow window the plus button opens **New game** and the grid gives you a larger list of every space.
 
+Choose **New game → Solo → Choose your rivals** for Bytemaster, Vitalik, CZ, Toly, coblee and Satoshi. Character profiles include dated milestones, a short bio and sources. Tap a portrait to read one while playing. In **Chat**, address a rival by name or let the table take turns replying. The portraits and dialogue are fictional portrayals. They imply no endorsement. All six characters work offline.
+
+Your opening roll decides who moves first. Tied players roll again for their places. During play, doubles earn another turn and the third consecutive double sends you straight to Validator Jail. [The rules](RULES.md) explain the small Signal card adjustment for early and late turns.
+
 In Home, use **New game → Solo → Strategy → AI via Home** to choose a different model or the built-in strategy for each practice opponent. Choose **Watch AI vs AI** to give every seat to a computer. Step one action at a time or run one round. The default stays offline. Read [AI.md](AI.md) for setup, data sharing and the permission tests.
 
-Each player receives 1,000 game credits. The Ψ marks on the board and sidebar denote game credits. The ante is a separate token amount that determines the size of the pot. In the standalone version both are simulated. The largest cash balance wins after the final round, when the bank buys back all properties. An early agreement settles cash as it stands, so sell first if you want the resale value included.
+Each player receives 1,000 game credits. The Ψ marks on the board and sidebar denote game credits. The ante is a separate token amount that determines the size of the pot. In the standalone version both are simulated. The last surviving player wins. An early agreement settles cash as it stands, so sell first if you want the resale value included.
 
 ### Staking
 
