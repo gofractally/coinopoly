@@ -1199,6 +1199,7 @@ function lobbyPage() {
     'Confirm table',
     `
  <div class="connected">${I(l.connected ? 'shield-check' : 'unplug', 22)}${l.connected ? 'WebRTC verified' : 'Peer disconnected'}</div>
+ ${l.openingRoll ? '<p>Roll highest to start. Doubles earn an extra turn. Signals slightly favor the last active player and disadvantage the first.</p>' : ''}
  ${row('Players', l.names.map(html).join(' · '))}${row('Pieces', l.pieces.map((id) => pieces[id]).join(' · '))}${row('Finish', l.maxRounds?l.maxRounds+' rounds':'Last player standing')}${row('Idle timeout',idleLabel(l.idleSeconds))}${row('Each ante', num(l.ante) + ' ' + html(txt))}
  ${row('Table', short(l.sessionId))}
  ${l.funded ? row('Accounts', l.terms.accounts.map(html).join(' · ')) + row('Network', short(CHAIN_ID)) + row('Token ID', html(l.tokenId)) + row('Minimum units', html(l.terms.ante)) : ''}
@@ -1234,7 +1235,6 @@ function proof() {
  ${row('Mode', statusLine(s))}${row('Table', short(s.sessionId))}${row('Ante', num(s.ante) + ' ' + html(s.token))}
  ${p ? row('Latest roll', view.dice[0] ? view.dice.join(' + ') : 'No roll yet') + row('Type', p.final ? 'Signed exit' : 'Checkpoint') : ''}
  ${p ? `<h4>State hash</h4><code class="hash">${html(p.hash)}</code>` : ''}
- ${l.openingRoll ? '<p>Roll highest to start. Doubles earn an extra turn. Signals slightly favor the last active player and disadvantage the first.</p>' : ''}
  <p>Every move is signed. Each die uses a new contribution from every seat and the previous roll digest. The exported proof contains the full public transcript.</p>
  ${s.local ? warn('All practice keys are held in this tab. These signatures test the rules and cannot withdraw funds.') : ''}
  ${s.backupError ? warn(html(s.backupError)) : ''}
