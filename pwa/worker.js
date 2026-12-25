@@ -12,7 +12,9 @@ async function download(url) {
   const response = await fetch(url, {
     integrity: files.get(url),
     cache: 'no-store',
-    credentials: 'omit',
+    // Private Home sites require the current same-origin session to fetch
+    // even static files. Only the exact build-pinned files enter the cache.
+    credentials: new URL(base).pathname === '/__offline__/' ? 'same-origin' : 'omit',
     redirect: 'error',
     mode: 'same-origin',
   })

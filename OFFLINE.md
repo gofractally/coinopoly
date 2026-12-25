@@ -29,3 +29,9 @@ Home caches its own shell. Cryptopoly precaches its isolated practice frame at `
 A solo game keeps one signed checkpoint per effective account, with its practice keys and future dice material in browser storage. These are separate from account keys. Local profiles are not a privacy boundary between people sharing a browser profile. Starting another solo game replaces the save. Settling clears it. A LAN game leaves the solo save alone. Clearing site data or storage eviction can remove cached files and progress. Open Home and the game while connected after an update.
 
 For regression testing, `tests/lan-browser.mjs` checks 2–4 player sessions. `tests/solo-save.test.mjs` covers checkpoint recovery. The separate legacy solo test harness is still available for developers under `tools/pwa.mjs`.
+
+## Older PsiDE Cargo exporters
+
+If the site export lacks the Home practice frame, run `node tools/home-offline.mjs /absolute/path/to/sdk /new/output/directory` from the release's source snapshot. Deploy those five files under `site/__offline__/` alongside the verified site. Compile a second time from the same source and compare all five outputs before release. The worker uses the current same-origin session to fetch the four integrity-pinned static files on a private chain. The separate standalone PWA continues to omit credentials. The practice entry imports neither the wallet nor the Home peer adapter.
+
+Home needs its own Cryptopoly launcher to expose this frame on its offline sign-in page. On older shells, open the practice page at `/__offline__/index.html` on the game origin while signed in, then bookmark it. Use the standalone HTML file where the browser does not support service workers.
