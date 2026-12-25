@@ -186,6 +186,7 @@ function modal(name, title, body) {
   clearTimeout(botTimer)
   pauseWatch()
   page = name
+  syncEndClock()
   dialog.classList.toggle('room-panel', name === 'lobby' && body.includes('room-grid'))
   dialog.innerHTML = `<div class="modal-head"><h2 id="heading">${title}</h2>${ctrl('close', 'Close', 'x')}</div><div class="modal-body">${body}</div>`
   if (!dialog.open && name === 'invite' && window !== window.top) {
@@ -212,6 +213,7 @@ function closeDialog() {
   clearInvite()
   if (dialog.open) dialog.close()
   page = ''
+  syncEndClock()
   root.append(toastNode)
   clearInterval(repaintTimer)
   if (lobby && !lobby.busy) {
@@ -357,7 +359,44 @@ function openChat(){
   $('#chat-text').focus()
   tableTools()
 }
+// Only the acting browser can submit End turn. Keep its countdown tied to
+// the signed position, independent of DOM redraws and the longer idle limit.
+const END_TURN_MS = 7000
+let endClock
+function syncEndClock() {
+  const s = session, state = view
+  if (!s || state?.phase !== 'end' || !mine() || s.finished || s.deadline || s.recovery) {
+    endClock = undefined
+    return
+  }
+  const button = $('#decision [data-do="end"]')
+  const now = performance.now()
+  if (endClock?.session !== s || endClock.state !== state)
+    endClock = { session:s, state, left:END_TURN_MS, since:null, sent:false }
+  const clock = endClock
+  if (clock.sent) return
+  if (clock.since !== null) clock.left = Math.max(0, clock.left - (now - clock.since))
+  const hold = page || dialog.open || moving || working || s.busy || s.paused ||
+    !button || button.disabled || !s.local && !s.connected ||
+    state !== s.state || s.exitVotes?.some(Boolean) || s.pauseVotes?.some(Boolean) || cplPending()
+  clock.since = hold ? null : now
+  if (button) {
+    button.style.setProperty('--turn-left',clock.left/END_TURN_MS)
+    button.title = hold ? 'Automatic end paused' : 'Ends automatically in '+Math.ceil(clock.left/1000)+'s'
+  }
+  if (hold || clock.left > 0) return
+  clock.sent = true
+  play({type:'end'}).catch(e => {
+    // Leave manual control available after a rejected or disconnected play.
+    if (s===session && state===view) {
+      button.title='End turn'
+      error(e)
+    }
+  })
+}
+
 function tick() {
+  syncEndClock()
   const s=session
   if (!s || !view) return
   if(view.auction?.live && view.phase==='auction'){
@@ -864,6 +903,7 @@ function decision() {
     extra = '',
     title = ''
   area.dataset.phase=p.phase
+  if (p.phase!=='end' || !mineNow) endClock=undefined
   const onTurn = mineNow ? 'Your turn' : name(p.actor) + '’s turn'
   const act = (t, label, ic, cls = 'primary') => btn(t, label, ic, cls, can(t) ? '' : 'disabled')
   if (moving) {
@@ -968,6 +1008,7 @@ function decision() {
   }
   const turn = ['order','roll'].includes(p.phase) && !s.finished && !s.deadline && !s.recovery
   area.innerHTML = `<div class="turn ${turn ? 'is-turn' : ''}" style="--turn:${colors[p.actor]}">${title}</div><div class="actions">${output}</div>`
+  syncEndClock()
 }
 
 function draw() {
@@ -1597,7 +1638,7 @@ function help() {
  ${view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and IPO shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
  ${session.idleSeconds && !session.funded && !session.earn ? '<p>After a minute without a move, chat or proposal, the turn clock appears. Idle limit · '+idleLabel(session.idleSeconds)+'.</p>' : ''}
  <h4>On your turn</h4>
- <p>Roll both dice and move clockwise. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
+ <p>Roll both dice and move clockwise. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
  <p>Each color has three adjacent networks. The board keeps the early pioneers together and reserves the last two properties for Bitcoin Cash and Bitcoin. Prices rise by 10 and base rent by 4 per property. The small numbers show actual cap rank among the 27 networks as of ${SNAPSHOT}.</p>
  ${btn('markets', 'See ranked networks', 'chart-no-axes-column-increasing', 'wide')}

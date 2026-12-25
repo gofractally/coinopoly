@@ -1,5 +1,8 @@
 # How to play Cryptopoly
 
+When **End turn** appears, the bar beneath it counts down seven seconds. Tap to finish immediately. Opening a dialog to read a card or manage a trade freezes this countdown. After a signed change, the new end position gets seven seconds. The same applies to **Take extra turn**, which leaves rolling the next pair of dice to the player. The countdown uses the regular signed action and creates no separate transaction.
+
+
 Each seat starts at **Block Reward** with **1,000 credits**. Choose a game length when you create the table.
 
 - **Elimination** continues until one player remains. A compulsory payment that the player cannot cover after emergency financing knocks them out. Having zero cash alone does not. A player may resign when they control the current decision, after the opening rolls. Eliminated players skip future turns, return wholly owned holdings to the bank, and forfeit their cash and fractional holdings. The remaining holders of each listed network divide the forfeited shares in proportion to their existing shares. The last surviving player wins and the bank buys back that player’s remaining assets.

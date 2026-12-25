@@ -153,6 +153,31 @@ try {
   await waitView(local,'paused',false)
   await advance(local,paused.idle+1)
   await local.waitForFunction(n=>tableTest.view().sequence>n && tableTest.view().last==='roll',paused.sequence)
+  // A real signed roll led to a purchase choice, a card, or an ordinary End turn.
+  await find(local,'#decision [data-do=buy], #decision [data-do=end]').first().waitFor()
+  if(await find(local,'dialog[open]').count()) await click(local,'close')
+  if(await control(local,'buy').count()) await click(local,'buy')
+  const end = find(local,'#decision [data-do=end]')
+  await end.waitFor()
+  const beforeEnd=(await snapshot(local)).sequence
+  await advance(local,3)
+  await local.waitForFunction(()=>{
+    const button=document.querySelector('#decision [data-do=end]')
+    return button && Number(button.style.getPropertyValue('--turn-left')) < .65
+  })
+  assert.equal(await end.evaluate(b=>getComputedStyle(b,'::after').height),'3px')
+  await click(local,'settings')
+  await advance(local,12)
+  await local.waitForTimeout(350)
+  assert.equal((await snapshot(local)).sequence,beforeEnd)
+  await click(local,'close')
+  await advance(local,2)
+  await local.waitForTimeout(350)
+  assert.equal((await snapshot(local)).sequence,beforeEnd)
+  await advance(local,3)
+  await local.waitForFunction(seq=>tableTest.view().sequence>seq,beforeEnd)
+  assert.equal((await snapshot(local)).last,'end')
+  console.log('Automatic End turn signed after seven active seconds, countdown and dialog hold verified')
   await local.close()
 
   const resign=await open()
