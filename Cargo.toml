@@ -1,0 +1,18 @@
+[package]
+name = "cryptopoly-pkg"
+edition = { workspace = true }
+version = { workspace = true }
+publish = { workspace = true }
+
+[package.metadata.psibase]
+package-name = "cryptopoly"
+services = ["cryptopoly"]
+
+[lib]
+path = "cryptopoly_package.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+cryptopoly = { path = "service" }
+r-cryptopoly = { path = "query-service" }
+psibase-user-workspace-hack = { workspace = true }

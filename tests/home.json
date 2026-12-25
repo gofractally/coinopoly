@@ -1,0 +1,18 @@
+[
+  {"see":"Roll dice"},
+  {"click":"Portfolio"},
+  {"see":"No properties yet"},
+  {"click":"Activity"},
+  {"click":"Signed state"},
+  {"see":"Signed game state"},
+  {"click":"Verify this game"},
+  {"see":"All signatures and moves verified"},
+  {"click":"Done"},
+  {"click":"Roll dice"},
+  {"see":"#001"},
+  {"as":"bob"},
+  {"see":"Roll dice"},
+  {"click":"Exit"},
+  {"click":"Settle practice game"},
+  {"see":"Final payouts"}
+]

@@ -1,0 +1,14 @@
+[dependencies]
+psibase_client_plugin = { path = "../../../../../rust/psibase_client_plugin" }
+psio = { workspace = true }
+
+[lib]
+path = "../../shared/cryptopoly_api.rs"
+
+[package]
+description = "cryptopoly-client-api"
+edition = { workspace = true }
+name = "cryptopoly-client-api"
+publish = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }

@@ -1,0 +1,22 @@
+[dependencies]
+event-wire = { path = "../../EventWire", version = "0.29.0" }
+cryptopoly-client-api = { path = "api", version = "0.29.0" }
+cryptopoly-core = { path = "../core", version = "0.29.0" }
+psibase = { workspace = true }
+psibase_client_plugin = { path = "../../../../rust/psibase_client_plugin" }
+psio = { workspace = true }
+psio-pql-macros = { path = "../../../../external/psio/rust/psio-pql-macros" }
+tokens-client-api = { path = "../../Tokens/client-plugin/api", version = "0.29.0" }
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+path = "../client/cryptopoly_plugin.rs"
+
+[package]
+description = "cryptopoly-client-plugin"
+edition = { workspace = true }
+name = "cryptopoly-client-plugin"
+publish = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }

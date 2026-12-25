@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "interfaces": {
+    "tokens": {
+      "sha256": "fb996642dba075963a93d5dcb163d2ec78a0014e147ed43aa16230f2f0c8ce29",
+      "methods": [
+        "accept",
+        "canReceive",
+        "getNamed",
+        "getToken",
+        "setState",
+        "transfer"
+      ]
+    },
+    "transact": {
+      "sha256": "79152b381463b80b1a6bb59329d94d47fc41c6789a40526385b0e86c62cd1818",
+      "methods": [
+        "getTransaction"
+      ]
+    },
+    "verify-r1": {
+      "sha256": "c7da75645a71435f8192a13c6afea47293acf99046a93f533cb08b2fbbcb0962",
+      "methods": [
+        "verifySys"
+      ]
+    }
+  },
+  "libraries": {}
+}

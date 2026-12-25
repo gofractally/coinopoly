@@ -1,0 +1,17 @@
+[dependencies]
+psibase = { workspace = true }
+psibase-user-workspace-hack = { workspace = true }
+psio = { workspace = true }
+serde = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]
+path = "../shared/cryptopoly_types.rs"
+
+[package]
+description = "cryptopoly-core"
+edition = { workspace = true }
+name = "cryptopoly-core"
+publish = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }

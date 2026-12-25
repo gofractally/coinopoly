@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<title>Cryptopoly</title>
+<rect width="256" height="256" rx="54" fill="#111128"/>
+<g transform="translate(40 36) scale(4)">
+<path fill="#b296ff" d="M22 1 42 12 34 17 22 10 10 17 2 12Z"/>
+<path fill="#916aff" d="M2 15 11 20 11 29 21 35 21 45 2 34Z"/>
+<path fill="#6549ea" d="M42 15 33 20 33 29 23 35 23 45 42 34Z"/>
+<path fill="#56eed5" d="M22 14 30 19 22 24 14 19Z"/>
+<path fill="#2ebdbf" d="M14 21 21 25 21 32 14 28Z"/>
+<path fill="#58dfdf" d="M30 21 23 25 23 32 30 28Z"/>
+</g>
+</svg>

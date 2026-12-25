@@ -1,0 +1,20 @@
+[dependencies]
+cryptopoly = { path = "../service", version = "0.29.0" }
+cryptopoly-core = { path = "../core", version = "0.29.0" }
+psibase = { workspace = true }
+psibase-user-workspace-hack = { workspace = true }
+psibase_service = { workspace = true }
+psio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+path = "../services/cryptopoly_query.rs"
+
+[package]
+description = "r-cryptopoly"
+edition = { workspace = true }
+name = "r-cryptopoly"
+publish = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }
