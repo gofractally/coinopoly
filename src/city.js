@@ -292,15 +292,34 @@ export function corners(scene, board, pos) {
       box(prop, light, 0.115, 0.65, 0, 0.015, 0.37, 0.015)
       box(prop, rim, 0.217, 0.763, 0, 0.198, 0.114, 0.018)
     } else if (tile.kind === 'lock') {
-      const wood = mat('#984063')
-      roll(prop, panel, 0, 0.028, 0, 0.253, 0.056)
-      roll(prop, wood, 0, 0.068, 0, 0.215, 0.024)
-      const hammer = group(prop, 0, 0.23, 0)
-      hammer.rotation.y = 0.1
-      hammer.rotation.z = 0.49
-      roll(hammer, gold, -0.066, 0.05, 0, 0.04, 0.69).rotation.z = pi / 2
-      roll(hammer, wood, 0.176, 0.046, 0, 0.139, 0.336)
-      for (const a of [-0.089, 0.19]) roll(hammer, glint, 0.176, a, 0, 0.154, 0.045)
+      // Face the colonnade toward the middle of the table. Keep the steps
+      // short of the SEC lettering at the front of the square.
+      prop.rotation.y = -0.13
+      prop.position.z = z - 0.05
+      prop.scale.y = 0.82
+      const stone = mat('#d1cbd2', 0.05, 0.6)
+      const slate = mat('#16274c', 0.14)
+      box(prop, stone, 0, 0.03, 0, 0.87, 0.06, 0.45)
+      box(prop, slate, 0, 0.077, -0.018, 0.8, 0.034, 0.414)
+      box(prop, stone, 0, 0.116, -0.032, 0.78, 0.044, 0.386)
+      // Tip the facade back so its front remains readable from overhead.
+      const facade = group(prop, 0, 0.138, 0.022)
+      facade.rotation.x = -0.31
+      box(facade, slate, 0, 0.205, -0.057, 0.71, 0.41, 0.15)
+      for (const x of [-0.3, -0.1, 0.1, 0.3]) {
+        roll(facade, stone, x, 0.19, 0.07, 0.045, 0.44, 12)
+        box(facade, stone, x, 0.386, 0.07, 0.14, 0.048, 0.13)
+      }
+      box(facade, stone, 0, 0.437, 0, 0.83, 0.054, 0.28)
+      const roof = new T.ShapePath()
+      roof.moveTo(-0.442, 0)
+      roof.lineTo(0, 0.236)
+      roof.lineTo(0.442, 0)
+      roof.currentPath.closePath()
+      const pediment = new T.ExtrudeGeometry(roof.toShapes(false), { depth: 0.27, bevelEnabled: false })
+      obj(facade, pediment, [stone, mat('#596485')], 0, 0.464, -0.12)
+      obj(facade, pediment, slate, 0, 0.48, 0.15).scale.set(0.72, 0.72, 0.01)
+      roll(facade, rim, 0, 0.547, 0.163, 0.048, 0.02).rotation.x = pi / 2
     } else if (tile.kind === 'jail') {
       const glacier = mat('#65d5ef', 0.18, 0.18)
       const snow = mat('#e4ffff', 0.06, 0.46)

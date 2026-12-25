@@ -17,7 +17,7 @@ for (const webgl of [false, true]) {
       if (!file) return route.fulfill({
         contentType: 'text/html', body:'<!doctype html><style>body{margin:0;background:#130e29}#board,#board>canvas{width:100vw;height:100vh}</style><link rel="stylesheet" href="fonts.css"><div id="board"></div>'
       })
-      if (!/^[a-z]+\.(?:css|js)$/.test(file)) return route.abort()
+      if (!/^[a-z-]+\.(?:css|js)$/.test(file)) return route.abort()
       return route.fulfill({
         contentType: file.endsWith('css') ? 'text/css' : 'text/javascript',
         body: await readFile(new URL('../src/'+file,import.meta.url))
@@ -38,7 +38,7 @@ for (const webgl of [false, true]) {
       return [board.avatars.length,surface.dataset.faces,!!surface.getContext('webgl2'),
         BOARD.length,BOARD.filter(t => t.kind === 'property').length]
     })
-    assert.deepEqual(init,[7,'5,3',webgl,40,27])
+    assert.deepEqual(init,[8,'5,3',webgl,40,27])
     // Sample the projected 3 x 3 pip grid directly from the canvas pixels.
     // An incorrect face texture must fail even if its data-faces value is right.
     const failures = await page.evaluate(webgl => {

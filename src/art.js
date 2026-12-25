@@ -385,12 +385,17 @@ export function coin(c, t, x, y, r) {
       p('M-39 -31L-28 -39L32 -37L40 -30L31 -24L27 -12L23 -24L3 -25L-1 -15L-4 -25L-27 -24L-32 -12L-34 -24Z', 0, '#eaffff')
       p('M-40 33L-32 23L-21 26L-12 22L3 26L20 23L35 26L40 33Z', 0, '#b7faff')
     } else if (k === 'lock') {
-      c.rotate(0.47)
-      box(c, -4, -5, 9, 48, 4, '#e5a461')
-      box(c, -29, -28, 58, 26, 3, '#ff6486')
-      for (const x of [-29, 20]) box(c, x, -32, 10, 35, 3, '#ffc5cc')
-      c.rotate(-0.47)
-      box(c, -36, 31, 38, 8, 4, '#d49776')
+      const stone = grad(c, -40, -20, 40, 24, '#fffef5', '#e9e6fc', '#babce4')
+      box(c, -35, -13, 70, 44, 1, '#25305b')
+      for (const x of [-30, -10, 10, 30]) {
+        box(c, x - 5, -12, 10, 40, 1, stone)
+        box(c, x - 7, -12, 14, 5, 1, white)
+      }
+      box(c, -39, 27, 78, 6, 1, stone)
+      box(c, -44, 36, 88, 6, 1, stone)
+      p('M-45 -18L0 -42L45 -18V-12H-45Z', 0, stone)
+      p('M-31 -18L0 -35L31 -18Z', 0, '#25305b')
+      disc(c, 0, -25, 5, '#ffb649')
     } else {
       p('M0 -42L38 -19L0 4L-38 -19Z', 0, '#baffff')
       p('M-38 -13L-3 9V46L-38 24Z', 0, '#24dac6')
