@@ -5,6 +5,55 @@ pub const APP: AccountNumber = AccountNumber::new(psibase::account_raw!("cryptop
 pub const PSIDE_FIXTURE: &str = "000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc";
 // A different chain needs a reviewed rebuild of both the service and the client.
 pub const ALLOWED_NETWORK: &str = PSIDE_FIXTURE;
+// Separate opt-in for networks that install the reviewed PowerPlay extension.
+// The fixture never calls a miner, even if a caller could install a mock.
+pub const NATIVE_POWER: bool = false;
+pub const PWP: AccountNumber = AccountNumber::new(psibase::account_raw!("pwp"));
+pub const PWP_CODE: &str = "480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a";
+pub const GAME_BITS: u8 = 10;
+pub type WorkRound = (u32, [u8; 32], u8, [u8; 32], u32);
+
+pub fn native_installed() -> bool {
+    if !NATIVE_POWER || ALLOWED_NETWORK == PSIDE_FIXTURE || block().0 != ALLOWED_NETWORK {
+        return false;
+    }
+    let db = KvHandle::new(DbId::Native, &[], KvMode::Read);
+    kv_get::<psibase::CodeRow, _>(&db, &psibase::code_key(PWP))
+        .unwrap()
+        .is_some_and(|code| hex(&code.codeHash) == PWP_CODE)
+}
+
+pub fn active_round(window: u32) -> Option<WorkRound> {
+    if !native_installed() {
+        return None;
+    }
+    let (method, bytes) = if window == 0 {
+        ("workRound", psio::to_pssz(&()))
+    } else {
+        ("workAt", psio::to_pssz(&(window,)))
+    };
+    let bytes = psibase::native::call(
+        psibase::get_service(),
+        PWP,
+        psibase::MethodNumber::from(method),
+        &bytes,
+        0,
+    )
+    .ok()?;
+    let (number, seed, difficulty, program, token) =
+        psio::from_pssz::<Option<WorkRound>>(&bytes).ok()??;
+    if token != 1 || !(4..=64).contains(&difficulty) || (window != 0 && number != window) {
+        return None;
+    }
+    Some((number, seed, difficulty, program, token))
+}
+
+pub const CPL_UNITS: u64 = 100_000;
+pub const WORK_BATCH: usize = 8;
+pub const CPL_INBOX: u8 = 16;
+pub const CPL_LABEL: &str = "cryptopoly.cpl";
+pub const EX: AccountNumber = AccountNumber::new(psibase::account_raw!("ex"));
+
 pub const WINDOW: u32 = 300;
 pub const START_CREDITS: u32 = 1000;
 
@@ -55,11 +104,26 @@ pub enum Ui {
 
 pub mod query {
     pub trait Read {
+        fn work(&self, window: u32) -> String;
+        fn leaderboard(&self, account: String, after: String, first: u32) -> String;
+        fn allocation(&self, session: String, account: String) -> Vec<String>;
         fn inspect(&self, session: String) -> String;
     }
     pub struct Query(pub Box<dyn Read>);
     #[psio::graphql_object]
     impl Query {
+        /// Current or specified active PoWer Play round on an opted-in network.
+        fn work(&self, window: u32) -> String {
+            self.0.work(window)
+        }
+        /// Positive CPL beneficiary totals, highest first. Pass the previous page's next cursor.
+        fn leaderboard(&self, account: String, after: String, first: u32) -> String {
+            self.0.leaderboard(account, after, first)
+        }
+        /// Settled token ID and payout in minimum units for the given participant.
+        fn allocation(&self, session: String, account: String) -> Vec<String> {
+            self.0.allocation(session, account)
+        }
         /// Public settlement state and block time. An empty ID returns the network only.
         fn inspect(&self, session: String) -> String {
             self.0.inspect(session)

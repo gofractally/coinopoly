@@ -17,7 +17,7 @@ for (const webgl of [false, true]) {
       if (!file) return route.fulfill({
         contentType: 'text/html', body:'<!doctype html><style>body{margin:0;background:#130e29}#board,#board>canvas{width:100vw;height:100vh}</style><link rel="stylesheet" href="fonts.css"><div id="board"></div>'
       })
-      if (!/^[a-z-]+\.(?:css|js)$/.test(file)) return route.abort()
+      if (!/^[a-z]+\.(?:css|js)$/.test(file)) return route.abort()
       return route.fulfill({
         contentType: file.endsWith('css') ? 'text/css' : 'text/javascript',
         body: await readFile(new URL('../src/'+file,import.meta.url))
@@ -38,7 +38,7 @@ for (const webgl of [false, true]) {
       return [board.avatars.length,surface.dataset.faces,!!surface.getContext('webgl2'),
         BOARD.length,BOARD.filter(t => t.kind === 'property').length]
     })
-    assert.deepEqual(init,[4,'5,3',webgl,40,27])
+    assert.deepEqual(init,[7,'5,3',webgl,40,27])
     // Sample the projected 3 x 3 pip grid directly from the canvas pixels.
     // An incorrect face texture must fail even if its data-faces value is right.
     const failures = await page.evaluate(webgl => {
@@ -49,7 +49,7 @@ for (const webgl of [false, true]) {
       const width = parseFloat(host.style.getPropertyValue('--field'))
       const height = parseFloat(host.style.getPropertyValue('--field-h'))
       const scale = surface.width/innerWidth
-      const theta = Math.PI*.154
+      const theta = Math.PI*.216
       const cameraY = 27*Math.cos(theta), cameraZ = 27*Math.sin(theta)
       const a = Math.atan2(cameraZ-.24,cameraY)
       const depth = (y,z) => (cameraY-y)*Math.cos(a)+(cameraZ-z)*Math.sin(a)
@@ -89,12 +89,12 @@ for (const webgl of [false, true]) {
       return mismatches
     },webgl)
     assert.deepEqual(failures,[])
-    // Exercise every corner, all 27 networks, exchanges and mining pools.
-    const centers = await page.evaluate(webgl => {
+    // Project the expected center of each space independently of the board
+    // raycaster. The CSS field size represents the fitted view before zoom.
+    const projectCenters = ({ webgl, yaw = 0, zoom = 1, pan = 0, tilt = Math.PI*.216 }) => {
       const width = parseFloat(host.style.getPropertyValue('--field'))
       const height = parseFloat(host.style.getPropertyValue('--field-h'))
-      const theta = Math.PI*.154
-      const cameraY = 27*Math.cos(theta), cameraZ = 27*Math.sin(theta)
+      const cameraY = 27*Math.cos(tilt), cameraZ = 27*Math.sin(tilt)
       const a = Math.atan2(cameraZ-.24,cameraY)
       const depth = (y,z) => (cameraY-y)*Math.cos(a)+(cameraZ-z)*Math.sin(a)
       const project = (x,y,z) => {
@@ -112,11 +112,80 @@ for (const webgl of [false, true]) {
         const row = [10-n,0,n,10][edge]-5
         if (!webgl) return [innerWidth/2+col*width/9,innerHeight/2+(row-.063)*height/9]
         const x = col*1.38, y = .22, z = row*1.14
-        return project(x,y,z)
+        const u = x*Math.cos(yaw) - z*Math.sin(yaw) + pan*12.34/(width*zoom)
+        const v = x*Math.sin(yaw) + z*Math.cos(yaw)
+        const [px,py] = project(u,y,v)
+        return [innerWidth/2+(px-innerWidth/2)*zoom,innerHeight/2+(py-innerHeight/2)*zoom]
       })
-    },webgl)
+    }
+    // Exercise every corner, all 27 networks, exchanges and mining pools.
+    const centers = await page.evaluate(projectCenters,{webgl})
     for (const [x,y] of centers) await page.mouse.click(x,y)
     assert.deepEqual(await page.evaluate(()=>picks),Array.from({length:40},(_,i)=>i))
+    if (webgl) {
+      const waitForPaint = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const checkPicks = async (pose, ids) => {
+        await waitForPaint()
+        const projected = await page.evaluate(projectCenters,{webgl,...pose})
+        for (const id of ids) {
+          const [x,y] = projected[id]
+          assert.ok(x>0 && x<940 && y>0 && y<655, 'Expected a visible test space ' + id)
+          await page.mouse.click(x,y)
+        }
+        // A gesture must not have added a spurious pick on pointer release.
+        assert.deepEqual(await page.evaluate(() => picks.splice(0)), ids)
+      }
+      const drag = async (dx,dy) => {
+        await page.mouse.move(470,327)
+        await page.mouse.down()
+        await page.mouse.move(470+dx,327+dy,{steps:4})
+        await page.mouse.up()
+      }
+      await page.evaluate(() => { picks.length=0 })
+      await drag(-100,24)
+      await page.waitForSelector('#board.free-camera')
+      const pose = { yaw:.7, tilt:Math.PI*.216-.12 }
+      await checkPicks(pose,[5,15,25,35])
+      // Zoom around the center, then shift-drag horizontally. Check the same
+      // space IDs after each movement, at their new screen positions.
+      await page.mouse.move(470,327.5)
+      await page.evaluate(() => {
+        window.wheelSeen = false
+        surface.addEventListener('wheel', () => { window.wheelSeen=true }, {once:true})
+      })
+      await page.mouse.wheel(0,-155)
+      await page.waitForFunction(() => window.wheelSeen)
+      pose.zoom = Math.exp(155*.0016)
+      await checkPicks(pose,[5,15,25,35])
+      await page.keyboard.down('Shift')
+      await drag(64,0)
+      await page.keyboard.up('Shift')
+      await checkPicks({...pose,pan:64},[5,15,25,35])
+      await page.evaluate(() => board.reset())
+      assert.equal(await page.locator('#board.free-camera').count(),0)
+      assert.deepEqual(await page.evaluate(projectCenters,{webgl}),centers)
+      await checkPicks({},[2,11,26,39])
+      console.log('WebGL picks passed after orbit, tilt, zoom, pan and reset.')
+    }
+    const trip = await page.evaluate(async () => {
+      const state = structuredClone(game)
+      const landing = applyAction(state,{type:'roll',dice:[1,3]})
+      if (!landing.card?.rocket) throw Error('The launch fixture must reach The Moon')
+      const snapshot=JSON.stringify([state,landing])
+      const stages=[]
+      const watch=new MutationObserver(()=>stages.push(surface.dataset.launch||'landed'))
+      watch.observe(surface,{attributes:true,attributeFilter:['data-launch']})
+      board.refresh(state,[4,3,2])
+      await board.roll(state,landing,.5)
+      watch.disconnect()
+      if (snapshot!==JSON.stringify([state,landing]))throw Error('The animation changed signed state')
+      board.refresh(landing,[4,3,2])
+      const faces=surface.dataset.faces
+      board.refresh(game)
+      return {stages,faces}
+    })
+    assert.deepEqual(trip,{stages:['moon','landed'],faces:'1,3'})
     const rolled = await page.evaluate(async () => {
       let s=game
       const outcomes=[]

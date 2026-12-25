@@ -47,8 +47,8 @@
       "dependencies": [
         "cryptopoly",
         "home",
-        "tokens",
-        "ai"
+        "contacts",
+        "tokens"
       ]
     },
     {

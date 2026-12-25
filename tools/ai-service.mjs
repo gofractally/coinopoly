@@ -37,7 +37,7 @@ export function createQueryService(provider) {
           if (active?.id === id) active.controller.abort()
           return
         }
-        if (op !== 'query' || typeof text !== 'string' || text.length < 1 || text.length > (app === 'cryptopoly' ? 262144 : 8192))
+        if (op !== 'query' || typeof text !== 'string' || text.length < 1 || text.length > 8192)
           return send(id, { error: 'Invalid request' })
         if (active || remaining <= 0)
           return send(id, { error: active ? 'Host busy' : 'Grant exhausted' })

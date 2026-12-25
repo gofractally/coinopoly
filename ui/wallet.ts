@@ -1,6 +1,6 @@
 // The standalone practice bundle imports the game without this Home adapter.
-import { registerHomeAI } from '../src/home-ai.js'
 import { clientPlugin } from '@psibase/common-lib'
+import { checkedIdentity, tokenId, walletToken } from '../src/accounts.js'
 
 type Terms = {
   network: string
@@ -19,38 +19,101 @@ type Proof = {
   final: boolean
   signatures: string[]
 }
+type Completion = Pick<Proof, 'session' | 'hash' | 'balances' | 'signatures'> & {
+  rolls: string[]
+  windows: number[]
+  nonces: string[]
+}
+type Share = {
+  session: string
+  index: number
+  hash: string
+  window: number
+  nonce: string
+}
 type Request<T> = { args: T; result: string }
 type Methods = {
-  ai_status: Request<Record<string, never>>
-  ai_models: Request<Record<string, never>>
-  ai_move: Request<{ provider: string; model: string; connection: string; actor: number; board: string }>
-  ai_banter: Request<{ provider: string; model: string; connection: string; actor: number; nickname: string; position: number; text: string }>
-  ai_poll: Request<{ id: string }>
-  ai_cancel: { args: { id: string }; result: void }
   inspect: { args: { session: string }; result: string[] }
+  resolve: { args: { user: string }; result: string[] }
+  add_contact: { args: { user: string; account: string }; result: boolean }
+  pick_contact: { args: Record<string, never>; result: string }
+  cpl: { args: Record<string, never>; result: string[] }
+  cpl_inbox: { args: Record<string, never>; result: string }
+  accept_cpl: Request<Record<string, never>>
+  collect_cpl: Request<Record<string, never>>
+  send_cpl: Request<{ user: string; amount: string }>
+  leaderboard: Request<{ after: string; first: number }>
+  token: { args: { id: number }; result: string[] }
+  tokens: { args: Record<string, never>; result: string[][] }
+  read_wallet: { args: Record<string, never>; result: boolean }
+  work_round: Request<{ window: number }>
+  prove: Request<Share>
+  award: Request<{ session: string; window: number }>
+  enroll: Request<Terms & { rounds: number }>
+  attest: Request<Completion>
   join: Request<Terms>
   submit: Request<Omit<Proof, 'final'> & { closing: boolean }>
-} & Record<
-  'respond' | 'finalize' | 'cancel' | 'claim',
-  Request<{ session: string }>
->
+} & Record<'respond' | 'finalize' | 'cancel' | 'claim', Request<{ session: string }>>
 
 const plugin = clientPlugin<Methods, Record<string, never>>()
-registerHomeAI(plugin)
 const bridge = {
+  async resolve(user: string) {
+    const [name, account] = await plugin.call('resolve', { user })
+    if (name !== user) throw Error('The registered account has changed.')
+    return checkedIdentity(name, account)
+  },
+  addContact: ({ user, account }: { user: string; account: string }) =>
+    plugin.call('add_contact', checkedIdentity(user, account)),
+  pickContact: () => plugin.call('pick_contact', {}),
+  readWallet: () => plugin.call('read_wallet', {}),
+  async cpl() {
+    const row = await plugin.call('cpl', {})
+    return row.length ? walletToken(row) : null
+  },
+  acceptCpl: () => plugin.call('accept_cpl', {}),
+  cplInbox: () => plugin.call('cpl_inbox', {}),
+  collectCpl: () => plugin.call('collect_cpl', {}),
+  sendCpl: (user: string, amount: string) => plugin.call('send_cpl', { user, amount }),
+  async leaderboard(after = '', first = 25) {
+    return JSON.parse(await plugin.call('leaderboard', { after, first }))
+  },
+  async token(id: number) {
+    return walletToken(await plugin.call('token', { id: tokenId(id) }), id)
+  },
+  async tokens() {
+    return (await plugin.call('tokens', {})).map((row) => walletToken(row))
+  },
   async info(session = '') {
     const [user, account, data] = await plugin.call('inspect', { session })
     if (!user || account === '0') throw Error('Choose a PsiDE test account.')
     return { ...JSON.parse(data), user, account }
   },
+  async workRound(window = 0) {
+    return JSON.parse(await plugin.call('work_round', { window }))
+  },
+  prove: (share: Share) => plugin.call('prove', share),
+  award: (session: string, window: number) => plugin.call('award', { session, window }),
+  enroll: (terms: Terms, rounds: number) => plugin.call('enroll', { ...terms, rounds }),
+  attest: (cert: Completion) => plugin.call('attest', cert),
   join: (terms: Terms) => plugin.call('join', terms),
-  submit: ({ final, ...p }: Proof) =>
-    plugin.call('submit', { ...p, closing: final }),
+  submit: ({ final, ...p }: Proof) => plugin.call('submit', { ...p, closing: final }),
   respond: (session: string) => plugin.call('respond', { session }),
   finalize: (session: string) => plugin.call('finalize', { session }),
   cancel: (session: string) => plugin.call('cancel', { session }),
   claim: (session: string) => plugin.call('claim', { session }),
 }
 Object.defineProperty(window, 'cryptopolyEscrow', {
-  value: Object.freeze(bridge),
+  // Check every call, including requests from a dialog that was already
+  // open when the connection dropped. The cold offline frame omits this adapter.
+  value: Object.freeze(
+    Object.fromEntries(
+      Object.entries(bridge).map(([name, fn]) => [
+        name,
+        (...args: unknown[]) =>
+          navigator.onLine === false
+            ? Promise.reject(Error('Reconnect to Home to use your account.'))
+            : Reflect.apply(fn, bridge, args),
+      ]),
+    ),
+  ),
 })

@@ -12,7 +12,7 @@ let offset=0
 Date.now=()=>actualNow()+offset*1000
 const lab=sdk&&release ? await createSandbox(sdk,release) : null
 const server=http.createServer(async(req,res)=>{
-  const allowed=['/protocol.js','/receipts.js','/engine.js','/network.js','/market.js','/bot-history.js']
+  const allowed=['/protocol.js','/receipts.js','/engine.js','/events.js','/network.js','/market.js']
   const fixture=req.url.match(/^\/other-(board|exchange|pool)\//)?.[1]
   const file=fixture ? req.url.slice(('/other-'+fixture).length) : req.url
   if (!allowed.includes(file)) return res.end('<!doctype html><title>WebRTC test</title>')
@@ -58,7 +58,7 @@ async function wallet(actor,method,data) {
   return lab.call(actor,method,{session:data})
 }
 
-async function start(mismatch=false,choices=[3,3]) {
+async function start(mismatch=false,choices=[4,4]) {
   for (const [i,p] of pages.entries()) {
     await p.evaluate(async ({i,funded,mismatch,piece})=>{
       window.s?.close()
@@ -75,6 +75,13 @@ async function start(mismatch=false,choices=[3,3]) {
   }
   const before=paid
   const offer=await a.evaluate(()=>s.invite())
+  if (!mismatch) {
+    const altered=JSON.parse(Buffer.from(offer.slice(4),'base64').toString())
+    altered.cfg.preset='ipo'
+    const forced='CP1.'+Buffer.from(JSON.stringify(altered)).toString('base64')
+    await assert.rejects(b.evaluate(o=>s.join(o),forced),/settings|practice/)
+    assert.equal(paid,before)
+  }
   let answer=await b.evaluate(o=>s.join(o),offer)
   if (mismatch==='piece') {
     const altered=JSON.parse(Buffer.from(answer.slice(4),'base64').toString())
@@ -159,7 +166,7 @@ try {
     const balances=lab.snapshot().balances
     assert.equal(balances.alice+balances.bob,2000000)
     console.log('Both test wallets claimed their on-chain payouts. No units lost.')
-    await start(false,[2,1])
+    await start(false,[2,4])
     const genesis=await a.evaluate(()=>s.export())
     await step()
     await step()
@@ -179,7 +186,7 @@ try {
       await s.dispute()
     },id)
     const room=await b.evaluate(()=>s.room)
-    for (const page of pages) assert.deepEqual(await page.evaluate(()=>s.pieces),[2,1])
+    for (const page of pages) assert.deepEqual(await page.evaluate(()=>s.pieces),[2,4])
     assert.equal(room.sequence,latest.proof.sequence)
     assert.equal(room.responded,3)
     assert.ok(room.deadline>deadline)

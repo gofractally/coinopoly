@@ -11,16 +11,22 @@ import {
 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { createHash } from 'node:crypto'
 
 const { values } = parseArgs({
-  options: { 'chain-id': { type: 'string' }, out: { type: 'string' } },
+  options: {
+    'chain-id': { type: 'string' },
+    out: { type: 'string' },
+    'power-play': { type: 'boolean', default: false },
+  },
 })
 const chain = values['chain-id']?.toLowerCase()
+const native = values['power-play']
 const fixture =
   '000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc'
 if (!/^[0-9a-f]{64}$/.test(chain) || !values.out)
   throw Error(
-    'Use node tools/target-network.mjs --chain-id <64 hex digits> --out <new source directory>',
+    'Use node tools/target-network.mjs --chain-id <64 hex digits> --out <new source directory> [--power-play]',
   )
 if (chain === fixture || /^0+$/.test(chain))
   throw Error('Choose a chain distinct from the practice and PsiDE fixture IDs')
@@ -83,12 +89,53 @@ account.dependencies.tokens.reason =
   'Review the exact stake and claim payouts through Wallet on the configured network.'
 account.dependencies.home.reason =
   'Use the selected account and chain identity for each transaction.'
+const provider =
+  '480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a'
+if (native) {
+  const contract = files.get('deps/pwp/contract.json')
+  const id = 'ee6bcf21078799fd2367b3ed10c96de010244db0887655ddcbc1231d2a0e386a'
+  if (
+    !contract ||
+    createHash('sha256').update(contract).digest('hex') !== id ||
+    !text('shared/cryptopoly_types.rs').includes(provider)
+  )
+    throw Error('PowerPlay provider pin or schema changed')
+  pin(
+    'src/network.js',
+    /\bexport\s+const\s+NATIVE_POWER\s*=\s*false\b/g,
+    'export const NATIVE_POWER = true',
+  )
+  pin(
+    'shared/cryptopoly_types.rs',
+    /pub\s+const\s+NATIVE_POWER\s*:\s*bool\s*=\s*false\s*;/g,
+    'pub const NATIVE_POWER: bool = true;',
+  )
+  const manifest = JSON.parse(text('pside.json'))
+  for (const component of manifest.components)
+    if (['service', 'query'].includes(component.role))
+      component.dependencies.push('pwp')
+  json('pside.json', manifest)
+  const lock = JSON.parse(text('dependencies.lock'))
+  lock.interfaces.pwp = {
+    sha256: id,
+    methods: ['awardWork', 'proveWork', 'workAt', 'workRound'],
+  }
+  json('dependencies.lock', lock)
+  account.dependencies.pwp = {
+    reason:
+      'Verify per-turn PoWer Play work and assign any qualifying native weight to the attested winners.',
+  }
+  account.dependencies.tokens.reason =
+    'Approve Wallet transfers, issue CPL for verified games and enforce its public beneficiary ranking.'
+}
 json('psibase.json', account)
 json('network-target.json', {
   chainId: chain,
   service: 'cryptopoly',
   query: 'cryptopoly+1',
   testFixture: false,
+  nativePower: native,
+  pwpCodeHash: native ? provider : null,
   review: 'Required before deployment',
 })
 const warning =
@@ -99,14 +146,21 @@ for (const page of ['README.md', 'ESCROW.md', 'PROTOCOL.md'])
   if (files.has(page)) files.set(page, Buffer.from(warning + text(page)))
 const profile = JSON.parse(text('appstore/profile.json'))
 profile.summary =
-  'Multiplayer blockchain property game with wallet-funded tables, signed checkpoints and a five-minute dispute window.'
+  'A 3D property game with wallet-funded tables, signed turns and a five-minute dispute window.'
+if (native)
+  profile.summary =
+    'Play multiplayer property games with signed results. Verify PoWer Play work and compete for CPL.'
 json('appstore/profile.json', profile)
+const mining = native
+  ? '\nPoWer Play is enabled for the reviewed PWP service hash. An enrolled account submits a transaction for each roll. Network resource costs may apply. Only jointly signed completed schedules can earn CPL. CPL beneficiary totals are public. The installer retains the native issuer powers required by Tokens. Any qualifying PoWer Play weight is assigned to the highest finishing accounts after settlement. No PSI payment is guaranteed.\n'
+  : ''
 files.set(
   'appstore/listing.md',
   Buffer.from(
     '# Cryptopoly\n\n' +
       warning +
-      'For practice, select a local game. Funded multiplayer requires Home, a peer connection and approval of the stake. Players who fail to respond during a dispute can lose their entire ante.\n',
+      'For practice, select a local game. Funded multiplayer requires Home, a peer connection and approval of the stake. Players who fail to respond during a dispute can lose their entire ante.\n' +
+      mining,
   ),
 )
 files.set(
@@ -114,7 +168,8 @@ files.set(
   Buffer.from(
     '# Network build review\n\n' +
       warning +
-      'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, submit a new unanimous certificate or respond before the chain deadline. A newer valid checkpoint resets the five-minute deadline. Nonresponding seats forfeit their entire share. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n',
+      'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, submit a new unanimous certificate or respond before the chain deadline. A newer valid checkpoint resets the five-minute deadline. Nonresponding seats forfeit their entire share. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n' +
+      mining,
   ),
 )
 // Creating the destination without recursion refuses every pre-existing

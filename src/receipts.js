@@ -1,6 +1,6 @@
 // Wire format shared with the PsiDE service. The browser verifies the full
 // transcript. Only the final compact receipt has to go to the chain.
-import { createGame, applyAction, BOARD, GROUPS } from './engine.js'
+import { createGame, createIpoGame, applyAction, BOARD, LEGACY_BOARD, GROUPS } from './engine.js'
 import { BOARD_VERSION } from './market.js'
 
 const encoder = new TextEncoder()
@@ -9,11 +9,15 @@ const signature = { name: 'ECDSA', hash: 'SHA-256' }
 const order = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
 const U64 = 0xffffffffffffffffn
 const links = 256
+export const LEGACY_BOARD_HASH = '824f1ad10c1e345cc767389ba5433087aeba1e8070e43befeb109152fb8223d1'
+// Only a verified opening can opt its descendants into legacy logging.
+// This marker is private and never arrives in a peer packet or save file.
+const legacyRecords = new WeakSet()
 
 export function check(value, message) {
   if (!value) throw new Error(message)
 }
-export const validPiece = value => Number.isInteger(value) && value>=0 && value<4
+export const validPiece = value => Number.isInteger(value) && value>=0 && value<7
 export const hex = arr => Array.from(new Uint8Array(arr), x => x.toString(16).padStart(2,'0')).join('')
 export const hex32 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const unhex = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16))
@@ -35,46 +39,44 @@ function compress(raw) {
 }
 
 const link = s => sha('cryptopoly/link/v1|' + s)
-async function freshChain() {
-  const chain = [await sha(['cryptopoly/seed/v1',random(),random()].join('|'))]
-  for (let i=0; i<links; ++i) chain.push(await link(chain[i]))
-  return chain
-}
-export async function newSeat(maxRounds = 0) {
+async function material() {
   const pair = await crypto.subtle.generateKey(curve, false, ['sign','verify'])
   const raw = hex(await crypto.subtle.exportKey('raw',pair.publicKey))
-  let chain = await freshChain()
-  let epoch = 0, renewal
+  const seed = await sha(['cryptopoly/seed/v1',random(),random()].join('|'))
+  return {sign:pair.privateKey,raw,seed}
+}
+async function seatFrom({sign,raw,seed}) {
+  const chain = [seed]
+  for (let i=0; i<links; ++i) chain.push(await link(chain[i]))
   return {
-    sign: pair.privateKey, raw, key: compress(raw), commitment: chain[links],
+    sign, raw, key: compress(raw), commitment: chain[links],
     reveal(index) {
-      check(Number.isSafeInteger(index) && index>=0, 'Invalid roll number')
-      const requested = Math.floor(index / links)
-      if (requested === epoch + 1 && renewal?.chain) {
-        chain = renewal.chain
-        renewal = undefined
-        epoch++
-      }
-      check(requested === epoch && chain, 'Missing seed chain for this roll.')
-      const offset = index % links, value = chain[links-1-offset]
-      // Commit independent fresh chains in the signed penultimate roll.
-      // A retry of that roll must always propose the same commitment.
-      if (maxRounds === 0 && offset === links-2) {
-        if (!renewal) {
-          const pending = renewal = {}
-          pending.ready = freshChain().then(next => { pending.chain = next; return next[links] })
-        }
-        return renewal.ready.then(next => ({value, next}))
-      }
-      return value
+      check(index>=0 && index<links, 'The seed chain is exhausted. Settle this game.')
+      return chain[links-1-index]
     }
   }
+}
+export async function newSeat() {
+  return seatFrom(await material())
+}
+
+// Only an opted-in local table keeps this record. Peer seats never expose
+// the seed, and the key remains a nonextractable CryptoKey in IndexedDB.
+export async function soloSeat(secret) {
+  if (secret===undefined) secret=await material()
+  const key=secret?.sign
+  check(hex32(secret?.seed) && key?.type==='private' && key.extractable===false &&
+    key.algorithm?.name==='ECDSA' && key.algorithm.namedCurve==='P-256' &&
+    key.usages.includes('sign'),'Invalid saved practice key')
+  return {secret,seat:await seatFrom(secret)}
 }
 
 export function termsId(t) {
   const n = t.accounts.length
   const amount = v => typeof v === 'string' && /^[1-9][0-9]{0,19}$/.test(v) && BigInt(v)<=U64
-  check(Number.isInteger(t.token) && t.token >= 1 && t.token <= 0xffffffff &&
+  // Zero is reserved for authenticated, no-deposit reward games.
+  const free = t.token===0 && t.ante==='100000' && t.network!=='0'.repeat(64)
+  check((free || (Number.isInteger(t.token) && t.token >= 1 && t.token <= 0xffffffff)) &&
     n >= 2 && n <= 4 && hex32(t.network) && hex32(t.nonce) &&
     amount(t.ante) && BigInt(t.ante) * BigInt(n) <= U64, 'Invalid table terms')
   check([t.keys,t.commitments,t.accounts].every(a => Array.isArray(a) && a.length === n && new Set(a).size===n) &&
@@ -110,14 +112,31 @@ const ping = (table,nonce) => encoder.encode(['cryptopoly/ping/v1',table,nonce].
 export const signPing = (key,table,nonce) => signBytes(key,ping(table,nonce))
 export const checkPing = (key,table,nonce,sig) => checkBytes(key,ping(table,nonce),sig)
 
+// A normal exit signature can also mean an early cash-out. Only sign this
+// additional message after the scheduled final turn and every roll proof.
+function completedBytes(c, rounds) {
+  const count=c.balances.length*rounds
+  check(Number.isInteger(rounds) && rounds>=1 && rounds<=32 && hex32(c.session) && hex32(c.hash) &&
+    Array.isArray(c.balances) && c.balances.length>=2 && c.balances.length<=4 &&
+    Array.from(c.balances).every(v=>Number.isSafeInteger(v) && v>=0) &&
+    [c.rolls,c.windows,c.nonces].every(a=>Array.isArray(a) && a.length===count) &&
+    Array.from(c.rolls).every(hex32) && new Set(c.rolls).size===count &&
+    Array.from(c.windows).every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff) &&
+    Array.from(c.nonces).every(n=>typeof n==='string' && /^(0|[1-9][0-9]{0,19})$/.test(n) && BigInt(n)<=U64),
+    'Invalid game completion certificate')
+  return encoder.encode(['cryptopoly/completed/v1',c.session,rounds,c.hash,c.balances.join(','),
+    c.rolls.join(','),c.windows.join(','),c.nonces.join(',')].join('|'))
+}
+export const signCompletion = async (key,c,rounds) => signBytes(key,completedBytes(c,rounds))
+export const checkCompletion = async (key,c,rounds,sig) => checkBytes(key,completedBytes(c,rounds),sig)
+
 // The previous dice digest links successive outcomes, including rolls made
 // by other players. Every seat consumes exactly one link on every roll.
 async function diceFor(session, data, reveals) {
   check(Array.isArray(reveals) && reveals.length===data.heads.length &&
-    Array.from(reveals).every(Boolean), 'Missing dice contribution')
-  await Promise.all(reveals.map((x,i) => checkReveal(data.heads[i],x,data.rolls)))
-  const values = reveals.map(x => x.value ?? x)
-  const digest = await sha(['cryptopoly/dice/v1',session,data.diceHash,data.state.dice.join(','),data.rolls,...values].join('|'))
+    reveals.every(hex32), 'Missing dice contribution')
+  await Promise.all(reveals.map(async (x,i) => check(await link(x) === data.heads[i], 'Invalid dice contribution')))
+  const digest = await sha(['cryptopoly/dice/v1',session,data.diceHash,data.state.dice.join(','),data.rolls,...reveals].join('|'))
   // Six divides 252. Skip the highest four byte values to avoid modulo bias.
   const dice = []
   let stream = digest
@@ -129,13 +148,7 @@ async function diceFor(session, data, reveals) {
     stream = await sha(['cryptopoly/more/v1',digest,j].join('|'))
   }
 }
-export async function checkReveal(head, value, rolls = 0) {
-  if (rolls % links === links-2) {
-    check(value && typeof value === 'object' && !Array.isArray(value) &&
-      Object.keys(value).length === 2 && Object.hasOwn(value,'value') && Object.hasOwn(value,'next') &&
-      hex32(value.next), 'Missing next dice commitment')
-    value = value.value
-  }
+export async function checkReveal(head, value) {
   check(hex32(value) && await link(value) === head,'Invalid dice contribution')
 }
 
@@ -151,15 +164,42 @@ export async function initial(meta) {
     Array.from(pieces).every(validPiece) && new Set(pieces).size===pieces.length,
     'Each seat must have a distinct game piece')
   check(typeof token === 'string' && /^[a-zA-Z0-9.-]{1,16}$/.test(token) && Number.isSafeInteger(ante) && ante>0 && Number.isSafeInteger(ante*names.length), 'Invalid ante')
+  // Presets are deterministic solo tutorials. Never accept a supplied board
+  // state, a wallet account, or a peer-selected alternative starting balance.
+  const preset=Object.hasOwn(meta,'preset')
+  if (preset) {
+    check(meta.preset==='ipo' && meta.mode==='practice' && terms.network==='0'.repeat(64) &&
+      terms.accounts.every((account,index)=>account===String(index+1)),
+      'The IPO preset requires local practice')
+  } else check(!Object.hasOwn(meta,'mode'),'Unexpected practice mode')
   // The signed genesis includes the exact board snapshot, prices and set boundaries.
   const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board:BOARD, groups:GROUPS }))
-  check(meta.openingRoll===undefined || typeof meta.openingRoll==='boolean' && (!meta.openingRoll || maxRounds===0), 'Invalid opening rules')
-  const data = { boardHash, pieces:[...pieces], state:createGame(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true}), heads:terms.commitments, rolls:0, diceHash:session, token, ante }
-  if (maxRounds === 0 || meta.idleSeconds !== undefined) {
-    const idle = meta.idleSeconds === undefined ? 120 : meta.idleSeconds
-    check(idle === 0 || (Number.isInteger(idle) && idle >= 75 && idle <= 3600), 'Invalid idle timeout')
-    data.idleSeconds = idle
+  const state = preset ? createIpoGame(names,maxRounds) : createGame(names,maxRounds)
+  const data = { boardHash, pieces:[...pieces], state, heads:terms.commitments, rolls:0, diceHash:session, token, ante }
+  if(Object.hasOwn(meta,'asset')){
+    const a=meta.asset
+    check(a && a.id===terms.token && token===String(a.id) && terms.ante===String(ante) &&
+      Number.isInteger(a.precision) && a.precision>=0 && a.precision<=18 &&
+      typeof a.symbol==='string' && a.symbol.length<=32 && typeof a.issuer==='string' && a.issuer.length<=64 &&
+      terms.network!=='0'.repeat(64),'Invalid settlement asset')
+    data.asset=a
   }
+  if(Object.hasOwn(meta,'introduction')){
+    const intro=meta.introduction
+    check(!preset && hex32(intro?.id) &&
+      Array.isArray(intro.accounts) && intro.accounts.length===names.length && new Set(intro.accounts).size===names.length &&
+      intro.accounts.every((a,i)=>typeof a==='string' && /^[a-zA-Z0-9.-]{1,30}$/.test(a) && names[i]==='@'+a) &&
+      Array.isArray(intro.instances) && intro.instances.length===names.length &&
+      intro.instances.every(n=>typeof n==='string' && /^[0-9a-f]{16}$/.test(n)),
+      'Invalid account introduction')
+    data.introduction=intro
+  }
+  if(terms.token===0 || Object.hasOwn(meta,'earn')){
+    check(terms.token===0 && meta.earn===true && token==='CPL' && ante===100000 &&
+      !!data.introduction && !data.asset && !preset, 'Rewards require a free named match')
+    data.earn=true
+  }
+  if (preset) Object.assign(data,{mode:meta.mode,preset:meta.preset})
   return { data, action:null, reveals:[], proof:await receipt(session,0,null,data,null,false) }
 }
 export async function advance(current, input, reveals=[]) {
@@ -171,41 +211,63 @@ export async function advance(current, input, reveals=[]) {
   let next = {...data}
   if (action.type==='roll') {
     const {dice,digest} = await diceFor(p.session,data,reveals)
-    if (data.rolls % links === links-2) {
-      next.nextHeads = reveals.map(r => r.next)
-      check(new Set(next.nextHeads).size === reveals.length,'Duplicate dice commitment')
-      next.heads = reveals.map(r => r.value)
-    } else if (data.rolls % links === links-1) {
-      check(Array.isArray(data.nextHeads), 'Missing dice commitments')
-      next.heads = data.nextHeads
-      delete next.nextHeads
-    } else next.heads = [...reveals]
+    next.heads = reveals
     next.diceHash = digest
     next.rolls++
     if (Object.hasOwn(action,'dice')) check(canonical(action.dice)===canonical(dice), 'Incorrect dice')
     action.dice = dice
   } else check(Array.isArray(reveals) && reveals.length===0,'Unexpected dice contribution')
   if (final) check(Object.keys(action).length===1, 'Invalid exit')
-  else next.state = applyAction(data.state,action)
-  return {data:next, action, reveals, proof:await receipt(p.session,p.sequence+1,p.hash,next,action,final)}
+  else next.state = applyAction(data.state,action,legacyRecords.has(current) ? LEGACY_BOARD : BOARD)
+  const result = {data:next, action, reveals, proof:await receipt(p.session,p.sequence+1,p.hash,next,action,final)}
+  if (legacyRecords.has(current)) legacyRecords.add(result)
+  return result
 }
 
 export async function replay(bundle, expectedSession) {
   check(bundle?.format==='cryptopoly/v1' && Array.isArray(bundle.history) && bundle.history.length>0 &&
-    (bundle.meta?.maxRounds===0 || bundle.history.length<=10000), 'Invalid proof file')
+    bundle.history.length<=10000, 'Invalid proof file')
   let current = await initial(bundle.meta)
   if (expectedSession!==undefined) check(current.proof.session===expectedSession, 'Evidence belongs to a different table')
   const keys = await importKeys(bundle.meta.publicKeys,bundle.meta.terms)
+  const rolls=[]
   for (const [index,entry] of bundle.history.entries()) {
     if (index>0) current = await advance(current,entry.action,entry.reveals)
     check(canonical(current.action)===canonical(entry.action) && canonical(current.reveals)===canonical(entry.reveals),
       'The move does not match the transcript')
     const sigs = entry.signatures
     check(Array.isArray(sigs) && sigs.length===keys.length,'Missing state signatures')
-    await Promise.all(keys.map((key,i)=>checkSignature(key,current.proof,sigs[i])))
+    const verify=proof=>Promise.all(keys.map((key,i)=>checkSignature(key,proof,sigs[i])))
+    try {
+      await verify(current.proof)
+    } catch (e) {
+      // Only the opening has two possibilities. Rebuild the original board
+      // locally and require unanimous signatures over that exact snapshot.
+      if (index!==0) throw e
+      const boardHash=await sha('cryptopoly/board/v1|' + canonical({
+        version:'history-v1-2026-12-25',board:LEGACY_BOARD,groups:GROUPS
+      }))
+      if (boardHash!==LEGACY_BOARD_HASH) throw e
+      const data={...current.data,boardHash}
+      const proof=await receipt(current.proof.session,0,null,data,null,false)
+      await verify(proof)
+      current={...current,data,proof}
+      legacyRecords.add(current)
+    }
     current.proof.signatures=sigs
+    if (entry.action?.type==='roll') rolls.push(current.proof.hash)
   }
   check(canonical(current.proof)===canonical(bundle.proof),'Altered settlement proof')
+  if (Object.hasOwn(bundle,'completion')) {
+    const c=bundle.completion, p=current.proof, rounds=bundle.meta.maxRounds
+    check(current.data.earn && current.data.state.phase==='over' && p.final &&
+      c?.session===p.session && c.hash===p.hash && canonical(c.balances)===canonical(p.balances) &&
+      canonical(c.rolls)===canonical(rolls) && Array.isArray(c.signatures) && c.signatures.length===keys.length,
+      'Completion does not match the signed game')
+    // Replay checks transcript coverage and both attestations. The issuing
+    // service separately verifies each work ticket against its ledger window.
+    await Promise.all(keys.map((key,i)=>checkCompletion(key,c,rounds,c.signatures[i])))
+  }
   return current
 }
 export async function verifyProof(bundle,expectedSession) {

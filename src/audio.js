@@ -51,7 +51,26 @@ function click(a, p = 1) {
 }
 export function sound(id) {
   if (!enabled || !ctx) return
-  if (id === 'dice') {
+  if (id === 'launch') {
+    const t = ctx.currentTime
+    const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.35), ctx.sampleRate)
+    const samples = b.getChannelData(0)
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
+    const source = ctx.createBufferSource(),
+      filter = ctx.createBiquadFilter(),
+      gain = ctx.createGain()
+    source.buffer = b
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(140, t)
+    filter.frequency.exponentialRampToValueAtTime(1850, t + 0.36)
+    filter.frequency.exponentialRampToValueAtTime(280, t + 1.25)
+    gain.gain.setValueAtTime(0, t)
+    gain.gain.linearRampToValueAtTime(0.65, t + 0.24)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.32)
+    source.connect(filter).connect(gain).connect(master)
+    source.start(t)
+    ping(74, 240, 1.25, 0.3, 0.04, 'triangle')
+  } else if (id === 'dice') {
     ;[0.015, 0.08, 0.325, 0.36, 0.555, 0.6, 0.72, 0.77, 0.84, 0.885, 0.93].forEach((d, i) =>
       click(d, 1.55 - i * 0.124),
     )

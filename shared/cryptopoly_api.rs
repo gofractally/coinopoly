@@ -6,15 +6,24 @@ interface! {
         fn login(user: String, service: String, chain: String);
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
-        /// Optional advice for a local practice opponent. No escrow privilege.
-        fn ai_status() -> String;
-        fn ai_models() -> String;
-        fn ai_move(provider:String, model:String, connection:String, actor:u8, board:String) -> String;
-        /// Reply to one explicitly shared chat message under a separate approval.
-        fn ai_banter(provider:String, model:String, connection:String, actor:u8, nickname:String, position:u8, text:String) -> String;
-        fn ai_poll(id:String) -> String;
-        fn ai_cancel(id:String);
         fn inspect(session:String) -> Vec<String>;
+        fn resolve(user: String) -> Vec<String>;
+        fn add_contact(user: String, account: String) -> bool;
+        fn pick_contact() -> String;
+        fn cpl() -> Vec<String>;
+        fn accept_cpl() -> String;
+        fn cpl_inbox() -> String;
+        fn collect_cpl() -> String;
+        fn send_cpl(user: String, amount: String) -> String;
+        fn leaderboard(after: String, first: u32) -> String;
+        fn token(id: u32) -> Vec<String>;
+        fn tokens() -> Vec<Vec<String>>;
+        fn read_wallet() -> bool;
+        fn work_round(window:u32) -> String;
+        fn prove(session:String,index:u32,hash:String,window:u32,nonce:String) -> String;
+        fn award(session:String,window:u32) -> String;
+        fn enroll(network:String, accounts:Vec<String>, token:u32, ante:u64, keys:Vec<String>, commitments:Vec<String>, nonce:String, rounds:u32) -> String;
+        fn attest(session:String, hash:String, balances:Vec<u32>, rolls:Vec<String>, windows:Vec<u32>, nonces:Vec<String>, signatures:Vec<String>) -> String;
         fn join(network:String, accounts:Vec<String>, token:u32, ante:u64, keys:Vec<String>, commitments:Vec<String>, nonce:String) -> String;
         fn submit(session:String, sequence:u32, hash:String, balances:Vec<u32>, closing:bool, signatures:Vec<String>) -> String;
         fn respond(session:String) -> String;

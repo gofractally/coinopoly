@@ -2,11 +2,14 @@
   "account": "cryptopoly",
   "site": {
     "single-page": false,
-    "content-policy": "default-src 'self';script-src 'self' 'wasm-unsafe-eval';worker-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data: blob:;media-src 'self' data: blob:;font-src 'self' data:;connect-src 'self' tokens.{{root}};frame-src supervisor.{{root}} vault.{{root}};frame-ancestors 'self' home.{{root}};base-uri 'none';form-action 'none';object-src 'none';"
+    "content-policy": "default-src 'self';script-src 'self' 'wasm-unsafe-eval';worker-src 'self' blob:;style-src 'self' 'unsafe-inline';img-src 'self' data: blob:;media-src 'self' data: blob:;font-src 'self' data:;connect-src 'self' tokens.{{root}};frame-src supervisor.{{root}} vault.{{root}};frame-ancestors 'self' home.{{root}};base-uri 'none';form-action 'none';object-src 'none';"
   },
   "dependencies": {
     "tokens": {
-      "reason": "Approve a single exact ante and collect payouts on the PsiDE test chain."
+      "reason": "Issue CPL, enforce its transfer rule and public ranking, check supported assets and approve individual Wallet transfers."
+    },
+    "contacts": {
+      "reason": "Choose an invitee or review a request to save a player's registered account."
     },
     "transact": {
       "reason": "Check the ante against the preceding transfer in the same transaction."
@@ -16,9 +19,6 @@
     },
     "home": {
       "reason": "Use the selected test identity and Wallet."
-    },
-    "ai": {
-      "reason": "Optional solo opponents can ask a shared model for a move or, with separate permission, a reply to your chat."
     }
   }
 }

@@ -1,5 +1,25 @@
-# Cryptopoly
+Your rival owns Ethereum and Bitcoin Cash. You land on Bitcoin. Buy it to block their gold set, or start an auction and see how high they'll bid?
 
-Choose a Lambo, Pizza, Doge or Rocket. Collect BitShares, Hive and EOS as the first of nine color sets. Stake credits to increase rent, bid at auctions and collect fees from exchanges and mining pools. Play against up to three computer opponents or connect a peer over WebRTC. The PsiDE sandbox uses disposable tokens.
+Collect rent across 27 networks, four exchanges and two mining pools. After the final round, the bank buys back every asset. The highest credit balance wins.
 
-Solo opponents run locally by default. Play Bytemaster, Vitalik, CZ, Toly, coblee or Satoshi. Tap a portrait to read about the founder. Mention a nickname in Chat for friendly fictional banter. Try the Tournament strategy trained on 1,412 practice games. Roll for turn order. Doubles earn another turn, but three in a row send you to Validator Jail. Play until one player remains. Inspect the full property card when bidding. Exchange cash, properties and IPO shares, make timed counteroffers or invite the whole table to bid for a deal. Choose **AI via Home** to assign a different shared model to each practice opponent. With **Watch AI vs AI**, you can step through the game or run one round at a time. Each requested move includes the rules, complete anonymous play history, current board and legal options. Model replies to chat require a separate opt-in and share the current message, character nickname and board position. Provider fees may apply.
+## Build a hub or sell shares?
+
+Own a color outright to build nodes. A fifth stake turns four nodes into a **Validator hub**. With a node on each of the three networks, you can take one public. Auction up to 99 of its 100 shares for cash now and split future rent with the buyer.
+
+## Choose a table
+
+Request full screen to bring the board forward. Select the Home account button to restore the toolbar.
+
+Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 18 Chance and Community cards inspired by crypto history. Fly to the Moon, collect a UNI airdrop or pay for Bitcoin Pizza Day.
+
+- **Solo.** Challenge up to three computer opponents. Start **IPO practice** with BitShares, Hive and EOS ready to list.
+- **Play offline.** Install Home and open Cryptopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
+- **Private game.** Invite up to three friends by Home account or choose from Contacts. Chat by text or voice while everyone gets ready. Every player signs each move.
+
+## Who holds the most CPL?
+
+Choose **PoWeR Play** for a free game with other players. Opt in to CPU work on each roll, finish every round and sign the proofs. The table splits 1,000 CPL per seat in proportion to final balances. Solo, practice and early exits earn nothing. This sandbox mines no real PSI.
+
+Open **CPL ranks** to transfer CPL and see who leads. The leaderboard follows total CPL holdings, including gifts waiting to be collected. Transfers to @ex are blocked.
+
+Choose CPL or another eligible test token for private games. Practice uses simulated credits. The PsiDE sandbox uses test tokens with no cash value.

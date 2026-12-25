@@ -1,103 +1,73 @@
 # Playing and verifying a match
 
-**Solo** signs for two to four seats on one device. **WebRTC practice** connects two independent browsers. Both use simulated stakes. **PsiDE test wallet** uses disposable balances on the shared local test ledger. This release cannot move live PSI.
+| Mode | Seats | What changes hands |
+| --- | --- | --- |
+| Solo | 2–4 on one device | Simulated credits. One browser signs for all seats. |
+| WebRTC practice | 2–4 named accounts or 2 manual codes | Simulated credits only. Each browser holds its own seat key. |
+| Funded WebRTC | 2–4 named accounts or 2 manual codes with Wallet | One approved ante per seat, settled in the chosen eligible token. |
+| Free PoWeR Play | 2–4 named accounts, when enabled | No deposit. Completion can earn CPL. Native PSI shares require a separately enabled network. |
 
-## Connect before accepting the ante
+**The supplied build uses disposable PsiDE balances.** No live PSI is earned or transferred. The standalone game has no account or wallet bridge. In the local launcher, use distinct views of one ledger at `/alice`, `/bob`, `/carol` and `/door`. Anyone with local access can use these test identities. Closing the disposable ledger loses its state.
 
-1. Choose **New game → Host**. Set a display name, piece, table type, turn idle timeout, ante and token. Send the private invite to the other player using a trusted channel. Connection codes can reveal network details.
-2. On the second browser choose **New game → Join**, pick a piece, select the same table type and paste the invite. Return the answer to the host. The host pastes it and checks the connection.
-3. Both browsers open an ordered WebRTC data channel and exchange fresh challenges. Each must return a valid signature with its registered seat key. Compare the table IDs, names, pieces, antes and rounds before proceeding.
-4. Each player accepts separately. A fresh round trip checks the channel again immediately before accepting. A test wallet also checks the account, chain, token, amount and table. Play starts after both approvals, both deposits in a funded match, and two signatures on the starting position.
+## Before a match
 
-The default connection uses local ICE candidates with no signaling service or third-party relay. Start with two browser windows on the same machine or local network. Chrome on localhost was tested. Firewalls and some NATs can prevent a direct connection. A host integrating the library can set its own RTCPeerConnection `iceServers` on both peers. A failed check leaves the ante unavailable.
+Use **New game → Invite** for account play. Enter one to three distinct accounts, separated by commas or spaces, or pick contacts. For two seats without Home, use **Host code** and **Join code**, shown as **Host** and **Join** in the standalone game. Exchange both CP1 codes privately, then check the connection. Manual names have no Home authentication. Manual play cannot earn CPL.
 
-**Choosing pieces.** Lambo, Pizza, Doge and Rocket are unique within each game. The host keeps the first choice. If both players pick the same piece, the guest gets the first unused piece in that order. Computer opponents take the remaining pieces in order. The lobby shows each assignment before anyone accepts. Pieces do not change the dice, fees or payouts.
+Each pair establishes an ordered WebRTC channel and signs a challenge tied to the session, opening state and observed DTLS certificate fingerprints. Three seats need three connections and four seats need six. A host cannot sign for a missing seat. The [invitation protocol](INVITATIONS.md) covers signaling and its trust assumptions.
 
-**Both players must use the same board.** The game fixes its market-cap snapshot before play. The 27 networks occupy nine color groups of three, starting with BitShares, Hive and EOS. The first signed state commits to all 40 spaces, including market data, ordering, prices, rents, color groups and board version. It also commits to the fee schedules for four exchanges and two mining pools. The rules calculate fees from the agreed board and game state. An actor cannot supply a fee in a move. The WebRTC challenge includes the starting state's hash. Even one changed price, fee or piece assignment blocks the connection check before either player can pay.
+Check the roster, pieces, round count and amounts in the [waiting room](WAITING-ROOM.md). Named seats choose **Ready up** first. Each player then accepts practice, enables work or authorizes their own exact ante. The browser requires a fresh signed response from every other seat before accepting, enrolling or funding. All seats must confirm and sign the opening state. The ledger must also confirm every enrollment or deposit where applicable.
 
-Use the shared sandbox for wallet tests. Independent PsiDE previews have separate ledgers. The test fixture supplies PSI. One whole test PSI is 10,000 indivisible units. Other available tokens are selected by numeric token ID and use ante amounts in indivisible units. All players use the same token and ante.
+Piece IDs in seat order are recorded in `meta.pieces`. Choices are 0 Lambo, 1 Anon, 2 Doge, 3 Rocket, 4 Whale, 5 Bull and 6 Bear. The host chooses first. Each conflicting choice takes the lowest unused ID. Pieces have no financial or dice effect.
 
-## How the dice and signatures work
+## What the signatures cover
 
-New elimination games set `openingRoll: true` in the invitation and signed genesis state includes the initial order phase, empty roll history for each seat and the doubles count. Every opening roll, tie-break and bonus roll uses the usual signed roll action and advances the same sequence. The resulting `order` holds stable seat indices. No key, account, piece or payout changes seats. A proof from before this rule uses the original order and dice rules. Signal adjustments are deterministic functions of public signed state.
+Each browser generates a P-256 signing key per seat. A random seed and separate salt, each 32 bytes, start a 256-link SHA-256 chain. Setup publishes the terminal commitment. Every seat reveals one link per roll. The browsers check each reveal before using the ordered list, session, preceding dice digest, previous pair and zero-based roll index to derive both dice. They discard bytes 252–255 and map each of the first two remaining bytes modulo six, plus one. The renderer animates the verified values.
 
-Each seat creates an ephemeral P-256 key with Web Crypto. A separate random 32-byte seed and random 32-byte salt start a chain of 256 SHA-256 links. Only the final commitment is published at setup. At each roll every seat reveals one preimage of its last commitment. Each device verifies those links before calculating the dice. A player cannot choose a different preimage for an unfavorable result in the ordinary protocol.
+Every action, including bids, share trades and stake changes, references the previous signed hash. Every seat runs the [same game rules](RULES.md) and signs the result. The initial state commits to the 40-space board, market snapshot, fees, nine color groups, board version, pieces, roster and terms. The signed `boardHash` uses SHA-256 over `cryptopoly/board/v1|` followed by canonical JSON for `{version:BOARD_VERSION,board:BOARD,groups:GROUPS}`. Canonical JSON sorts object keys and preserves array order. Changed board data fails preflight.
 
-The input to SHA-256 includes the session, previous dice digest, previous pair of dice, zero-based roll number and every seat's new reveal in seat order. The first roll uses the session as its previous digest and two zeros for its previous pair. Bytes 252 through 255 are skipped. Each of the first two remaining bytes modulo six plus one gives a die. The renderer receives those two values after validation. Animation timing has no effect on gameplay.
-
-The actor proposes an action against the preceding signed hash. Both browsers run the same rules, verify each contribution and sign the resulting state. The sequence advances on every action, including bids and offers. The browser keeps the latest fully signed checkpoint. A proposal without the second signature cannot displace it.
-
-Staking uses game credits. A `stake` move locks half the network's price and increases its `level` by one, up to two. An `unstake` move releases one level and returns 80% of that stake. Both moves include the space ID. The rules derive their costs and refunds, and players sign the changed balances and levels. Exchanges and pools cannot be staked.
-
-A peer can still stop responding after learning a roll. The result does not become a signed checkpoint in that case. Players can settle the last agreed checkpoint through the response window. A connected player who chooses to stop and later responds on-chain can still receive a share. This protocol does not prevent strategic aborts. It does not provide an always-online watcher.
-
-## Exiting and recovering
-
-**Cooperative exit.** Both players must agree to close. Either can request it and the recipient may decline. The closing certificate signs the current balances and an explicit final flag at the next sequence. The host submits the certificate. Either account can retry submission. Each wallet claims its own proceeds. The scheduled end sells all holdings first. An early agreement uses current cash balances.
-
-**Disputed exit.** Submit the highest fully signed checkpoint you have. If play never started after all deposits, respond using the initial equal balances. Each other seat must respond on-chain or submit a newer checkpoint before the deadline. Simply signing an earlier move does not register a response. A strictly newer checkpoint starts another 300 seconds on the test ledger. Earlier responses remain recorded. Duplicate evidence and responses cannot extend the window. An all-seat closing certificate can settle during an open window. After the window, finalize and claim. Seats that never responded receive zero. An unfilled table has a separate 300-second cancellation period after which deposited players can recover their own ante.
-
-**Payouts.** Divide the full pot in proportion to eligible cash balances. This distributes bank funds and forfeitures as well. For example, a 2.0000 PSI pot with balances 900 and 700 pays 1.1250 and 0.8750 PSI. The calculation uses integer token units and awards leftover units to the largest fractional remainders, breaking ties by seat order. If every eligible seat has zero credits, split equally among those seats.
-
-**Backups.** The browser attempts to save one public checkpoint per funded session in local storage before paying and after each agreement. Export a file as well. No private keys, unrevealed random links, wallet credentials or WebRTC descriptions are included. Backups do include account IDs, display names, public keys, moves and signatures. Recovery on the same test ledger with the matching account supports settlement only. Keep the original window open to continue playing. Closing the disposable ledger discards its balances. A backup cannot recreate that ledger.
-
-The app checks open sandbox rooms every 20 seconds while running. Refresh manually after an interruption. The ledger's block time governs disputes. Browser suspension, clock changes or loss of connectivity can delay the displayed countdown. Practice disputes use the local browser clock for demonstration only.
-
-## Integrating the browser modules
-
-Use a secure context with Web Crypto. The following example takes an entire solo turn through the signed rules engine.
-
-```js
-import { practice, verifyProof } from './src/protocol.js'
-import { botAction } from './src/engine.js'
-
-const match = await practice({ names: ['Alice', 'Bot'], piece: 3, ante: 5, maxRounds: 8 })
-await match.play({ type: 'roll' })
-while (match.state.turn === 0 && match.state.phase !== 'over') {
-  await match.play(botAction(match.state))
-}
-const checkpoint = match.export()
-const verified = await verifyProof(checkpoint, match.sessionId)
-console.log(verified.sequence, verified.balances)
-```
-
-Use numeric `piece` IDs 0 for Lambo, 1 for Pizza, 2 for Doge and 3 for Rocket. Omit the option to request Lambo. The example above gives Alice Rocket and the bot Lambo. Read the assigned IDs from `match.pieces` in seat order. The same list is exported in `meta.pieces`, signed in the initial state and checked during replay.
-
-For a two-browser session, create `peer(options, {onChange})` on each device. Set `name` and `piece` on both and `token`, `ante`, `maxRounds` on the host. Supply `escrow: window.cryptopolyEscrow` on both sides for the shared PsiDE sandbox. Exchange the strings returned by `await host.invite()` and `await guest.join(invite)`, then call `await host.connect(answer)`. Wait for the `ready` event. Each user calls `accept()` for practice or `fund()` for the sandbox. On `start`, `move` and `exit`, read `state` and `evidence`. Only `state.actor` can submit a move. Call `play({type:'roll'})` without dice. Use `exit()` to request or agree to exit and `declineExit()` to decline a request.
-
-Use `dispute()` to submit the local checkpoint or record a response. Use `submit(bundle)` for a newer exported file. In the sandbox use `refresh()`, `settle()`, `finalize()`, `claim()` and `cancel()` for the corresponding escrow operations. Use `backups()` to list saved records and `await recover(bundle, escrow, {onChange})` to open a settlement session. Close unused sessions with `close()`.
-
-### What verification proves
-
-`verifyProof(bundle, expectedSession)` replays the entire signed history and returns the compact proof, or throws. Supply the session ID from an independent trusted source when verifying another person's file. Without it, verification establishes internal consistency only. A signed file alone cannot prove a deposit, the absence of a later checkpoint or a withdrawal.
-
-The Rust service checks ordered signatures, balances, sequence and closure against the escrowed roster. It relies on unanimous signatures for game validity. The browser replay separately checks the rules and dice. Each game uses lowercase hexadecimal bytes, UTF-8 text, unsigned decimal integers, and comma-separated lists in seat order. The session is SHA-256 of the first line below. P-256 signs the second line with SHA-256. The flag is 0 for an ordinary checkpoint or 1 for a cooperative close.
+The session ID is SHA-256 of the first line below. The second is the ordinary signed checkpoint. The third is a separate free-game completion certificate.
 
 ```text
 cryptopoly/session/v1|network|accounts|tokenId|anteUnits|compressedKeys|commitments|nonce
 cryptopoly/v1|session|sequence|hash|balances|flag
+cryptopoly/completed/v1|session|rounds|hash|balances|rolls|windows|nonces
 ```
 
-Public keys in the terms use compressed 33-byte encoding. The file includes uncompressed public keys for browser import. Signatures use 64 raw bytes in r and s order with low s. The state hash commits to the previous hash, action, rules state, dice digest and current commitments. See `src/receipts.js` for the exact encoding.
+The encoding uses UTF-8, lowercase hex, unsigned decimal integers and comma-separated lists in seat or turn order. Public keys in terms use 33-byte compressed encoding. P-256 signatures use SHA-256 and 64 raw bytes in low-s form. A checkpoint's final flag is 0 or 1. A missing signature leaves the last unanimous checkpoint in force. A player can still disconnect after seeing a roll.
 
-The signed field `boardHash` is SHA-256 of the UTF-8 string `cryptopoly/board/v1|` followed by the canonical JSON encoding of `{version: BOARD_VERSION, board: BOARD, groups: GROUPS}`. Object keys sort lexicographically and array order is preserved. Proof replay recomputes this value from the installed game files. Keep the game version that created a backup if you need to verify or recover it after a board update. The compact settlement certificate can still be checked against its original escrow without loading the board.
+## Optional proof of work
 
-## Checks
+Only an explicitly enabled **free** named match starts work. Each signed roll queues a proof on its actor's browser. One local worker runs the bundled PoWer Play WASM in short bursts targeting about 22% of one CPU core during search. It limits search to approximately 20 CPU seconds per roll. You can pause or stop. The worker never chooses dice or delays a normal game action. Stopping before completion, an early exit, loss of a required signature or a failed proof prevents rewards for the table. There is no starter grant.
 
-Run the protocol tests with a recent Node.js. The optional browser script requires Chrome and `playwright-core` available to Node. It pairs two browsers with different prices, exchange fees, mining multipliers and piece assignments in four separate trials. Each trial must fail before payment, and each altered board must reject a proof from the original board. Passing the SDK and a compiled release also exercises the actual PsiDE client plugin and service in one disposable VM. The script approves only its own local fixture payments and advances the VM clock for the response-window test.
+The challenge hashes `cryptopoly/power/v1|session|postRollHash|index|account`. The nonce consists of an 8-bit index, the first 32 challenge bits and a 24-bit search offset. The game target is 10 leading zero bits. Every client checks the proof. After all scheduled turns, every seat signs the same final hash, balances and ordered lists of post-roll hashes, windows and nonces. The service verifies the certificate and proof schedule. It relies on the participants' signatures for the game outcome. This cannot establish that distinct accounts belong to different people.
 
-```sh
-node --test tests/protocol.test.mjs
-node tests/protocol-browser.mjs
-node tests/protocol-browser.mjs "$PSIDE_SDK" "$CRYPTOPOLY_RELEASE"
+* **PsiDE fixture.** Deterministic test rounds use 420-second windows and a ticket difficulty of 14. The service checks fixture work in batches of up to eight. The test ledger cannot credit native PSI.
+* **Native build.** A different chain pin alone leaves rewards disabled. The `--power-play` option in `tools/target-network.mjs` also requires the matching interface and reviewed `pwp` service hash. Enrollment needs an open PSI round. Each actor posts the proof through `cryptopoly.prove` while that window or its successor is active. The program uses the native seed. The application ticket binds the caller, game and challenge. Only proofs meeting the native difficulty add reward weight. After attestation, `award` assigns each window's reserved weight to the highest final cash balance, splitting ties. Winners collect through PoWer Play after closure, subject to the funded pot. A game may earn zero PSI.
+
+A fully attested game makes **1,000 CPL per seat** available as a common pool. It is divided proportionally by final cash using the rounding rule below. The token-zero marker and 100,000 units per seat in free terms denote this reward schedule, with no player debit. Each recipient claims their allocation once into a native CPL inbox. No paid, solo or incomplete game qualifies. Keep every tab open through completion and settlement. A funded escrow backup cannot resume free work or replace missing signatures.
+
+## Funded exit and recovery
+
+Wallet confirms the chain, numeric account, token ID, issuer, precision and integer amount. A cooperative close requires all seats to sign. Scheduled completion liquidates holdings first. An agreed early close uses current cash. The host normally submits the final certificate and another participant can retry. Each account claims separately.
+
+For a dispute, submit the highest unanimous checkpoint available. If deposits completed before the opening signature, use the equal starting balances. Every seat must respond on the ledger or submit evidence to stay eligible. A strictly newer checkpoint restarts the 300-second clock. Existing responses persist. Duplicate evidence cannot extend the window. After expiry, finalize and claim. A seat that never responds receives zero. A lobby that never filled can be cancelled after its separate 300-second deadline.
+
+The service distributes the full funded pot, including bank funds and forfeitures, in proportion to eligible cash. It rounds down in indivisible units, then assigns remaining units by largest fractional remainder, breaking ties in seat order. If eligible cash totals zero, eligible seats split equally.
+
+Save a lobby backup before paying and export the latest signed file. Automatic local storage can fail in private or sandboxed frames. A transaction in progress can still succeed after a disconnect. Use the matching account and ledger for recovery. It restores settlement options only. There is no background watcher. Ledger time controls deadlines, and a suspended tab may display stale data. See [ESCROW.md](ESCROW.md).
+
+## Replay and integration
+
+```js
+import { practice, verifyProof } from './src/protocol.js'
+const game = await practice({ names: ['Alice', 'Bot'], piece: 3, maxRounds: 8 })
+await game.play({ type: 'roll' })
+const checkpoint = await verifyProof(game.export(), game.sessionId)
+console.log(checkpoint.sequence, checkpoint.balances)
 ```
 
-To exercise the rendered controls, launch a fresh disposable test server with `node tools/sandbox.mjs "$PSIDE_SDK" "$CRYPTOPOLY_RELEASE" 4873`. In a second terminal run `node tests/protocol-ui.mjs 4873`. This test accepts only the expected localhost test-wallet dialogs for Alice and Bob. It plays one round, declines the first exit request, agrees to a second, reloads the guest browser, recovers the game, claims both test payouts and checks the saved proof. An optional second argument names a folder for screenshots.
+Use an independently trusted session ID for another person's file. Replay checks every action, reveal and signature. It also checks a supplied completion certificate against the transcript. The ledger separately checks work, deposits, newer evidence and claims. Files contain public identities and game evidence. They omit private keys, unrevealed links, WebRTC descriptions and conversation. Keep the original board version for replay.
 
-Use `node tests/protocol-ui.mjs 4873 --dispute` on a disposable instance to test the dispute screen instead. The host reloads an exported initial checkpoint after a turn and the guest submits newer evidence. The script checks that both browsers display the same updated estimates, and stops with the five-minute window open. The separate VM test above advances test time through finalization.
+For two seats use `peer()` in `src/protocol.js`. For larger groups use `groupInvites()` and `table()` as described in [INVITATIONS.md](INVITATIONS.md). Call `checkIn()` for named readiness, then `accept()` for practice or free enrollment and `fund()` for escrow. Use `exit()` to request or agree to close. For funded recovery use `backups()` and `recover(bundle, escrow, callbacks)`. Local `practice({preset:'ipo'})` supports an immediate IPO demonstration.
 
-## Ongoing games
-
-The current table signs an idle timeout and uses zero for the internal round limit. A round counts a pass through the active seats. Play ends when one player remains or the table agrees to close. Old fixed-length proofs retain their original rules. Before the current 256-roll sequence runs out, each seat supplies a new commitment in the signed history. No private seed is exchanged.
-
-The chat and pause requests travel over the peer channel. Only a sent message by the acting player or a new decision resets inactivity. In practice an expired action rolls, auctions, passes, declines or ends as appropriate. In wallet play the idle warning alone never proposes a move. Each offer has a separate 30-second clock and expires by a regular decline from the recipient. Both peers can pause together. The response window for a ledger dispute cannot be paused. A sleeping, closed or modified client can delay a response. No browser can take another seat's signature or force an on-chain forfeiture by asserting its own clock.
+Run `node --test tests/protocol.test.mjs tests/power.test.mjs` for local checks. Chrome and Playwright Core support `node tests/protocol-browser.mjs` and `node tests/protocol-mesh.mjs "$PSIDE_SDK"`. Use the disposable launcher only for wallet tests.

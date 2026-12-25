@@ -6,8 +6,13 @@
       "methods": [
         "accept",
         "canReceive",
+        "createNamed",
+        "describe",
         "getNamed",
         "getToken",
+        "setIcon",
+        "setOffer",
+        "setProxies",
         "setState",
         "transfer"
       ]

@@ -36,6 +36,16 @@ try {
     nonce: random(),
   }
   const before = lab.snapshot().balances
+  for (const [method, args] of [
+    ['work_round', { window: 0 }],
+    ['enroll', { ...terms, token: 0, ante: '100000', rounds: 1 }],
+    ['accept_cpl', {}],
+  ])
+    await assert.rejects(
+      lab.call('alice', method, args),
+      /selected Home network/i,
+    )
+
   let asked = false
   await assert.rejects(
     lab.call('alice', 'join', terms, () => {

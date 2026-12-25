@@ -10,6 +10,45 @@ export const sdkImport = (sdk, file) =>
 export const fixture =
   '000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc'
 
+// Runs only inside the disposable VM's boot hook, before a view exists.
+// No action constructor or setup authority is exposed to a page.
+export function setupTestToken(submit) {
+  const action = (method, args) => ({ service: 'tokens', method, args })
+  const own = (user) => ({
+    trustee: user,
+    beneficiary: user,
+    kind: 0,
+    tag: '0',
+  })
+  const [id] = submit('alice', [
+    action('createWith', {
+      precision: 2,
+      max_issued: { value: 200000 },
+      settings: 7,
+      may_proxy: 0,
+    }),
+  ])
+  if (id !== '02000000') throw Error('Unexpected disposable token ID')
+  const token = (method, args = {}) => action(method, { token_id: 2, ...args })
+  submit('alice', [
+    token('setName', { name: 'chips' }),
+    token('mint', { amount: { value: 200000 }, memo: 'Disposable test chips' }),
+  ])
+  for (const who of ['alice', 'bob'])
+    submit(who, [token('accept'), token('setState', { state: 1 })])
+  submit('alice', [
+    token('transfer', {
+      from: own('alice'),
+      to: own('bob'),
+      amount: { value: 100000 },
+      memo: 'Disposable test chips',
+      data: '',
+      flags: 0,
+      terms: 0,
+    }),
+  ])
+}
+
 export async function createSandbox(sdk, release) {
   const { createLab } = await sdkImport(sdk, 'live.mjs')
   const read = (path) => readFile(resolve(release, path))
@@ -23,6 +62,9 @@ export async function createSandbox(sdk, release) {
     messageId = 0,
     user = null
   const messages = []
+  const sessions = new Map()
+  let lastSession = 0,
+    seeded = false
   const send = (msg) => machine.handle({ session, ...msg })
   const machine = await createLab(
     (m) => {
@@ -39,7 +81,16 @@ export async function createSandbox(sdk, release) {
               m.app !== 'tokens' ||
               m.row.user !== user ||
               m.row.asker !== 'cryptopoly' ||
-              m.row.what !== 'payment'
+              m.row.sender !== 'cryptopoly' ||
+              m.row.what !==
+                {
+                  join: 'payment',
+                  read_wallet: 'balances',
+                  accept_cpl: 'accept',
+                  collect_cpl: 'payment',
+                  send_cpl: 'payment',
+                  claim: 'payment',
+                }[req.method]
             )
               throw Error('Unexpected wallet request')
             const allow = await req.approve(m.row)
@@ -53,24 +104,55 @@ export async function createSandbox(sdk, release) {
     false,
     modules,
     'cryptopoly',
+    {
+      setupLedger(submit) {
+        setupTestToken(submit)
+        seeded = true
+      },
+    },
   )
   if (machine.snapshot().chain !== fixture)
     throw Error('Unexpected PsiDE test fixture')
-  // Home supports one selected identity at a time. Serialize calls and supply
-  // a fresh session number every time control passes to the other player.
+  // Keep up to four isolated test identities alive so Wallet read grants survive
+  // a turn switch. Older kits support only one Home channel at a time.
   function call(actor, method, args = {}, approve = () => false) {
     const run = serial.then(async () => {
       if (user !== actor) {
-        machine.start(actor, ++session)
+        if (!sessions.has(actor)) {
+          let companion =
+            seeded &&
+            sessions.size > 0 &&
+            sessions.size < 4 &&
+            !!actor &&
+            !sessions.has('')
+          try {
+            machine.start(actor, ++lastSession, companion)
+          } catch (error) {
+            // Kits with only two simultaneous preview channels can still
+            // switch to a third account by starting a fresh Home channel.
+            if (
+              !companion ||
+              sessions.size < 2 ||
+              !String(error).includes('Choose a distinct test account')
+            )
+              throw error
+            companion = false
+            machine.start(actor, ++lastSession, false)
+          }
+          if (!companion) sessions.clear()
+          sessions.set(actor, lastSession)
+        }
+        session = sessions.get(actor)
         user = actor
       }
       let timer
       try {
         return await new Promise((resolve, reject) => {
           const id = ++messageId
-          current = { id, resolve, reject, approve }
+          current = { id, method, resolve, reject, approve }
           timer = setTimeout(() => {
             user = null
+            sessions.clear()
             machine.close()
             reject(Error('Test request timed out'))
           }, 60000)

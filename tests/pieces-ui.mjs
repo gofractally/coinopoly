@@ -1,10 +1,8 @@
-// Run against the standalone edition. The game supplies its own dice.
-// Start a fresh practice game if the opening roll isn't a network.
+// Exercise an IPO and secondary trades against a computer buyer in the standalone edition.
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BOARD } from '../src/engine.js'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const [file, directory] = process.argv.slice(2)
 if (directory) await mkdir(directory, { recursive: true })
@@ -39,7 +37,7 @@ try {
       await snap('board')
       assert.deepEqual(await view('.seat img').evaluateAll((els) => els.map((e) => e.alt)), [
         'Lambo',
-        'Pizza',
+        'Anon',
         'Doge',
         'Rocket',
       ])
@@ -52,72 +50,119 @@ try {
       await view('dialog').getByText('Light blue · HIVE', { exact: true }).waitFor()
       await snap('hive')
       await close()
-      let id
-      for (let attempt = 0; attempt < 30; attempt++) {
-        await click('new', 'header')
-        await view('[data-do="piece"][data-id="2"]').click()
-        if (!attempt) await snap('pieces')
-        await view('#count').selectOption('3')
-        await click('start', 'dialog')
-        await view('.seat img[alt="Doge"]').waitFor()
-        assert.deepEqual(await view('.seat img').evaluateAll((els) => els.map((e) => e.alt)), [
-          'Doge',
-          'Lambo',
-          'Pizza',
-        ])
-        await click('roll', '#decision')
-        await view('#decision [data-do="buy"],#decision [data-do="end"]').first().waitFor()
-        const faces = await view('#board canvas').getAttribute('data-faces')
-        const where = faces
-          .split(',')
-          .map(Number)
-          .reduce((a, b) => a + b)
-        if (BOARD[where].kind === 'property') {
-          id = where
-          break
-        }
-        if (await view('dialog[open]').count()) await close()
-      }
-      assert(id)
-      await click('buy', '#decision')
-      await click('tile', '#decision')
-      const name = BOARD[id].name,
-        cost = BOARD[id].price / 2
-      await view('.stake-head').getByText('Staking · 0/2').waitFor()
-      assert((await view('.stakes').innerText()).includes(String(cost)))
+      await click('new', 'header')
+      assert.equal(await view('.piece-choice').count(), 7)
+      await view('button[data-do="piece"][data-id="4"]').click()
+      await view('#preset').selectOption('ipo')
+      await view('#count').selectOption('2')
+      await snap('pieces')
+      await click('start', 'dialog')
+      await view('.seat img[alt="Whale"]').waitFor()
+      assert.deepEqual(await view('.seat img').evaluateAll((els) => els.map((e) => e.alt)), [
+        'Whale',
+        'Lambo',
+      ])
       const balance = async () =>
         Number((await view('.seat .amount .money').first().innerText()).replace(/[^0-9]/g, ''))
-      const initial = await balance()
-      assert.equal(initial, 1000 - BOARD[id].price)
-      await click('stake', 'dialog')
-      await view('.stake-head').getByText('Staking · 1/2').waitFor()
-      assert.equal(await balance(), initial - cost)
-      await snap('stake')
-      await click('stake', 'dialog')
-      await view('.stake-head').getByText('Staking · 2/2').waitFor()
-      assert.equal(await balance(), initial - cost * 2)
+      assert.equal(await balance(), 595)
+      await snap('practice')
+      const tile = async () => {
+        await click('shares', '.tabs')
+        await view('#feed [data-do="tile"][data-id="2"]').click()
+      }
+      const level = (n) =>
+        view('.stake-head')
+          .getByText(n === 5 ? 'Validator hub' : n + ' / 4 nodes', { exact: true })
+          .waitFor()
+      await tile()
+      await level(1)
+      for (let i = 2; i <= 5; i++) {
+        await click('stake', 'dialog')
+        await level(i)
+        assert.equal(await balance(), 595 - (i - 1) * 45)
+      }
       assert.equal(await view('dialog [data-do="stake"]').count(), 0)
-      assert.equal(await view('dialog').evaluate((d) => d.scrollWidth - d.clientWidth), 0)
+      await snap('hub')
       await close()
       await snap('staked-board')
-      await click('tile', '#decision')
+      await click('readyIPOs', '#decision')
+      await view('[data-do="prepareIPO"][data-id="2"]').click()
+      await view('#quantity').fill('100')
+      assert(await view('button[data-do="ipo"]').isDisabled())
+      await view('#quantity').fill('30')
+      await view('#lotPrice').fill('75')
+      await snap('lot')
+      await click('ipo', 'dialog')
+      const ready = () => view('#decision [data-do="roll"]').waitFor({ timeout: 15000 })
+      await ready()
+      const after = await balance()
+      assert(after >= 490)
+      await tile()
+      const shares = () => view('.dividend > b').allTextContents()
+      assert.deepEqual(await shares(), ['70', '30'])
+      assert.equal(
+        await view('[data-do="unstake"],[data-do="sell"],[data-do="prepareIPO"]').count(),
+        0,
+      )
+      assert.equal(await view('dialog').evaluate((d) => d.scrollWidth - d.clientWidth), 0)
+      await snap('equity')
+      await view('dialog .related [data-id="1"]').click()
+      await level(1)
+      assert.match(await view('.stake-lock').innerText(), /2\/3 fully owned.*100% of Hive/s)
+      assert.equal(await view('dialog [data-do="stake"]').count(), 0)
+      assert.equal(await view('dialog [data-do="unstake"]').count(), 1)
+      await view('.stake-lock').scrollIntoViewIfNeeded()
+      await snap('set-lock')
+      await view('dialog .related [data-id="2"]').click()
+      await click('offerLot', 'dialog')
+      await view('#quantity').fill('5')
+      await view('#lotPrice').fill('5')
+      await click('sellShares', 'dialog')
+      await ready()
+      assert.equal(await balance(), after + 5)
+      await tile()
+      assert.deepEqual(await shares(), ['65', '35'])
+      await click('requestLot', 'dialog')
+      await view('#quantity').fill('35')
+      await view('#lotPrice').fill('300')
+      await click('buyShares', 'dialog')
+      await ready()
+      assert.equal(await balance(), after + 5 - 300)
+      await tile()
+      assert.deepEqual(await shares(), ['100'])
+      await view('dialog .related [data-id="1"]').click()
+      assert.equal(await view('.stake-lock').count(), 0)
+      assert.equal(await view('dialog [data-do="stake"]').count(), 1)
+      await view('dialog .related [data-id="2"]').click()
       await click('unstake', 'dialog')
-      await view('.stake-head').getByText('Staking · 1/2').waitFor()
-      assert.equal(await balance(), initial - cost * 2 + Math.floor(0.8 * cost))
-      await click('mortgage', 'dialog')
-      await click('holdings', '.tabs')
-      await click('tile', '#feed')
-      assert.equal(await view('.stakes button').count(), 0)
-      await click('redeem', 'dialog')
+      await level(4)
+      assert.equal(await balance(), after + 5 - 300 + 36)
+      await close()
       await click('proof', '#receipt')
       await click('verify', 'dialog')
       await page.getByText('Proof verified', { exact: true }).waitFor()
+      // Start a fresh turn budget to test a whole-network sale independently.
+      await page.reload()
+      await view('#loading').waitFor({ state: 'detached' })
+      await click('new', 'header')
+      await view('#preset').selectOption('ipo')
+      await view('#count').selectOption('2')
+      await click('start', 'dialog')
+      await ready()
+      await tile()
+      await view('dialog .related [data-id="3"]').click()
+      await click('sell', 'dialog')
+      await ready()
+      await tile()
+      await level(1)
+      assert.match(await view('.stake-lock').innerText(), /2\/3 fully owned.*100% of EOS/s)
+      assert.equal(await view('dialog [data-do="stake"]').count(), 0)
+      assert.equal(await view('dialog [data-do="unstake"]').count(), 1)
       assert.deepEqual(errors, [])
       console.log(
         width,
         webgl ? 'WebGL' : 'Canvas',
-        name,
-        'verified 2 stakes, refund, mortgage lock, redemption and signed history',
+        'verified Whale, nodes, hub, IPO, share sale, buyback, stake lock, refund and signed history',
       )
     } catch (e) {
       await snap('error')

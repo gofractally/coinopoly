@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Cryptopoly",
+  "short_name": "Cryptopoly",
+  "description": "Buy networks, build validator hubs and trade shares with up to three computer opponents. Play offline on this device.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0b17",
+  "theme_color": "#0f0f1d",
+  "categories": ["games"],
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

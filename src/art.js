@@ -1,6 +1,17 @@
+import { lunarMap } from './lunar.js'
 // Original vector textures. Coordinates are in the local surface's design units.
 import { BOARD, GROUPS } from './engine.js'
 export const colors = ['#38e2dd', '#ff9964', '#ffe364', '#c88bff']
+// Both renderers use the same launch, coast and braking sequence. Bend the
+// route from the top row into the arena so its arc stays inside the camera.
+export function moonFlight(t, topRow) {
+  const smooth = (x) => x * x * (3 - 2 * x)
+  const u = smooth(t)
+  const height = 4 * u * (1 - u)
+  const burn = smooth(Math.min(1, t * 6, (1 - t) * 6))
+  const pitch = (topRow ? 1.56 : 1.1) + u * 0.73
+  return { u, height, burn, pitch: pitch * burn, flicker: 0.87 + 0.13 * Math.sin(88 * t) }
+}
 export function canvas(w, h = w, scale = 1) {
   const a = document.createElement('canvas')
   a.width = Math.floor(w * scale)
@@ -84,13 +95,13 @@ const coins = {
   BCH: '#10be99',
   BNB: '#f6bb08',
   TRX: '#e93647',
-  HYPE: '#103e41',
+  NMC: '#2874ba',
   XMR: '#ff7320',
   ZEC: '#ffbd43',
   CB: '#1d5fff',
   KRAKEN: '#8055f0',
-  OKX: '#0b0c14',
-  BINANCE: '#181a20',
+  BULLISH: '#03a788',
+  MTGOX: '#c33345',
   FOUNDRY: '#1f5f75',
   ANTPOOL: '#f36a30',
   ETH: '#6d8aff',
@@ -100,7 +111,7 @@ const coins = {
   AVAX: '#f0444c',
   POL: '#8450ef',
   ARB: '#203859',
-  OP: '#ff253f',
+  PPC: '#3aab64',
   ATOM: '#262553',
   DOT: '#e60079',
   LINK: '#345de6',
@@ -151,15 +162,12 @@ export function coin(c, t, x, y, r) {
           'M-35 23V0A35 35 0 0 1 35 0V23Q35 35 25 28V12Q20 5 16 12V25Q10 35 5 25V12Q0 6 -5 12V25Q-10 35 -16 25V12Q-20 5 -25 12V28Q-35 35 -35 23Z',
         )
         break
-      case 'OKX':
-        for (const [x, y] of [
-          [-1, -1],
-          [1, -1],
-          [0, 0],
-          [-1, 1],
-          [1, 1],
-        ])
-          box(c, 21 * x - 10, 21 * y - 10, 20, 20, 1, white)
+      case 'MTGOX':
+        p('M-36 23L-14 -22L-2 -5L12 -30L37 23H20L11 1L-1 23L-14 5L-22 23Z')
+        break
+      case 'BULLISH':
+        p('M-36 -29Q-27 -8 -12 -15H12Q27 -8 36 -29Q38 -4 21 1L12 28H-12L-21 1Q-38 -4 -36 -29Z')
+        p('M-11 8L1 -3L11 5M1 -3V17',5,bg)
         break
       case 'ANTPOOL':
         p('M-27 25L-1 -26L26 25M-12 8H15', 10)
@@ -168,9 +176,8 @@ export function coin(c, t, x, y, r) {
       case 'FOUNDRY':
         p('M-24 -30H27L20 -15H-8V-7H12L6 8H-8V31H-24Z')
         break
-      case 'BNB':
-      case 'BINANCE': {
-        const b = s === 'BNB' ? white : '#ffcc36'
+      case 'BNB': {
+        const b = white
         p('M-23 -13L0 -36L23 -13L14 -5L0 -19L-14 -5ZM-23 13L0 36L23 13L14 5L0 19L-14 5Z', 0, b)
         for (const x of [-29, 0, 29])
           line(
@@ -190,12 +197,14 @@ export function coin(c, t, x, y, r) {
       case 'TRX':
         p('M-33 -32L22 -20L35 -7L-5 36ZM-33 -32L5 -2L22 -20M35 -7L5 -2L-5 36Z', 4)
         break
-      case 'HYPE':
-        p(
-          'M-36 -3C-34 -22 -24 -39 -11 -28C-2 -21 -6 0 4 -1C10 -3 10 -24 22 -22C41 -19 39 25 21 27C9 27 13 12 3 12C-6 11 -3 33 -17 30C-29 29 -38 12 -36 -3Z',
-          0,
-          '#9bfbe2',
-        )
+      case 'PPC':
+        p('M-20 34V-3Q-19 -30 30 -31Q36 19 -9 15V34Z')
+        p('M-12 11Q-4 -4 21 -22Q3 -4 -1 11Z', 0, bg)
+        break
+      case 'NMC':
+        c.transform(1, 0, -0.18, 1, 0, 0)
+        p('M-26 25V-24H-12L11 6V-24H25V25H12L-12 -5V25Z')
+        p('M-22 -34V-20M21 21V34', 6)
         break
       case 'XMR':
         p('M-42 13H-27V-22L0 5L27 -22V13H42L37 24H16V4L0 20L-16 4V24H-37Z')
@@ -220,19 +229,9 @@ export function coin(c, t, x, y, r) {
         p('M0 -9L22 0L0 13L-22 0Z', 0, '#4552a340')
         break
       case 'LTC':
-      case 'OP':
       case 'DOGE':
         if (s !== 'DOGE') c.transform(1, 0, -0.22, 1, 0, 0)
-        text(
-          c,
-          s === 'OP' ? 'OP' : s === 'DOGE' ? 'Ð' : 'Ł',
-          0,
-          4,
-          s === 'OP' ? 36 : 65,
-          white,
-          'Arial',
-          900,
-        )
+        text(c, s === 'DOGE' ? 'Ð' : 'Ł', 0, 4, 65, white, 'Arial', 900)
         break
       case 'SOL':
         for (let i = 0; i < 3; i++) {
@@ -321,21 +320,36 @@ export function coin(c, t, x, y, r) {
     }
   } else {
     const k = t.kind
-    if (k === 'event') {
-      const card = (x, y, a, b) => {
-        c.save()
-        c.translate(x, y)
-        c.rotate(a)
-        box(c, -27, -36, 54, 72, 8, b)
-        c.lineWidth = 2.4
-        c.strokeStyle = '#f8cdff'
-        c.stroke()
-        c.restore()
+    if (k === 'event' && t.name === 'Community') {
+      aura(c, 0, 0, 69, '#3cffcc42')
+      disc(c, 0, 0, 48, grad(c, 0, -45, 0, 46, '#a1ffe6', '#2fcbac'))
+      disc(c, 0, 0, 44, grad(c, 0, -42, 0, 40, '#1d807b', '#104358'))
+      for (const side of [-1, 1]) {
+        disc(c, side * 23, -9, 8, '#85efce')
+        disc(c, side * 22, 13, 13, '#85efce')
       }
-      card(-12, 0, -0.28, '#6a40de')
-      card(10, 0, 0.22, grad(c, 0, -38, 0, 38, '#ec95ff', '#9b47fa'))
-      c.rotate(0.22)
-      text(c, '?', 10, 0, 52, white, 'Body', 900)
+      disc(c, 0, -14, 14, '#154454')
+      disc(c, 0, -14, 11, white)
+      disc(c, 0, 19, 21, '#154454')
+      disc(c, 0, 19, 18, white)
+      p('M-7 18H7M0 11V25', 4, '#177665')
+    } else if (k === 'event') {
+      // Satoshi, the anonymous host. A luminous question mark under the hood.
+      aura(c, 0, 0, 69, '#ffcd6238')
+      disc(c, 0, 0, 48, grad(c, 0, -45, 0, 46, '#ffe07b', '#ff7c35'))
+      disc(c, 0, 0, 45, '#502994')
+      disc(c, 0, 0, 42, grad(c, 0, -42, 0, 40, '#d88aff', '#5340ab'))
+      p(
+        'M-39 30L-25 15Q-33 7 -25 -16L-20 -29Q-16 -37 0 -42Q19 -36 22 -23L29 0Q32 9 25 15L39 30Q22 48 0 48Q-21 48 -39 30',
+        0,
+        '#100f2c',
+      )
+      p('M-27 8Q-24 -26 0 -33Q24 -26 27 8L19 -1Q15 -16 0 -23Q-15 -16 -19 -1Z', 0, '#6052c4')
+      p('M-26 12L-5 26L-20 19L-16 37L-35 29Z M26 12L5 26L20 19L16 37L35 29Z', 0, '#5243a5')
+      p('M-15 21L0 27L15 21L0 47Z')
+      p('M-5 27L5 27L3 32L6 41L0 47L-6 41L-3 32Z', 0, '#ffa834')
+      p('M-9 -6C-10 -18 10 -18 9 -7Q9 -3 3 0Q0 1 0 5', 6, '#ffe186')
+      disc(c, 0, 13, 3.6, '#ffe186')
     } else if (k === 'fee') {
       c.rotate(0.13)
       p('M2 -38L-25 3H-4L-12 37L29 -7H8L20 -38Z', 0, '#e98b2d')
@@ -348,21 +362,21 @@ export function coin(c, t, x, y, r) {
       box(c, -17, 14, 34, 26, 4, '#38c593')
       box(c, -3, 14, 6, 26, 1, '#d4fff2')
     } else if (k === 'bonus') {
-      for (let i of [-1, 1]) {
-        c.save()
-        c.scale(i, 1)
-        p('M21 -22H40Q39 3 19 4', 6, '#ffb443')
-        c.restore()
-      }
-      box(c, -5, 7, 10, 24, 3, '#f59730')
-      box(c, -21, 26, 42, 8, 4, '#ffce4a')
-      path(
-        c,
-        'M-27 -30H27V-16Q26 13 0 16Q-26 13 -27 -16Z',
-        grad(c, -27, -10, 26, 23, '#fff485', '#ffca42', '#ed7c1a'),
-      )
-      box(c, -31, -34, 62, 7, 3, '#fff9ae')
-      text(c, '★', 0, -9, 26, '#d68217', 'Arial')
+      disc(c, 0, 0, 41, grad(c, -27, -25, 30, 27, '#fffce2', '#c0bdd2', '#827aaf'))
+      // Cluster the maria on one limb, leaving an uninterrupted bright
+      // highland. Avoid paired craters on the front of the Moon.
+      for (const [x, y, r] of [
+        [-24, 5, 11],
+        [-16, 15, 8],
+        [-6, 24, 4],
+        [-23, -10, 3],
+        [8, -28, 6],
+        [14, -23, 3],
+        [29, 7, 3],
+      ])
+        disc(c, x, y, r, '#706ea055')
+      box(c, 7, -51, 3, 27, 1, '#eee6ff')
+      box(c, 9, -51, 22, 13, 2, '#ffcb46')
     } else if (k === 'jail') {
       p('M-19 -2V-15A19 19 0 0 1 19 -15V0', 9, '#d2ceff')
       box(c, -29, -8, 58, 43, 8, grad(c, -20, -8, 20, 45, '#fcbd7a', '#fe8050', '#ff4b45'))
@@ -376,7 +390,9 @@ export function coin(c, t, x, y, r) {
       c.rotate(-0.47)
       box(c, -36, 31, 38, 8, 4, '#d49776')
     } else {
-      p('M0 -35L34 0L21 13L9 0V33H-9V0L-21 13L-34 0Z', 0, '#7fffea')
+      p('M0 -42L38 -19L0 4L-38 -19Z', 0, '#baffff')
+      p('M-38 -13L-3 9V46L-38 24Z', 0, '#24dac6')
+      p('M38 -13L3 9V46L38 24Z', 0, '#5e86ff')
     }
   }
   c.restore()
@@ -396,7 +412,7 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
       pool: '#ffb289',
       jail: '#ff945d',
       fee: '#ffc95a',
-      event: '#cb89ff',
+      event: t.name === 'Community' ? '#69eece' : '#cb89ff',
       bonus: '#ffe572',
       reward: '#57f2c8',
       lock: '#ff6c99',
@@ -438,25 +454,41 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
     coin(c, t, center, H * 0.285, 42.5 * size)
     text(c, '#' + t.rank, W * 0.17, H * 0.194, 24 * size, tint, 'Space', 700)
     text(c, t.name, center, H * 0.63, (t.name.length >= 10 ? 27 : 31) * size, '#fff', 'Body', 800)
-    const cost = tile.mortgaged
-      ? 'Paused'
-      : owner
-        ? players[tile.owner].name.slice(0, 8)
-        : 'Ψ ' + t.price
-    text(c, cost, center, H * 0.82, 28 * size, owner || '#c8c7e4')
-    if (tile.level && markers) {
-      c.save()
-      c.translate(W * 0.795, H * 0.337)
-      for (let n = 0; n < tile.level; n++) {
-        c.save()
-        c.scale(1, 0.6)
-        disc(c, 0, 10, 21, tile.mortgaged ? '#696b82' : '#c77419')
-        disc(c, 0, 0, 21, tile.mortgaged ? '#a5abc6' : '#ffdc56')
-        disc(c, 0, 0, 15, tile.mortgaged ? '#696b82' : '#e59220', 3)
-        c.restore()
-        c.translate(0, -21)
+    const cost = owner ? players[tile.owner].name.slice(0, 8) : '◈ ' + t.price
+    text(c, cost, center, H * 0.82, 28 * size, owner || '#d7d7f4')
+    if (tile.shares && owner) {
+      let x = 40
+      for (const [i, v] of tile.shares.entries()) {
+        if (v) box(c, x, H - 16, 1.82 * v, 10, 2, colors[i])
+        x += v * 1.82
       }
-      c.restore()
+    }
+    if (tile.level && markers) {
+      const n = tile.level
+      const x = W * 0.8
+      for (let i = 0; i < (n === 5 ? 1 : n); i++) {
+        const cx = x + (n === 5 ? 0 : ((i % 2) - 0.5) * 25),
+          y = H * 0.29 - Math.floor(i / 2) * 26
+        box(
+          c,
+          cx - (n === 5 ? 19 : 11),
+          y - (n === 5 ? 40 : 15),
+          n === 5 ? 38 : 22,
+          n === 5 ? 60 : 24,
+          3,
+          n === 5 ? '#f59020' : '#50dbdb',
+        )
+        for (let j = 0; j < (n === 5 ? 4 : 1); j++)
+          box(
+            c,
+            cx - (n === 5 ? 16 : 9),
+            y - 9 - j * 9,
+            n === 5 ? 32 : 18,
+            5,
+            1,
+            n === 5 ? '#fff691' : '#1f3f6b',
+          )
+      }
     }
     c.restore()
   } else if (t.kind === 'exchange' || t.kind === 'pool') {
@@ -476,48 +508,24 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
     text(c, t.name, center, H * 0.62, 30 * size, '#fff', 'Body', 800)
     text(
       c,
-      tile.mortgaged ? 'Paused' : owner ? players[tile.owner].name.slice(0, 8) : 'Ψ ' + t.price,
+      owner ? players[tile.owner].name.slice(0, 8) : '◈ ' + t.price,
       center,
       H * 0.82,
       28 * size,
       owner || tint,
     )
   } else {
-    if (t.kind === 'start') {
-      text(c, 'GENESIS', center, H * 0.868, 29, tint, 'Space', 700)
-      line(
-        c,
-        [
-          [center - 56, H * 0.38],
-          [center, H * 0.19],
-          [center + 56, H * 0.38],
-        ],
-        13,
-        '#50e1d6',
-      )
-      line(
-        c,
-        [
-          [center - 56, H * 0.55],
-          [center, H * 0.36],
-          [center + 56, H * 0.55],
-        ],
-        13,
-        '#50e1d678',
-      )
-    } else {
-      coin(c, t, center, H * 0.39, ((corner ? 66 : 62) * H) / 212)
-      text(
-        c,
-        t.name,
-        center,
-        H * 0.783,
-        (t.name.length > 11 ? 27 : 30) * Math.min(W / 241, 1.06),
-        tint,
-        'Body',
-        800,
-      )
-    }
+    if (markers || !corner) coin(c, t, center, H * 0.36, corner ? 54 : 58)
+    text(
+      c,
+      t.name,
+      center,
+      H * (t.kind === 'start' ? 0.877 : 0.797),
+      t.name.length > 11 ? 27 : 33,
+      tint,
+      'Body',
+      800,
+    )
   }
   if (owner) {
     box(c, 5, 5, W - 10, H - 10, 18, '#ffffff01')
@@ -549,7 +557,7 @@ export function pipArt(face) {
   }
   return c.canvas
 }
-// Printed arena. A seeded skyline, planetary rings and perspective circuit traces.
+// Printed arena. A seeded skyline and perspective circuit traces.
 export function arenaArt() {
   const w = 1700,
     h = 1230,
@@ -575,14 +583,14 @@ export function arenaArt() {
       h,
       '#151333',
       '#3a2367',
-      '#c05aaf',
+      '#5e4da9',
       '#31205a',
       '#181439',
       '#12122b',
       '#151331',
     ),
   )
-  aura(c, mid, 425, 584, '#ff5aa3a0')
+  aura(c, mid, 425, 584, '#515ddca0')
   aura(c, 27, 422, 400, '#0da5ff50')
   aura(c, w - 50, 500, 400, '#6747ff6f')
   for (let i = 0; i < 590; i++) {
@@ -626,28 +634,8 @@ export function arenaArt() {
       3,
       grad(c, x, y, x + 175, y - 65, '#e1f4ffff', '#e9aaff00'),
     )
-  // A banded sun, twin moons, and orbital trails.
-  c.save()
-  c.translate(mid, 355)
-  const sun = grad(c, 0, -238, 0, 220, '#ffe68a', '#ffb364', '#ff6595', '#cb47c9')
-  aura(c, 0, 0, 375, '#ff906774')
-  c.beginPath()
-  c.arc(0, 0, 234, 0, Math.PI * 2)
-  c.clip()
-  for (let y = -242; y < 240; y += 23)
-    box(c, -240, y, 480, y < -120 ? 24 : Math.max(4, 22 - (y + 120) * 0.045), 0, sun)
-  c.restore()
-  c.save()
-  c.translate(268, 155)
-  c.rotate(-0.35)
-  aura(c, 0, 0, 95, '#a276ed77')
-  disc(c, 0, 0, 47, grad(c, -24, -45, 12, 25, '#a98aff', '#774bcb', '#392769'))
-  c.beginPath()
-  c.ellipse(0, 2, 78, 10, 0, -0.34, Math.PI + 0.34)
-  c.lineWidth = 4
-  c.strokeStyle = '#dbb5ff'
-  c.stroke()
-  c.restore()
+  aura(c,mid,307,442,'#78afffca')
+  c.drawImage(lunarMap(true),mid-269,22,538,538)
   for (let i = 0; i < 4; i++) {
     const base = 540 + i * 5
     for (let x = -6; x < w;) {

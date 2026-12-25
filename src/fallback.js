@@ -2,7 +2,7 @@ import { portraits as avatars } from './sprites.js'
 // Canvas fallback for machines without a usable WebGL2 context. The table
 // surface is cached separately from the projected dice and moving pieces.
 import { BOARD } from './engine.js'
-import { arenaArt, tileArt, pipArt, colors, canvas } from './art.js'
+import { arenaArt, tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
 import { sound } from './audio.js'
 
 const pi = Math.PI
@@ -246,7 +246,18 @@ export function canvasBoard(host, onPick) {
     c.clearRect(0, 0, surface.width, surface.height)
     c.drawImage(table.canvas, 0, 0)
     c.setTransform(scale, 0, 0, scale, 0, 0)
+    const orbiter = portraits[3]
+    if (orbiter.complete && orbiter.naturalWidth) {
+      const u=(flight+.67)%1
+      const size=dx*1.46*Math.min(1,u*7,(1-u)*7)
+      c.save()
+      c.translate(left+dx*(side/2+(u-.5)*5),top+dy*(2.6-(u-.5)*1.26))
+      c.rotate(.65)
+      c.drawImage(orbiter,-size/2,-size/2,size,size)
+      c.restore()
+    }
     for (let i = 0; i < positions.length; i++) {
+      if (moving?.burn && moving.i===i) continue
       const m = moving?.i === i ? moving : slot(i, positions)
       const { x, y } = tileAt(m.x, m.y)
       const size = dx * m.size
@@ -296,6 +307,53 @@ export function canvasBoard(host, onPick) {
       )
       c.restore()
     }
+    if (moving?.burn) drawLaunch(moving)
+  }
+  function drawLaunch({i,x,y,burn,pitch,height,flicker,size}) {
+    const p=tileAt(x,y)
+    const length=dx*(1.09+height*0.68)*burn
+    c.save()
+    c.translate(p.x,p.y-length*0.05)
+    c.save()
+    c.rotate(pitch)
+    c.scale(length,length)
+    c.shadowBlur=15*scale
+    c.shadowColor='#ff8619'
+    const jet=(width,tail,color)=>{
+      c.fillStyle=color
+      c.beginPath()
+      c.moveTo(-width,0.27)
+      c.lineTo(width,0.27)
+      c.lineTo(0,0.27+flicker*tail)
+      c.fill()
+    }
+    jet(0.105,0.66,'#ff8a28')
+    jet(0.061,0.42,'#fff8ac')
+    for(let j=0;j<18;j++){
+      const age=(moving.t*3.3+j/18)%1
+      c.fillStyle=j%3?'#ffad41':'#fffcaf'
+      c.beginPath()
+      c.arc((0.06+age*0.15)*Math.sin(13*j),0.36+age,0.032*(1-age),0,2*pi)
+      c.fill()
+    }
+    c.shadowBlur=0
+    c.rotate(-0.46)
+    const rocket=portraits[3]
+    if(rocket.complete && rocket.naturalWidth)c.drawImage(rocket,-0.5,-0.5,1,1)
+    c.restore()
+    if(picks[i]!==3 || burn<0.65) {
+      const passenger=portraits[picks[i]]
+      const k=dx*size*(1-burn)+0.34*length
+      c.beginPath()
+      c.arc(0,0,0.45*k,0,pi*2)
+      c.fillStyle='#24294f'
+      c.fill()
+      c.lineWidth=k*0.06
+      c.strokeStyle=colors[i]
+      c.stroke()
+      if(passenger.complete && passenger.naturalWidth)c.drawImage(passenger,-k/2,-k/2,k,k)
+    }
+    c.restore()
   }
   function resize() {
     width = host.clientWidth
@@ -364,25 +422,41 @@ export function canvasBoard(host, onPick) {
     previous = faces
     faces = s.dice.slice()
     sound('dice')
-    await animate(1500 * speed, (t) => {
+    await animate(1050 * speed, (t) => {
       flight = t
       draw()
     })
     surface.dataset.faces = faces.join(',')
-    if (prev.phase === 'order') {
-      busy = false
-      return
-    }
     const i = prev.turn,
       from = positions[i],
       final = s.players[i].position
-    const count = s.card?.title==='Double Spend Attack' ? 0 : faces[0] + faces[1]
+    const count = faces[0] + faces[1]
     if (from !== final || !prev.players[i].locked) {
       const steps = count + Number(final !== (from + count) % BOARD.length)
       for (let j = 1; j <= steps; j++) {
         const a = slot(i, positions)
         positions[i] = j > count ? final : (from + j) % BOARD.length
         const b = slot(i, positions)
+        if(j>count && s.card?.rocket){
+          const topRow=a.y<1
+          surface.dataset.launch='moon'
+          if(speed>0.3)sound('launch')
+          try {
+            await animate(1720*speed,t=>{
+              const frame=moonFlight(t,topRow)
+              const {u,height}=frame
+              moving={i,t,...frame,
+                x:a.x+(b.x-a.x)*u,
+                y:a.y+(b.y-a.y)*u+height*(topRow?1.86:-2.46),
+                size:a.size+(b.size-a.size)*u,
+              }
+              draw()
+            })
+          } finally {
+            delete surface.dataset.launch
+          }
+          continue
+        }
         if (speed > 0.4) sound('jump')
         await animate((j > count ? 270 : 94) * speed, (t) => {
           moving = {

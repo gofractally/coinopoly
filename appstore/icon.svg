@@ -1,12 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-<title>Cryptopoly</title>
-<rect width="256" height="256" rx="54" fill="#111128"/>
-<g transform="translate(40 36) scale(4)">
-<path fill="#b296ff" d="M22 1 42 12 34 17 22 10 10 17 2 12Z"/>
-<path fill="#916aff" d="M2 15 11 20 11 29 21 35 21 45 2 34Z"/>
-<path fill="#6549ea" d="M42 15 33 20 33 29 23 35 23 45 42 34Z"/>
-<path fill="#56eed5" d="M22 14 30 19 22 24 14 19Z"/>
-<path fill="#2ebdbf" d="M14 21 21 25 21 32 14 28Z"/>
-<path fill="#58dfdf" d="M30 21 23 25 23 32 30 28Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+<defs>
+<linearGradient id="sky" x2=".4" y2="1"><stop stop-color="#302265"/><stop offset="1" stop-color="#110e34"/></linearGradient>
+<linearGradient id="moon" x2=".65" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#b9b6ff"/></linearGradient>
+<linearGradient id="h" x2=".8" y2=".65"><stop stop-color="#fff"/><stop offset="1" stop-color="#a69ac9"/></linearGradient>
+<linearGradient id="p" x1="0" y1="0" x2="1" y2=".3"><stop stop-color="#7030df"/><stop offset=".45" stop-color="#cf96ff"/><stop offset=".6" stop-color="#9750ff"/><stop offset="1" stop-color="#6230da"/></linearGradient>
+<linearGradient id="w" x2=".2" y2="1"><stop stop-color="#30e2ff"/><stop offset="1" stop-color="#0863ba"/></linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0H120V120H0Z"/>
+<path fill="#ddd8ff" d="M3 3h12v12H3ZM105 3h12v12h-12ZM3 105h12v12H3ZM105 105h12v12h-12Z"/>
+<path fill="#50e2d5" d="M18 3h26v10H18ZM47 3h26v10H47ZM76 3h26v10H76Z"/>
+<path fill="#9a86ff" d="M3 18h10v26H3ZM3 47h10v26H3ZM3 76h10v26H3Z"/>
+<path fill="#ff6384" d="M107 18h10v26H107ZM107 47h10v26H107ZM107 76h10v26H107Z"/>
+<path fill="#ffbc4e" d="M18 107h26v10H18ZM47 107h26v10H47ZM76 107h26v10H76Z"/>
+<circle cx="53" cy="56" r="35" fill="url(#moon)"/>
+<path fill="#ada9e5" d="M30 43a6 6 0 1 0 12 0 6 6 0 1 0-12 0M46 34a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/>
+<g transform="translate(16 3) scale(.48)">
+<path fill="#ff9028" d="M68 164L72 195L99 176Z"/>
+<path stroke="#25174e" stroke-width="6" stroke-linejoin="round" fill="#7541ed" d="M82 103L45 117L27 146L80 137ZM105 159L133 204L150 172L140 136Z"/>
+<path fill="#221045" d="M73 130L61 155Q79 175 110 181L123 149Z"/>
+<path fill="url(#p)" d="M65 150Q78 167 112 174L108 184Q74 178 58 157Z"/>
+<path stroke="#26134f" stroke-width="6" fill="url(#h)" d="M99 63Q62 98 69 135Q87 157 118 161Q151 145 162 95Z"/>
+<path fill="#321755" d="M93 67Q106 94 159 96L157 104Q115 101 91 73Z"/>
+<path fill="url(#p)" stroke="#26134f" stroke-width="5" d="M94 62L149 34Q153 33 154 39L164 96Q139 107 94 72Z"/>
+<path fill="#ebbfff" d="M147 40L105 78L112 82Z"/>
+<circle fill="url(#w)" stroke="#271449" stroke-width="8" cx="106" cy="108" r="19"/>
+<ellipse cx="102" cy="100" rx="5" ry="3" fill="#bcffff"/>
+<path fill="url(#p)" d="M79 168Q70 147 95 128Q105 132 81 168Z"/>
 </g>
 </svg>

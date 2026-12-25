@@ -1,11 +1,40 @@
+import { lan } from './lan.js'
+import {
+  homePlayer,
+  homeFrame,
+  inOfflineFrame,
+  mountScreen,
+  notifyHome,
+  prepareHomeCopy,
+} from './home-frame.js'
+import { offlineApp, offlineController } from './offline.js'
+import { cardRule } from './events.js'
 import { SNAPSHOT, capLabel } from './market.js'
-import { CHAIN_ID, TEST_NETWORK } from './network.js'
+import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 const testLabel = TEST_NETWORK ? 'test ' : ''
 const escrowTitle = TEST_NETWORK ? 'Test escrow' : 'Token escrow'
 import './fonts.css'
 import './style.css'
-
-import {tradeEditor, legs} from './trade.js'
+import './rooms.css'
+import './cpl.css'
+import { cplIcon, cplCard, cplPending, mountCpl, rankingPanel } from './cpl.js'
+import { mark } from './mark.js'
+import { groupInvites } from './mesh.js'
+import { table as groupTable } from './table.js'
+import { createPower, verifyPower } from './power.js'
+import { invitations } from './invitations.js'
+import { createSocial } from './social.js'
+import {
+  anteText,
+  symbol,
+  formatUnits,
+  assetOptions,
+  isCpl,
+  revealToken,
+  selectedStake,
+  addContact,
+  selectContact,
+} from './rooms.js'
 import {
   BOARD,
   GROUPS,
@@ -14,12 +43,14 @@ import {
   legalActions,
   minBid,
   rent,
-  mortgageValue,
+  sharesOf,
+  splitShares,
+  canIPO,
+  ownedInSet,
   stakeCost,
   unstakeValue,
   totalStaked,
   sellValue,
-  redeemCost,
   availableBank,
   createGame,
 } from './engine.js'
@@ -29,8 +60,6 @@ import { createBoard } from './board.js'
 import { icon as I } from './icons.js'
 import { sound, enableAudio } from './audio.js'
 import { selectBot } from './strategy.js'
-import { learnedBot } from './learned.js'
-import { hasHomeAI, homeModels, homeOpponent, modelTerms, onHomeAccountChange } from './home-ai.js'
 const $ = (s) => document.querySelector(s)
 const html = (v) =>
   String(v ?? '').replace(
@@ -38,7 +67,7 @@ const html = (v) =>
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
   )
 const num = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 })
-const money = (n) => `<span class="money"><b>Ψ</b> ${num(n)}</span>`
+const money = (n) => `<span class="money"><b>◈</b> ${num(n)}</span>`
 const short = (s) => (s ? s.slice(0, 8) + '…' + s.slice(-6) : '—')
 const glyph = (id, size = 42) => {
   const c = canvas(120)
@@ -52,14 +81,12 @@ const ctrl = (action, label, icon) =>
 const row = (title, value) =>
   `<div class="pair"><span>${title}</span><strong>${value}</strong></div>`
 const warn = (text) => `<div class="warning">${I('info', 18)}<span>${text}</span></div>`
-const logo = `<svg class="logo" viewBox="0 0 44 46" fill="none" aria-hidden="true"><path fill="#b296ff" d="M22 1 42 12 34 17 22 10 10 17 2 12Z"/><path fill="#916aff" d="M2 15 11 20 11 29 21 35 21 45 2 34Z"/><path fill="#6549ea" d="M42 15 33 20 33 29 23 35 23 45 42 34Z"/><path fill="#56eed5" d="M22 14 30 19 22 24 14 19Z"/><path fill="#2ebdbf" d="M14 21 21 25 21 32 14 28Z"/><path fill="#58dfdf" d="M30 21 23 25 23 32 30 28Z"/></svg>`
-import { castNames, lineup, bioPanel, portrait, character, tableBanter } from './cast.js'
-let banter
-const watchLimit = 24
-let opponents = [],
-  watch,
-  botTask,
-  board,
+const logo = `<img class="logo" src="${mark}" alt="">`
+const favicon = document.createElement('link')
+favicon.rel = 'icon'
+favicon.href = mark
+document.head.append(favicon)
+let board,
   session,
   view,
   lobby,
@@ -74,7 +101,7 @@ let page = '',
   working = false,
   fast = false,
   mute = false
-const pieces = ['Lambo', 'Pizza', 'Doge', 'Rocket']
+const pieces = ['Lambo', 'Anon', 'Doge', 'Rocket', 'Whale', 'Bull', 'Bear']
 let piece = 0
 let setupMode = 'solo',
   payment = 'practice',
@@ -86,28 +113,29 @@ root.innerHTML = `
  <header><div class="nav">
   <div class="brand">${logo}<span>CRYPTOPOLY</span></div>
   <div id="mode"></div><div class="grow"></div>
+  ${homeFrame ? '<button id="screenMode" class="square" data-do="screen" aria-label="Request full screen" title="Request full screen">' + I('maximize', 18) + '</button>' : ''}
+  ${offlineApp || homeFrame ? '<button id="offlineButton"  data-do="offline" aria-live="polite">Preparing…</button>' : ''}
   ${btn('help', '<span>How to play</span>', 'circle-help', 'quiet help', 'aria-label="How to play"')}
-  <span id="volume">${ctrl('sound', 'Mute sound', 'volume-2')}</span>
+  ${window.cryptopolyEscrow?.cpl ? btn('leaders', I('trophy', 18) + '<span>CPL ranks</span>', '', 'cpl-open', 'aria-label="CPL leaderboard and transfers" title="Get, send or collect CPL and view the leaderboard"') : ''}
+  <span id="peerHome" hidden></span><span id="voiceLive" hidden></span><span id="volume">${ctrl('sound', 'Mute sound', 'volume-2')}</span>
   ${ctrl('settings', 'Game settings', 'settings-2')}
   ${btn('new', '<span>New game</span>', 'plus', 'new', 'aria-label="New game"')}
  </div></header>
- <div id="idle-ticker" hidden role="timer"></div>
  <main>
   <section class="stage" aria-label="Cryptopoly game board">
    <div id="board" aria-label="3D board. Select any space to inspect it."><div id="decision" aria-live="polite"></div></div>
-   <div class="tools">${ctrl('camera', 'Change board angle', 'move-3d')}${ctrl('tiles', 'Explore all spaces', 'layout-grid')}${btn('markets', '<span>Market caps</span>', 'chart-no-axes-column-increasing', 'market-open', 'title="Market caps" aria-label="Market caps"')}</div>
+   <div class="camera-tools">${btn('cameraReset', '<span>Reset view</span>', 'rotate-ccw', '', 'title="Reset view" aria-label="Reset view"')}<span>Drag to orbit · Scroll to zoom</span></div><div class="tools">${ctrl('camera', 'Toggle overhead view', 'move-3d')}${ctrl('tiles', 'Explore all spaces', 'layout-grid')}${btn('markets', '<span>Market caps</span>', 'chart-no-axes-column-increasing', 'market-open', 'title="Market caps" aria-label="Market caps"')}</div>
   </section>
   <aside>
-   <section class="panel players"><div id="table-tools" hidden></div><div class="heading"><h2>Players</h2><span id="round"></span></div><div id="seats"></div><div id="bank"></div></section>
+   <section class="panel players"><div class="heading"><h2>Players</h2><span id="round"></span></div><div id="seats"></div><div id="bank"></div></section>
    <section class="panel feed"><div class="tabs"></div><div id="feed"></div></section>
-   <div id="receipt"></div>
+   <div id="powerStatus" hidden></div><div id="receipt"></div>
   </aside>
  </main>
  <dialog aria-labelledby="heading"></dialog>
  <div id="toast" role="status"></div>
  <div id="loading">${logo} Opening table…</div>
 `
-const idleTicker = $('#idle-ticker')
 const dialog = $('dialog'),
   toastNode = $('#toast')
 function toast(msg) {
@@ -121,17 +149,32 @@ function error(e) {
   console.warn(e)
   toast(e?.message || String(e))
 }
+// Unsolicited invitations in an embedded view must not take focus from the
+// other account. Upgrade to a modal when the player chooses Join room.
+function clearInvite() {
+  if (!root.classList.contains('offer-visible')) return
+  root.classList.remove('offer-visible')
+  $('main').inert = false
+  $('header').inert = false
+  dialog.open = false
+}
 function modal(name, title, body) {
+  clearInvite()
   clearTimeout(botTimer)
-  pauseWatch()
   page = name
+  dialog.classList.toggle('room-panel', name === 'lobby' && body.includes('room-grid'))
   dialog.innerHTML = `<div class="modal-head"><h2 id="heading">${title}</h2>${ctrl('close', 'Close', 'x')}</div><div class="modal-body">${body}</div>`
-  if (!dialog.open) dialog.showModal()
+  if (!dialog.open && name === 'invite' && window !== window.top) {
+    $('main').inert = true
+    $('header').inert = true
+    root.classList.add('offer-visible')
+    dialog.open = true
+  } else if (!dialog.open) dialog.showModal()
   else dialog.scrollTop = 0
   dialog.append(toastNode)
 }
 function closeDialog() {
-  if (page === 'lobby' && lobby?.busy) {
+  if (cplPending() || (page === 'lobby' && lobby?.busy)) {
     toast('Wait for the pending approval to finish.')
     return
   }
@@ -140,6 +183,9 @@ function closeDialog() {
     settlement()
     return
   }
+  closeLocalSetup()
+  if (page === 'connect' || page === 'invite') cancelPending()
+  clearInvite()
   if (dialog.open) dialog.close()
   page = ''
   root.append(toastNode)
@@ -163,8 +209,6 @@ dialog.addEventListener('click', (e) => {
 })
 
 function avatar(i, size = 54) {
-  const f = character(session, i)
-  if (f) return portrait(f, size, 'pilot')
   const id = session.pieces?.[i] ?? i
   return `<img class="pilot" width="${size}" height="${size}" src="${board.avatars[id]}" alt="${pieces[id]}" title="${pieces[id]}">`
 }
@@ -172,175 +216,102 @@ function name(i) {
   return html(view.players[i]?.name)
 }
 function mine() {
-  return !watch && session && view.actor === session.me && !session.recovery && !session.finished
+  return session && view.actor === session.me && !session.recovery && !session.finished
 }
 function statusLine(s) {
-  if (s.local && opponents.includes(learnedBot)) return learnedBot.label
   return s.local
-    ? (watch ? 'Watch · AI via Home' : opponents.some(bot => bot?.active) ? 'Solo · AI via Home' : 'Solo practice')
-    : s.funded
-      ? TEST_NETWORK
-        ? 'PsiDE test'
-        : 'Live tokens'
-      : 'WebRTC practice'
+    ? s.preset === 'ipo'
+      ? 'IPO practice'
+      : 'Solo practice'
+    : s.lan
+      ? 'LAN practice'
+      : s.earn
+        ? TEST_NETWORK
+          ? 'CPL test game'
+          : 'PoWeR Play'
+        : s.funded
+          ? TEST_NETWORK
+            ? 'PsiDE test'
+            : 'Live tokens'
+          : 'WebRTC practice'
 }
-let savedIdle = 120, expiring = false, unread = false
-const idleOptions = [75,90,120,180,300,600,0]
-try {
-  const pref = localStorage.getItem('cryptopoly-idle')
-  if (pref !== null && idleOptions.includes(Number(pref))) savedIdle = Number(pref)
-} catch { /* Storage is optional. */ }
-function rememberIdle(value) {
-  if (!idleOptions.includes(value)) throw Error('Choose an idle timeout.')
-  savedIdle = value
-  try { localStorage.setItem('cryptopoly-idle',String(value)) } catch {}
-  return value
+function refreshSocial(s) {
+  if (!s || s !== session) return
+  const user = s?.social
+  const badge = $('#peerHome')
+  const unavailable = practiceOnly() || (s.lan && !s.finished)
+  if ($('.cpl-open')) $('.cpl-open').hidden = unavailable
+  if (unavailable) {
+    badge.hidden = true
+    badge.replaceChildren()
+  } else if (invites) {
+    const inGame = !s.local && !s.finished
+    const active =
+      inGame &&
+      s.introduction &&
+      s.connected &&
+      s.introduction.accounts.some((name, i) => i !== s.me && !met.has(name))
+    badge.hidden = inGame && !active
+    if (active)
+      badge.innerHTML = btn(
+        'contact',
+        '<span>Add contact</span>',
+        'user-round-plus',
+        'invite-open',
+        'aria-label="Add contact"',
+      )
+    else if (!inGame)
+      badge.innerHTML = btn(
+        'mode-account',
+        '<span>Invite</span>',
+        'user-round-plus',
+        'invite-open',
+        `aria-label="Invite player" title="Invite a player as @${html(invites.account)}"`,
+      )
+  }
+  const node = $('#voiceLive')
+  node.hidden = !user?.talking
+  node.innerHTML = user?.talking
+    ? btn(
+        'hangup',
+        '',
+        user.muted ? 'mic-off' : 'phone-off',
+        'square',
+        'title="Leave voice" aria-label="Leave voice"',
+      )
+    : ''
+  const b = $('.tabs [data-do=chat]')
+  if (b) b.textContent = user.unread ? 'Chat (' + user.unread + ')' : 'Chat'
 }
-const idleLabel = n => !n ? 'Off' : n%60 ? n + ' seconds' : n/60+' minutes'
-const idleSelect = (id='idleSeconds') => '<label>'+(id==='idleSeconds'?'Turn idle timeout':'Idle timeout for new games')+
-  '<select id="'+id+'">'+idleOptions.map(n=>'<option value="'+n+'" '+(n===savedIdle?'selected':'')+'>'+idleLabel(n)+'</option>').join('')+'</select></label>'
-function tableTools() {
-  const s=session
-  const available = s.state && !watch && !s.finished && !s.recovery && !s.deadline && view.phase!=='over' && (s.local || s.connected)
-  const trading = available && mine() && !s.paused && ['roll','buy','end'].includes(view.phase) && view.managed<8
-  const request = s.pauseVotes?.some(Boolean) && !s.paused
-  const pause = s.paused ? btn('clock-resume','Resume','play','primary') :
-    request ? s.pauseVotes[s.me] ? btn('clock-cancel','Cancel request','x') :
-      btn('clock-agree','Pause','pause','primary')+btn('clock-cancel','Keep playing','play') :
-      btn('clock-pause', s.local ? 'Pause' : 'Request pause','pause')
-  const node=$('#table-tools')
-  node.hidden = !available
-  node.innerHTML = !available ? '' :
-    (request && !s.pauseVotes[s.me]?'<span class="pause-note">Pause requested</span>':'') +
-    (trading && !request ? btn('trade','Trade','arrow-left-right') : '') +
-    (request ? '' : btn('chat','Chat'+(unread?' •':''),'users-round')) + pause
-  tick()
-}
-function chatLog() {
-  const record=$('#chat-log')
-  if (!record || page!=='chat') return
-  record.innerHTML=session.messages.map(m=>{
-    const f = character(session,m.seat)
-    const mode = m.online ? 'online' : 'offline'
-    return f ? '<p class="line-'+mode+'">'+portrait(f,36)+'<span><strong>'+name(m.seat)+'</strong><small>'+
-      (m.online?'AI via Home':'Offline')+'</small><br>'+html(m.text)+'</span></p>' :
-      '<p><strong>'+name(m.seat)+'</strong> '+html(m.text)+'</p>'
-  }).join('') ||
-    '<p>'+(session.local?'Say hello, ask about rent or challenge a rival to a deal. Mention a nickname to pick who replies.':'Messages stay at this table.')+'</p>'
-  record.scrollTop=record.scrollHeight
-}
-function openChat(){
-  unread=false
-  const disclosure = banter ? '<p class="clock-help">Replies are fictional game banter. '+
-    (banter.enabled?'A model may receive your next message, the character’s nickname and board position.</p>'+
-      btn('local-chat','Switch to offline replies',null,'quiet'):'Replies stay on this device.</p>') : ''
-  modal('chat','Table chat',disclosure+'<div id="chat-log"  aria-live="polite"></div><label>Message<input id="chat-text" maxlength="240" autocomplete="off"></label>'+
-    btn('chat-send','Send','arrow-right','primary wide')+'<p>Sending a message on your turn resets the idle clock. Offers still expire in 30 seconds.</p>')
-  chatLog()
-  $('#chat-text').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('[data-do="chat-send"]').click()}}
-  $('#chat-text').focus()
-  tableTools()
-}
-function tick() {
-  const s=session
-  if (!s || !view) return
-  const active=s.state && !s.finished && !s.deadline && !s.recovery && view.phase!=='over' && (s.local || s.connected)
-  const pending=active && s.state.phase==='offer'
-  const seconds=pending?s.offerRemaining():0
-  for(const clock of document.querySelectorAll('[data-offer-clock]'))
-    clock.textContent=pending?(s.paused?'Paused · ':'')+seconds+'s':''
-  const remaining=s.idleRemaining?.()??0
-  const show=active && !watch && !s.paused && !pending && s.idleSeconds && s.idleSeconds-remaining>=60 && (mine()||!s.local)
-  const ticker=idleTicker
-  const host=dialog.open?dialog:root
-  if (ticker.parentElement!==host) host.append(ticker)
-  ticker.hidden=!show
-  const clockText=remaining ? Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0') : 'Time up'
-  if(show) ticker.textContent=(mine()?'Your turn':view.players[view.actor].name+' idle')+' · '+clockText
-  if(!active || s.paused || expiring || moving || working || s.busy || view!==s.state || s.exitVotes?.some(Boolean)) return
-  const offerDue=pending && !seconds && (s.local || mine())
-  const idleDue=!pending && show && !remaining && !s.funded && mine()
-  if(!offerDue&&!idleDue)return
-  expiring=true
-  if(offerDue) botTask=undefined
-  Promise.resolve(offerDue?s.expireOffer():s.expireTurn()).then(did=>{
-    if(s!==session || !did)return
-    if(['trade','tile','ipo','resign'].includes(page))closeDialog()
-    toast(offerDue?'Offer expired · declined':'Idle timeout · play advanced')
-  }).catch(error).finally(()=>{expiring=false;schedule()})
-}
-setInterval(tick,250)
-
-function openDeal(counter=false,preset,to) {
-  if(!mine()||session.paused||moving||working||view.phase==='over')return
-  const s=session, state=view
-  const asking=state.offer?.type==='request'
-  modal('trade',counter && !asking?'Counteroffer':'Trade',
-    (!counter && state.players.filter(p=>!p.out).length>1?
-    btn('invite-offers','Ask the table for offers','users-round','wide')+
-    '<p>Hear from each player in seat order, or build a direct offer below. Each offer lasts 30 seconds.</p>':'')+
-    '<div id="deal-editor"></div>')
-  $('#deal-editor').append(tradeEditor({
-    state, seat:s.me, to, counter, preset, name, html, money, glyph, BOARD,
-    onSend:async action=>{
-      if(s!==session || s.state!==state || !mine())throw Error('This turn has changed.')
-      await play(action)
-      if(page==='trade')closeDialog()
-    }
-  }))
-  tick()
-}
-function offerCard(p, controls) {
-  const o=p.offer, request=o.type==='request'
-  const [give,take,gCash,tCash,gShares,tShares]=legs(o)
-  const side=(label,ids,cash,lots)=>'<section><strong>'+label+'</strong>'+
-    (cash ? '<div>'+money(cash)+'</div>':'')+
-    ids.map(id=>'<div>'+glyph(id,22)+html(BOARD[id].name)+(p.tiles[id].level?' · '+p.tiles[id].level+' staked':'')+'</div>').join('')+
-    lots.map(l=>'<div>'+glyph(l.id,22)+html(BOARD[l.id].name)+' · '+l.shares+' shares</div>').join('')+'</section>'
-  const who = i=> i===session.me && !watch ? 'You' : name(i)
-  return '<section class="offer-card"><div class="deal-title"><strong>'+
-    (request?name(o.from)+' invites an offer':'Trade with '+name(o.from===session.me?o.to:o.from))+'</strong><b data-offer-clock></b></div>'+
-    (request?'': '<div class="deal-review">'+side(who(o.from)+(o.from===session.me?' give':' gives'),give,gCash,gShares)+side(who(o.to)+(o.to===session.me?' give':' gives'),take,tCash,tShares)+'</div>')+
-    '<div class="actions">'+controls+'</div></section>'
-}
-function openIPO(id){
-  const t=BOARD[id]
-  modal('ipo','List '+html(t.name),'<p>Sell a share of rent and eventual sale proceeds. The highest bidder pays you. You can list this network only once.</p>'+
-    row('Network rent',money(rent(view,id)))+row('Sale value',money(sellValue(view,id)))+
-    '<div class="fields"><label>Shares of 100<input type="number" id="ipo-shares" min="1" max="99" value="25"></label><label>Opening bid for lot<input type="number" id="ipo-price" min="1" max="4000" value="'+Math.ceil(sellValue(view,id)/4)+'"></label></div>'+
-    btn('ipo-start','Open share auction','gavel','primary wide','data-id="'+id+'"'))
-}
-
+const satoshi = (message) =>
+  `<div class="satoshi">${glyph(BOARD.find((t) => t.kind === 'event').id, 60)}<div><strong>Satoshi</strong><div>${message}</div></div></div>`
 function panels() {
-  tableTools()
+  powerStatus()
   const s = session,
     p = view,
     g = GROUPS[p.hotGroup]
   $('#mode').innerHTML =
-    `<span class="light ${!s.local && !s.connected ? 'off' : ''}"></span>${statusLine(s)}`
-  $('#round').innerHTML = p.phase==='order' ? 'Opening · round <b>1</b>' : `Round <b>${p.round}</b>${p.maxRounds?' / '+p.maxRounds:''}`
+    `<span class="light ${!s.local && !s.connected ? 'off' : ''}"></span>${statusLine(s)}${s.funded ? ' · ' + html(anteText(s, s.names.length)) + ' pot' : ''}`
+  $('#round').innerHTML = `Round <b>${p.round}</b> / ${p.maxRounds}`
   $('#seats').innerHTML = p.players
     .map((person, i) => {
       const active = i === p.actor && !s.finished && p.phase !== 'over'
-      const holdings = p.tiles.filter(t => t.shares ? t.shares[i]>0 : t.owner===i).length
-      const rank = p.order?.length ? p.order.indexOf(i)+1 : 0
-      const opening = p.phase==='order' ? p.openingRolls[i] : null
-      const bot = opponents[i]
-      const strategy = bot?.active ? bot.label : 'Built-in · offline'
-      const isBot = s.local && (watch || i !== s.me)
-      return `<button class="seat ${active ? 'active' : ''}" style="--player:${colors[i]}" data-do="profile" data-id="${i}" aria-label="${name(i)} portfolio${isBot ? ' · ' + html(strategy) : ''}">
-    ${avatar(i)}<div class="who"><div><span class="rank">${rank?rank+'.':opening?.length?'⚄ '+opening.at(-1):''}</span><strong>${name(i)}</strong>${isBot ? '<span class="bot">' + (bot?.active ? 'AI' : 'BOT') + '</span>' : !s.local && i === s.me ? '<span class="bot">YOU</span>' : ''}${person.locked ? I('lock-keyhole', 14) : ''}</div>
-    ${person.out ? '<small class="retired">'+(person.out==='bankrupt'?'Bankrupt':'Resigned')+'</small>' : bot ? `<small class="model-name" title="${html(strategy)}">${html(strategy)}</small>` :
-      `<small>${I('layers', 14)} ${holdings} ${holdings === 1 ? 'property' : 'properties'}</small>`}</div>
-    <div class="amount">${money(person.balance)}${active ? '<small>' + (mine() ? 'Your turn' : watch ? 'Active' : 'Playing') + '</small>' : ''}</div>
+      const holdings = p.tiles.filter((t, id) => sharesOf(p, id, i) > 0).length
+      return `<button class="seat ${active ? 'active' : ''}" style="--player:${colors[i]}" data-do="profile" data-id="${i}" aria-label="${name(i)} portfolio">
+    ${avatar(i)}<div class="who"><div><strong>${name(i)}</strong>${s.local && i !== s.me ? '<span class="bot">AI</span>' : !s.local && i === s.me ? '<span class="bot">YOU</span>' : ''}${person.locked ? I('lock-keyhole', 14) : ''}</div>
+    <small>${I('layers', 14)} ${holdings} ${holdings === 1 ? 'property' : 'properties'}</small></div>
+    <div class="amount">${money(person.balance)}${active ? '<small>' + (i === s.me ? 'Your turn' : 'Playing') + '</small>' : ''}</div>
     </button>`
     })
     .join('')
   $('#bank').innerHTML =
     `<button data-do="bank">${I('landmark', 18)}Bank<span class="grow"></span>${money(p.bank)}</button>`
+  $('.tabs').classList.toggle('chat-enabled', !!s.social)
   $('.tabs').innerHTML = [
     ['activity', 'Activity', 'history'],
     ['holdings', 'Portfolio', 'wallet'],
+    ['shares', 'Shares', 'chart-pie'],
+    ...(s.social ? [['chat', 'Chat', 'messages-square']] : []),
   ]
     .map(([id, label, ic]) => btn(id, label, ic, tab === id ? 'chosen' : ''))
     .join('')
@@ -350,7 +321,7 @@ function panels() {
     .map((t) => {
       let symbol = t.includes('rolled')
         ? 'dices'
-        : t.includes('auction') || t.includes(' bid ')
+        : t.includes('auction') || t.includes(' bid ') || t.includes('IPO')
           ? 'gavel'
           : t.includes('drew')
             ? 'sparkles'
@@ -363,37 +334,49 @@ function panels() {
                   : 'layers'
       return [symbol, html(t)]
     })
-  const turns = p.phase === 'order' ? '' :
+  let turns =
     p.phase === 'roll'
       ? mine()
         ? 'Your turn. Roll the dice!'
         : name(p.actor) + ' is up next.'
       : ''
-  if (turns && !s.finished) log.unshift(['dices', turns, colors[p.actor]])
+  if (turns && !s.finished && !(s.local && !s.evidence?.sequence))
+    log.unshift(['dices', turns, colors[p.actor]])
   if (p.round === 1)
     log.push([
       'flame',
       `<strong style="color:${g.color}">${g.name}</strong> earns 50% more rent this round.`,
       g.color,
     ])
-  log.push(['rocket', `All ${p.players.length} players started at Genesis.`, '#ae9aff'])
-  $('#feed').innerHTML =
-    tab === 'activity'
-      ? log
-          .map(
-            ([ic, t, col]) =>
-              `<div class="log"><i style="--ink:${col || '#a79ed2'}">${I(ic, 16)}</i><span>${t}</span></div>`,
-          )
-          .join('')
-      : holdings(watch ? p.actor : s.me, true)
-  $('#feed').scrollTop = 0
+  log.push(['rocket', `All ${p.players.length} players started at Block Reward.`, '#ae9aff'])
+  $('#feed').classList.toggle('chats', tab === 'chat')
+  if (tab === 'chat' && s.social) s.social.mount($('#feed'))
+  else
+    $('#feed').innerHTML =
+      tab === 'activity'
+        ? log
+            .map(
+              ([ic, t, col]) =>
+                `<div class="log"><i style="--ink:${col || '#a79ed2'}">${I(ic, 16)}</i><span>${t}</span></div>`,
+            )
+            .join('')
+        : tab === 'shares'
+          ? sharesTab()
+          : holdings(s.me, true)
+  if (tab === 'activity' && s.local && !s.evidence?.sequence)
+    $('#feed').insertAdjacentHTML(
+      'afterbegin',
+      satoshi('Roll the dice. Own all three networks of a color to stake.'),
+    )
+  if (tab !== 'chat') $('#feed').scrollTop = 0
+  refreshSocial(s)
   const st =
     s.room?.status === 'lobby'
       ? 'Awaiting ante'
       : s.deadline
         ? 'Response window'
         : s.finished
-          ? s.funded && !['settled', 'cancelled'].includes(s.room?.status)
+          ? (s.funded || s.earn) && !['settled', 'cancelled'].includes(s.room?.status)
             ? 'Exit signed'
             : 'Game settled'
           : !s.local && !s.connected
@@ -403,53 +386,197 @@ function panels() {
     `<button data-do="proof">${I('shield-check', 19)}<span>${st}</span><code>#${String(s.evidence?.sequence || 0).padStart(3, '0')}</code>${I('chevron-right', 17)}</button>${btn('exit', 'Exit', 'log-out', 'exit')}`
 }
 function holdings(i, small = false) {
-  const owns = BOARD.filter((t) => view.tiles[t.id].shares ? view.tiles[t.id].shares[i]>0 : view.tiles[t.id].owner === i)
+  const owns = BOARD.filter((t) => sharesOf(view, t.id, i) > 0)
   if (!owns.length)
-    return `<div class="empty">${I('layers-3', 29)}<strong>No properties yet</strong><span>Buy a property when you land on it, or win one at auction.</span></div>`
+    return `<div class="empty">${I('layers-3', 29)}<strong>No properties yet</strong><span>Buy an asset, win an auction or buy shares.</span></div>`
   return owns
-    .map((t) =>
-      tileButton(
+    .map((t) => {
+      const d = view.tiles[t.id]
+      const earning = splitShares(view, t.id, rent(view, t.id))[i]
+      const marker = d.level
+        ? `<b class="stake-pill">${I(d.level === 5 ? 'building-2' : 'box', 14)}${d.level === 5 ? 'Hub' : d.level}</b>`
+        : ''
+      return tileButton(
         t,
-        view.tiles[t.id].shares ? view.tiles[t.id].shares[i]+' shares' : view.tiles[t.id].mortgaged
-          ? 'Mortgaged'
+        d.shares
+          ? `<b>${d.shares[i]}%</b> · ${money(earning)}`
           : t.kind === 'property'
-            ? (view.tiles[t.id].level
-                ? `<b class="stake-pill">${I('coins', 13)}${view.tiles[t.id].level}</b>`
-                : '') +
-              'Rent ' +
-              money(rent(view, t.id))
+            ? marker + 'Rent ' + money(earning)
             : 'Fee ' + feeText(t, i),
-      ),
-    )
+      )
+    })
     .join('')
 }
+function sharesTab() {
+  const s = view,
+    me = session.me
+  const listed = BOARD.filter((t) => s.tiles[t.id].owner >= 0 && s.tiles[t.id].shares)
+  const candidates = BOARD.filter(
+    (t) => t.kind === 'property' && s.tiles[t.id].owner === me && !s.tiles[t.id].shares,
+  )
+  const ready = candidates.filter((t) => canIPO(s, t.id, me))
+  const rest = candidates.filter((t) => !ready.includes(t))
+  const section = (label, items, describe) =>
+    items.length
+      ? `<div class="list-name">${label}</div>` +
+        items.map((t) => tileButton(t, describe(t))).join('')
+      : ''
+  let rows =
+    section('Ready to list', ready, (t) => '<b class="eligible">Start IPO</b>') +
+    section('Public networks', listed, (t) => sharesOf(s, t.id, me) + '% held')
+  if (!listed.length && !ready.length)
+    rows += `<div class="ipo-note">${I('chart-pie', 20)}<div><strong>Unlock an IPO</strong><p>Operate a complete color set and stake at least one node on each network.</p></div></div>`
+  rows += section('Private networks', rest, (t) => `${developed(t, me)} of 3 built`)
+  if (session.local && !s.ipoUsed && !candidates.length && !listed.length)
+    rows += btn('tryIPO', 'Try IPO practice', 'play', 'wide')
+  return rows
+}
+function developed(t, seat) {
+  return BOARD.filter(
+    (v) => v.group === t.group && view.tiles[v.id].owner === seat && view.tiles[v.id].level > 0,
+  ).length
+}
+function stakingPanel(t, d, can) {
+  const { id } = t,
+    next = stakeCost(view, id, d.owner)
+  const held = ownedInSet(view, id, d.owner)
+  const missing = BOARD.filter((other) => other.group === t.group && !held.includes(other))
+    .map((other) => other.name)
+    .join(' and ')
+  const hub = d.level === 5
+  const rate = hub ? 0 : d.level === 4 ? 1.75 : 0.75
+  const tier = hub ? 'Validator hub' : d.level + ' / 4 nodes'
+  const slots = [1, 2, 3, 4, 5]
+    .map(
+      (i) =>
+        `<i class="${i <= d.level ? 'full' : ''} ${i === 5 ? 'hub' : ''}">${I(i === 5 ? 'building-2' : 'box', 15)}</i>`,
+    )
+    .join('')
+  const detail = hub
+    ? 'Maximum level · Four nodes converted to one hub.'
+    : missing
+      ? `<div class="stake-lock">${I('lock-keyhole', 16)}<div><b>Building locked · ${held.length}/3 fully owned</b><br>${session.me === d.owner ? 'You need' : 'The operator needs'} 100% of ${missing} to build.</div></div>`
+      : `${d.level === 4 ? 'Hub' : 'Next node'} raises rent to ${money(rent(view, id) + rate * t.rent)} (+${money(rate * t.rent)})`
+  const locked = sharesOf(view, id, d.owner) < 100
+  const verb = d.level === 4 ? 'Build hub' : 'Stake node'
+  const controls =
+    (can('stake') ? btn('stake', verb + ' ◈ ' + next, '', 'primary', `data-id="${id}"`) : '') +
+    (can('unstake')
+      ? btn('unstake', 'Unstake +◈ ' + unstakeValue(view, id), '', '', `data-id="${id}"`)
+      : '')
+  return `<section class="stakes">
+ <div class="stake-head"><b>${tier}</b>${slots}</div>
+ <div class="stake-income">${detail}</div>
+ ${controls ? '<div class="stake-buttons">' + controls + '</div>' : ''}
+ <small>${money(totalStaked(view, id))} staked · ${locked ? 'Only a 100% holder can unstake.' : 'Unstaking returns 80% of each stake.'}</small></section>`
+}
+function allocationBar(weights) {
+  return `<div class="allocation">${weights.map((v, i) => (v ? `<span style="flex:${v};background:${colors[i]}"></span>` : '')).join('')}</div>`
+}
+function equityPanel(t, d, can) {
+  const { id } = t,
+    me = session.me
+  if (!d.shares) {
+    if (d.owner !== me) return ''
+    const n = developed(t, me)
+    const info =
+      n < 3
+        ? 'Operate all three networks and build a node on each.'
+        : view.ipoUsed
+          ? 'One IPO attempt per turn.'
+          : can('ipo')
+            ? 'Auction part of this network for credits.'
+            : 'Open an IPO during your management phase.'
+    return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>Initial public offering</b><small>${n}/3 built</small></div><small>${info}</small>
+  ${can('ipo') ? btn('prepareIPO', 'Start IPO', 'gavel', 'wide', `data-id="${id}"`) : ''}</section>`
+  }
+  const payouts = splitShares(view, id, rent(view, id))
+  return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>100 shares issued</b><small>1% per share</small></div>
+ ${allocationBar(d.shares)}
+ <div class="dividend labels"><span>Holder</span><span>Shares</span><span>Rent split</span></div>
+ ${d.shares.map((q, i) => (q ? `<div class="dividend"><strong><i style="background:${colors[i]}"></i>${name(i)}</strong><b>${q}</b>${money(payouts[i])}</div>` : '')).join('')}
+ <div class="trade-buttons">
+ ${can('buyShares') ? btn('requestLot', 'Buy shares', '', '', `data-id="${id}"`) : ''}
+ ${can('sellShares') ? btn('offerLot', 'Sell shares', '', '', `data-id="${id}"`) : ''}
+ </div></section>`
+}
+function lotForm(id, action) {
+  const t = BOARD[id],
+    me = session.me,
+    ipo = action === 'ipo',
+    buy = action === 'buyShares'
+  const moves = legalActions(view).filter((a) => a.id === id && a.type === action)
+  if (!mine() || !moves.length) throw Error('This action is unavailable.')
+  const selection = ipo
+    ? ''
+    : `<label>${buy ? 'Seller' : 'Buyer'}<select id="counterparty">${moves.map((a) => `<option value="${a.to}">${name(a.to)} · ${sharesOf(view, id, a.to)} shares · ◈ ${view.players[a.to].balance}</option>`).join('')}</select></label>`
+  modal(
+    'lot',
+    ipo ? 'Initial public offering' : buy ? 'Buy shares' : 'Sell shares',
+    `<div class="feature">${glyph(id, 56)}<div><h3>${t.name}</h3><span>${GROUPS[t.group].name} · ◈ ${rent(view, id)} rent</span></div></div>
+ ${selection}
+ <div class="fields"><label>Shares (1% each)<input id="quantity" type="number" min="1" step="1"></label><label>${ipo ? 'Opening bid' : 'Offer price'} for lot<input min="1" type="number" id="lotPrice" step="1"></label></div>
+ <input type="range" aria-label="Share percentage" id="lotSlider" min="1" step="1">
+ <div class="lot-output" id="lotOutput"></div>
+ <p>${ipo ? 'You keep the proceeds and remain the operator. A winning bid locks construction across this color until you buy back all shares. If nobody bids, no shares are issued.' : 'The other player must accept. Payment and ownership change together. You need 100% of the entire set to build.'} Only a 100% holder can unstake or sell the entire network.</p>
+ ${btn(action, ipo ? 'Open auction' : buy ? 'Send buy offer' : 'Send sale offer', ipo ? 'gavel' : 'arrow-left-right', 'primary wide', `data-id="${id}"`)}
+ ${btn('tile', 'Back to ' + t.name, 'chevron-left', 'wide quiet', `data-id="${id}"`)}`,
+  )
+  const counter = $('#counterparty'),
+    qty = $('#quantity'),
+    slider = $('#lotSlider'),
+    price = $('#lotPrice')
+  const submit = $('dialog [data-do="' + action + '"]')
+  let manual = false
+  function update(reset = false) {
+    const other = ipo ? -1 : Number(counter.value)
+    const seller = buy ? other : me
+    const buyer = buy ? me : other
+    const max = ipo ? 99 : sharesOf(view, id, seller)
+    const limit = ipo ? view.players.length * 1000 : view.players[buyer].balance
+    if (reset) {
+      qty.value = Math.min(25, max)
+      manual = false
+    }
+    slider.max = qty.max = max
+    price.max = limit
+    const number = Number(qty.value)
+    slider.value = number
+    if (!manual)
+      price.value = Math.max(1, Math.min(limit, Math.ceil((sellValue(view, id) * number) / 100)))
+    const ok = qty.value && price.value && qty.validity.valid && price.validity.valid
+    submit.disabled = !ok
+    if (!ok) {
+      $('#lotOutput').textContent =
+        `Choose 1–${max} whole shares and a total price of ◈ 1–${limit}.`
+      return
+    }
+    const amount = Number(price.value)
+    const after = sharesOf(view, id, me) + (buy ? number : -number)
+    const intro = ipo
+      ? 'Opening bid for ' + number + '%'
+      : (buy ? 'You pay for ' : 'You receive for ') + number + '%'
+    $('#lotOutput').innerHTML =
+      row(intro, money(amount)) +
+      row('Your ownership after sale', after + '%') +
+      `<div class="allocation"><span style="flex:${after};background:${colors[me]}"></span><span style="flex:${100 - after};background:#514d76"></span></div>` +
+      row('Your approximate rent share', money(Math.round((rent(view, id) * after) / 100)))
+  }
+  if (counter) counter.onchange = () => update(true)
+  slider.oninput = () => {
+    qty.value = slider.value
+    update()
+  }
+  qty.oninput = () => update()
+  price.oninput = () => {
+    manual = true
+    update()
+  }
+  update(true)
+}
+
 function tileButton(t, txt) {
   return `<button class="tile-link" data-do="tile" data-id="${t.id}">${glyph(t.id, 32)} <strong>${t.name}</strong>${t.kind === 'property' ? `<i class="set-dot" style="background:${GROUPS[t.group].color}"></i>` : ''}<span>${txt}</span>${I('chevron-right', 16)}</button>`
-}
-function auctionCard(p, actions, status) {
-  const a = p.auction, t = BOARD[a.id], group = GROUPS[t.group]
-  const ipo = a.kind === 'ipo'
-  const count = activeInSet(p, t, p.actor)
-  const projected = group
-    ? t.rent * (1 + (count === 2 ? 1 : count === 1 ? 0.25 : 0) + (p.hotGroup === t.group ? 0.5 : 0))
-    : t.fees[Math.min(count, t.fees.length - 1)]
-  const stat = (label, amount) => `<div><dt>${label}</dt><dd>${amount}</dd></div>`
-  const fee = t.kind === 'pool' ? projected + '× roll' : money(projected)
-  const schedule = group
-    ? `Base rent ${money(t.rent)} · Two in set +25% · Full set +100%`
-    : t.kind === 'pool' ? '1 pool: 3× dice total · Both pools: 8× dice total'
-      : '1–4 exchanges: ' + t.fees.map(num).join(' / ') + ' credits per visit'
-  const bid = a.bidder < 0 ? 'Opening bid' : 'Next bid'
-  const details = ipo
-    ? `<p class="lot-details">${name(a.seller)} is offering ${a.shares} of 100 shares. The lot receives ${a.shares}% of rent and liquidation proceeds.</p>`
-    : `<p class="lot-details">${schedule}</p>`
-  const lotTitle = ipo ? `IPO · ${a.shares}% share lot` : 'Property auction'
-  return `<section class="auction-card" aria-label="${lotTitle}" style="--lot-color:${group?.color || '#8ee4d3'}">
-    <div class="lot-head">${glyph(t.id, 46)}<div><small>${lotTitle}</small><h3>${html(t.name)}</h3><span>${group ? html(group.name + ' · ' + t.symbol) : t.kind === 'pool' ? 'Mining pool' : 'Exchange'}</span></div></div>
-    <dl class="lot-stats">${stat(ipo ? 'Network price' : 'List price', money(t.price))}${stat(ipo ? 'Network rent' : group ? 'Bidder’s rent' : 'Bidder’s fee', ipo ? money(rent(p,t.id)) : fee)}${stat(bid, money(minBid(p)))}</dl>
-    ${details}
-    <footer><p>${a.bidder < 0 ? 'No bids yet' : name(a.bidder) + ' leads at ' + money(a.bid)} · ${status || name(p.actor) + ' to bid'}</p><div class="actions">${actions}</div></footer>
-  </section>`
 }
 function decision() {
   const s = session,
@@ -460,11 +587,10 @@ function decision() {
   let output = '',
     extra = '',
     title = ''
-  area.dataset.phase=p.phase
   const onTurn = mineNow ? 'Your turn' : name(p.actor) + '’s turn'
   const act = (t, label, ic, cls = 'primary') => btn(t, label, ic, cls, can(t) ? '' : 'disabled')
   if (moving) {
-    area.innerHTML = `<div class="turn quiet-turn">Rolling…</div>`
+    area.innerHTML = `<div class="turn quiet-turn"><span>Rolling…</span><b>Rocket to the Moon</b></div>`
     return
   }
   if (s.finished || p.phase === 'over' || s.deadline || s.recovery || !s.state) {
@@ -476,7 +602,7 @@ function decision() {
           : p.phase === 'over'
             ? p.winner === null
               ? 'Tie game'
-              : !watch && s.me === p.winner
+              : s.me === p.winner
                 ? 'You won!'
                 : name(p.winner) + ' won!'
             : s.recovery
@@ -491,76 +617,74 @@ function decision() {
   } else if (s.exitVotes?.some(Boolean)) {
     title = s.exitVotes[s.me] ? 'Exit requested' : 'Peer requested exit'
     output = btn('exit', 'Review payouts', 'hand-coins', 'primary')
-  } else if (s.paused) {
-    title='Game paused'
-    output='<div class="waiting">Clocks are stopped</div>'
-  } else if (watch) {
-    const event = { order:'opening roll', buy: 'purchase', auction: 'auction', offer: 'offer', end: 'manage', roll: 'roll' }[p.phase]
-    title = (watch.moves ? '' : 'Paused · ') + name(p.actor) + ' · ' + event
-    output = watch.moves
-      ? btn('ai-pause', 'Pause', 'pause', 'secondary')
-      : btn('ai-step', 'Step', 'step-forward', 'secondary') + btn('ai-round', 'Run round', 'play', 'primary')
   } else if (!mineNow) {
-    title = onTurn
-    output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${html({ order:'Rolling for order', buy: 'Considering a purchase', auction: 'Considering bid', offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])} <b>•••</b></div>`
+    title =
+      p.auction?.kind === 'ipo'
+        ? 'IPO · ' +
+          (p.auction.bidder < 0
+            ? 'Opening bid ◈ ' + p.auction.price
+            : name(p.auction.bidder) + ' bid ◈ ' + p.auction.bid)
+        : onTurn
+    output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${html({ buy: 'Considering a purchase', auction: (p.auction?.kind === 'ipo' ? p.auction.shares + '% IPO · ' : 'Bidding on ') + BOARD[p.auction?.id]?.name, offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])} <b>•••</b></div>`
     if (s.local)
       output += ctrl(
         'fast',
         fast ? 'Normal computer turns' : 'Quick computer turns',
         fast ? 'play' : 'fast-forward',
       )
-  } else if (p.phase === 'order') {
-    title = p.openingRolls[p.actor].length ? 'Tie · roll again' : 'Roll for order · highest starts'
-    output = act('roll', 'Roll dice', 'dices', 'primary roll')
   } else if (p.phase === 'roll') {
-    title = p.doubles ? (p.doubles===2?'Two doubles · one more sends you to jail':'Doubles · roll again') : p.players[p.turn].locked ? 'Locked · roll even to move' : onTurn
+    title = p.players[p.turn].locked ? 'Locked · roll even to move' : onTurn
     output = act('roll', 'Roll dice', 'dices', 'primary roll')
-    if (can('bail')) output += act('bail', 'Unlock Ψ 25', 'lock-keyhole-open', 'secondary')
+    const ready = legalActions(p).find((a) => a.type === 'ipo')
+    if (ready && !can('bail')) output += btn('readyIPOs', 'Start IPO', 'gavel', 'secondary')
+    if (can('bail')) output += act('bail', 'Unlock ◈ 25', 'lock-keyhole-open', 'secondary')
   } else if (p.phase === 'buy') {
     const t = BOARD[p.players[p.actor].position]
     title =
       t.kind === 'property'
-        ? `${t.name} <span>·</span> Rent Ψ ${rent(p, t.id)}`
+        ? `${t.name} <span>·</span> Rent ◈ ${rent(p, t.id)}`
         : `${t.name} <span>·</span> ${t.kind === 'pool' ? 'Mining pool' : 'Exchange'} · ${t.fees[activeInSet(p, t, s.me)]}${t.kind === 'pool' ? '× roll' : ' fee'}`
     output =
-      act('buy', 'Buy Ψ ' + t.price, 'shopping-cart') +
+      act('buy', 'Buy ◈ ' + t.price, 'shopping-cart') +
       act('auction', 'Auction', 'gavel', 'secondary')
   } else if (p.phase === 'auction') {
+    const a = p.auction
+    title =
+      (a.kind === 'ipo' ? a.shares + '% of ' : '') +
+      BOARD[a.id].name +
+      ' · ' +
+      (a.bidder < 0 ? 'Opening bid' : name(a.bidder) + ' bid ◈ ' + a.bid)
     if (can('bid'))
       output +=
         `<input aria-label="Bid amount" id="bid" type="number" min="${minBid(p)}" max="${p.players[p.actor].balance}" value="${minBid(p)}">` +
         act('bid', 'Bid', 'gavel')
     output += act('pass', 'Pass', '', 'secondary')
   } else if (p.phase === 'offer') {
-    const request=p.offer.type==='request'
-    output = (request?'':act('accept','Accept','handshake')) +
-      (request||p.managed<8 ? btn('counter',request?'Make offer':'Counter','','secondary') : '') +
-      act('decline',p.tradeQueue?'Pass':'Decline','','secondary')
+    const o = p.offer
+    const buyback = o.type === 'buyShares'
+    title =
+      name(o.from) +
+      (buyback ? ' wants to buy ' : ' offers ') +
+      (o.shares ? o.shares + '% of ' : '') +
+      BOARD[o.id].name
+    output =
+      act('accept', (buyback ? 'Sell for ◈ ' : 'Buy ◈ ') + o.price, 'handshake') +
+      act('decline', 'Decline', '', 'secondary')
   } else {
     title = p.card ? html(p.card.title) : html(p.log.at(-1))
     if (p.card) extra = btn('card', 'View card', 'sparkles', 'secondary')
     const here = p.players[p.actor].position
-    if (
-      !extra &&
-      BOARD[here].kind === 'property' &&
-      p.tiles[here].owner === s.me &&
-      !p.tiles[here].mortgaged
-    )
-      extra = btn('tile', 'Staking', 'coins', 'secondary', `data-id="${here}"`)
-    output = act('end', p.doubles ? 'Take extra turn' : 'End turn', 'arrow-right') + extra
+    if (!extra && BOARD[here].kind === 'property' && p.tiles[here].owner === s.me)
+      extra = btn(
+        'tile',
+        stakeCost(p, here) ? 'Staking' : 'View set',
+        'coins',
+        'secondary',
+        `data-id="${here}"`,
+      )
+    output = act('end', 'End turn', 'arrow-right') + extra
   }
-  if (p.phase==='offer' && p.offer && s.state && !s.paused && !s.finished && !s.deadline && !s.recovery &&
-      (s.local || s.connected) && !s.exitVotes?.some(Boolean)) {
-    area.innerHTML=offerCard(p,output)
-    tick()
-    return
-  }
-  if (!s.paused && p.phase === 'auction' && p.auction && s.state && !s.finished && !s.deadline && !s.recovery &&
-      (s.local || s.connected) && !s.exitVotes?.some(Boolean)) {
-    area.innerHTML = auctionCard(p, output, watch && !watch.moves ? 'Paused' : '')
-    return
-  }
-  const turn = ['order','roll'].includes(p.phase) && !s.finished && !s.deadline && !s.recovery
+  const turn = p.phase === 'roll' && !s.finished && !s.deadline && !s.recovery
   area.innerHTML = `<div class="turn ${turn ? 'is-turn' : ''}" style="--turn:${colors[p.actor]}">${title}</div><div class="actions">${output}</div>`
 }
 function draw() {
@@ -569,73 +693,35 @@ function draw() {
   panels()
   decision()
 }
-function pauseWatch() {
-  if (!watch?.moves) return
-  clearTimeout(botTimer)
-  watch.moves = 0
-  decision()
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pauseWatch()
-})
-
-function mayRun() {
-  return session?.local && !session.paused && !session.finished && !session.deadline && !session.busy &&
-    !page && !moving && !working && view.phase !== 'over' && !mine() &&
-    (!watch || (watch.moves > 0 && !document.hidden))
-}
 function schedule() {
   clearTimeout(botTimer)
-  if (!mayRun() || (botTask && !botTask.action)) return
-  const s = session, move = view
-  botTimer = setTimeout(async () => {
-    if (s !== session || view !== move || !mayRun()) return
-    try {
-      // The actor can differ from the player whose turn it is, notably
-      // in auctions and trades. A paused move retains its answer so
-      // resuming never issues a second paid request for that choice.
-      if (!botTask) {
-        const task = botTask = {}
-        const bot = opponents[move.actor]
-        const action = bot
-          ? await selectBot(move, botAction, bot, 45000)
-          : await selectBot(move, botAction, opponents.length ? null : undefined)
-        if (task !== botTask) return
-        task.action = action
-      }
-      if (s !== session || view !== move || !mayRun()) return
-      const action = botTask.action
-      botTask = undefined
-      if (watch && (watch.moves===1 || move.phase!=='order')) watch.moves--
-      if (action) await play(action)
-    } catch (e) {
-      if (s === session) {
-        botTask = undefined
-        pauseWatch()
+  if (
+    !session?.local ||
+    session.finished ||
+    session.deadline ||
+    page ||
+    moving ||
+    working ||
+    view.phase === 'over' ||
+    mine()
+  )
+    return
+  const s = session,
+    move = view
+  botTimer = setTimeout(
+    async () => {
+      if (s !== session || page || view !== move || moving) return
+      try {
+        const action = await selectBot(move, botAction)
+        if (s === session && action && view === move && !page) await play(action)
+      } catch (e) {
         error(e)
       }
-    }
-  }, fast ? 95 : view.phase === 'buy' ? 720 : 400)
+    },
+    fast ? 95 : view.phase === 'buy' ? 720 : 400,
+  )
 }
-function closeOpponents() {
-  banter?.disable()
-  banter = undefined
-  for (const bot of opponents) bot?.close()
-  opponents = []
-  botTask = undefined
-}
-function replace(s, models, strategy = 'offline') {
-  closeOpponents()
-  watch = strategy === 'watch' && s.local ? { moves: 0 } : undefined
-  if (strategy === 'learned' && s.local) {
-    opponents = s.names.map((_, i) => i === s.me ? undefined : learnedBot)
-  } else if (models && s.local && hasHomeAI()) {
-    opponents = models.map((model, i) => model ? homeOpponent(model, reason => {
-      if (session !== s) return
-      panels()
-      toast((reason === 'context' ? 'Full history exceeds the model limit. ' : 'AI unavailable. ') + s.names[i] + ' will use the built-in strategy.')
-    }, undefined, i) : undefined)
-  }
+function replace(s) {
   clearTimeout(botTimer)
   if (session && session !== s) session.close()
   if (lobby === s) lobby = null
@@ -644,19 +730,39 @@ function replace(s, models, strategy = 'offline') {
     lobby = null
   }
   session = s
-  if (s.local && !watch) banter = tableBanter(s,models,strategy==='ai' && !!$('#live-banter')?.checked,i=>opponents[i]?.active)
-  unread=false
+  board.reset?.()
   moving = false
   working = false
   queued = Promise.resolve()
-  tab = 'activity'
+  tab = s.social ? 'chat' : s.preset === 'ipo' ? 'shares' : 'activity'
   view = s.state || createGame(s.names, s.maxRounds)
   closeDialog()
   draw()
   schedule()
 }
+// Release an idle data channel promptly when this tab is leaving.
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) {
+    closeLocalSetup()
+    lobby?.close()
+    session?.close()
+    invites?.close()
+    groups?.close()
+  } else {
+    lobby?.social?.leave()
+    session?.social?.leave()
+  }
+})
 function changed(s, event) {
+  if (event === 'work') {
+    if (s === session) {
+      powerStatus()
+      if (page === 'exit' && !moving) rewardSettlement()
+    }
+    return
+  }
   if (event === 'error') {
+    if (s === connecting) return failIntroduction(s.error)
     error(s.error)
     return
   }
@@ -664,31 +770,21 @@ function changed(s, event) {
     if (event === 'start') {
       replace(s)
       sound('turn')
-    } else if (page === 'lobby' && (s.ready || s.accepted[s.me])) lobbyPage()
+    } else if (
+      (page === 'lobby' || page === 'connect') &&
+      (s.ready || s.connectionLost || s.accepted[s.me])
+    )
+      lobbyPage()
     else if (page === 'lobby' && $('#connection')) $('#connection').textContent = s.status
     return
   }
   if (s !== session) return
-  if (event==='clock'||event==='chat') {
-    if(event==='chat'){
-      const last=s.messages.at(-1)
-      if(page==='chat')chatLog()
-      else if(last?.seat!==s.me){unread=true;toast('New table message')}
-    }
-    tableTools()
-    if(s.paused)clearTimeout(botTimer)
-    if(s.paused || !$('#bid')) decision()
-    schedule()
-    return
-  }
   const state = s.state,
     action = s.lastAction
   queued = queued
     .then(async () => {
       if (s !== session) return
       if (event === 'move') {
-        if (['trade','resign','ipo'].includes(page)) closeDialog()
-        if(state.phase==='offer' && state.actor===s.me && !watch && !['exit','dispute','new'].includes(page) && dialog.open) closeDialog()
         previous = view
         if (action.type === 'roll') {
           moving = true
@@ -696,20 +792,41 @@ function changed(s, event) {
           await board.roll(
             previous,
             state,
-            speed * (s.local && (watch || previous.actor !== s.me) ? (fast ? 0.14 : 0.67) : 1),
+            speed * (s.local && previous.actor !== s.me ? (fast ? 0.14 : 0.67) : 1),
           )
           if (s !== session) return
           moving = false
-        } else if (['buy', 'accept', 'stake', 'unstake', 'bid'].includes(action.type)) sound('buy')
+        } else if (['buy', 'accept', 'stake', 'unstake', 'bid', 'ipo'].includes(action.type))
+          sound('buy')
         view = state
-        if (watch && previous.round !== state.round) watch.moves = 0
+        if (action.type === 'roll') {
+          const mined = state.log
+            .slice(-5)
+            .find((line) => line.includes(' mined a block and earned '))
+          if (
+            mined &&
+            previous.players[previous.turn].position + state.dice[0] + state.dice[1] >= BOARD.length
+          )
+            toast(mined)
+        }
+        if (previous.auction?.kind === 'ipo' && !state.auction) {
+          const { id } = previous.auction
+          const d = state.tiles[id]
+          toast(
+            d.shares
+              ? BOARD[id].name + ' IPO complete · ' + (100 - d.shares[d.owner]) + ' shares sold'
+              : 'IPO closed with no bids',
+          )
+          tab = 'shares'
+        }
         draw()
         if (view.phase === 'over') {
           if (s.local) await s.exit()
           else settlement()
         } else if (view.card && action.type === 'roll' && mine()) showCard()
         else if (view.actor !== previous.actor && mine()) sound('turn')
-        if (page === 'profile' || page === 'tile') closeDialog()
+        if (page === 'profile' || page === 'tile' || page === 'lot' || page === 'listings')
+          closeDialog()
       } else {
         if (state && !moving) view = state
         draw()
@@ -728,7 +845,7 @@ function changed(s, event) {
     })
 }
 async function play(action) {
-  if (moving || working || session.busy || session.paused) throw Error('Wait until play resumes.')
+  if (moving || working || session.busy) return
   working = true
   try {
     await session.play(action)
@@ -737,28 +854,180 @@ async function play(action) {
     schedule()
   }
 }
-async function solo(count = 4, rounds = 0, ante = 1000, token = 'PSI', models, strategy, idleSeconds=savedIdle) {
+const homeCopy = {
+  ready: inOfflineFrame,
+  failed: false,
+  standalone: true,
+  async check() {
+    this.failed = false
+    paintOffline()
+    this.ready = await prepareHomeCopy().catch(() => false)
+    this.failed = !this.ready
+    paintOffline()
+  },
+}
+const screenMode = homeFrame
+  ? mountScreen($('#screenMode'), (active) => {
+      const button = $('#screenMode')
+      button.setAttribute('aria-pressed', String(active))
+      button.title = active ? 'Exit full screen' : 'Request full screen'
+      button.setAttribute('aria-label', button.title)
+      button.innerHTML = I(active ? 'minimize' : 'maximize', 18)
+    })
+  : null
+const offline = homeFrame ? homeCopy : offlineApp ? offlineController(paintOffline) : null
+let saveProblem = ''
+function saveFailed(message) {
+  saveProblem = message
+  paintOffline()
+  toast(message)
+}
+function paintOffline() {
+  const button = $('#offlineButton')
+  if (!button || !offline) return
+  button.dataset.ready = String(offline.ready)
+  const alert = saveProblem || offline.failed
+  const text = saveProblem
+    ? 'Save unavailable'
+    : offline.failed
+      ? 'Check offline play'
+      : !offline.ready
+        ? 'Preparing…'
+        : offline.waiting
+          ? 'Update ready'
+          : 'Offline ready'
+  const offer = !homeFrame && !offline.standalone && offline.ready && !alert
+  button.innerHTML =
+    I(
+      alert ? 'shield-alert' : offer ? 'download' : offline.ready ? 'badge-check' : 'loader-circle',
+      17,
+    ) +
+    '<span>' +
+    text +
+    '</span>' +
+    (offer ? '<b>Install</b>' : '')
+  button.classList.toggle('problem', !!alert)
+  button.title = text + (offer ? ' · Install Cryptopoly' : '')
+  button.setAttribute('aria-label', button.title)
+  if (page === 'offline') offlineInfo()
+}
+function offlineInfo() {
+  if (!offline) return
+  if (homeFrame) {
+    const status = offline.ready
+      ? 'Offline ready'
+      : offline.failed
+        ? 'Offline setup incomplete'
+        : 'Preparing offline play…'
+    const guide = inOfflineFrame
+      ? 'You’re playing in Home without a network connection. Return to Home when connected to use your account.'
+      : 'Install Home from its browser menu. Open Cryptopoly inside the installed Home app once while connected. When you are offline, open Home and choose Play Cryptopoly.'
+    modal(
+      'offline',
+      'Play offline in Home',
+      `<div class="connected">${I(offline.ready ? 'badge-check' : 'info')}${status}</div><p>${guide}</p>` +
+        (offline.failed ? btn('retryOffline', 'Retry setup', 'rotate-ccw', 'wide') : '') +
+        (saveProblem
+          ? warn(html(saveProblem))
+          : '<p>Home can reopen your last solo match on this device. Starting another solo game replaces it. Settling clears it.</p>') +
+        '<p>Play solo or choose New game → Host LAN or Join LAN for 2–4 people on your network. Offline tables use simulated credits. Wallets, account invitations and rewards require a connection.</p>' +
+        btn('close', 'Back to game', 'arrow-right', 'primary wide'),
+    )
+    return
+  }
+  const status = offline.ready
+    ? 'Offline ready'
+    : offline.failed
+      ? 'Offline setup incomplete'
+      : 'Preparing offline play…'
+  const ios =
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const safari =
+    /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent)
+  const instructions = ios
+    ? 'In Safari, choose Share → Add to Home Screen. Open the new app once while connected.'
+    : safari
+      ? 'In Safari, choose File → Add to Dock. Open the new app once while connected.'
+      : 'Choose Install Cryptopoly in the address bar or open your browser’s install menu.'
+  const installation = offline.canInstall
+    ? btn('install', 'Install Cryptopoly', 'download', 'primary wide')
+    : offline.standalone
+      ? ''
+      : '<p>' + instructions + '</p>'
+  modal(
+    'offline',
+    'Offline play',
+    `<div class="connected">${I(offline.ready ? 'badge-check' : 'info')}${status}</div>` +
+      (offline.ready
+        ? '<p>The board, all seven pieces, both decks, sounds and computer players are saved here. You can close the server and keep playing.</p>' +
+          installation
+        : offline.failed
+          ? warn(
+              'Unable to save the full game. Open this page directly over HTTPS or localhost, allow site storage and retry while connected.',
+            ) + btn('retryOffline', 'Retry setup', 'rotate-ccw', 'wide')
+          : '<p>Keep this window open while the game checks its files.</p>') +
+      (offline.waiting
+        ? '<p>Close all Cryptopoly practice windows and reopen the app to use the new version.</p>'
+        : '') +
+      '<h4>Saved on this device</h4>' +
+      (saveProblem
+        ? warn(html(saveProblem))
+        : '<p>Your current solo match saves after each signed move. Reopen here to resume. Starting a new game replaces it. Finishing or settling clears the save.</p>') +
+      '<p>Practice uses simulated tokens. Account invitations, voice, Wallet and PoWeR Play require the connected table.</p>' +
+      btn('close', 'Back to game', 'arrow-right', 'wide'),
+  )
+}
+async function resumeOrStart() {
+  if (!offline) return solo()
+  let restored
+  try {
+    restored = await protocol.restorePractice({ onChange: changed, onSaveError: saveFailed })
+  } catch {
+    // Preserve a blocked or incompatible save. Only an explicit New game
+    // should overwrite a checkpoint that the current rules cannot verify.
+    await solo(4, 12, 1000, 'CPL', undefined, false)
+    saveFailed('Could not open your saved game. Autosave is paused. Choose New game to replace it.')
+    return
+  }
+  if (!restored) return solo()
+  piece = restored.pieces[0]
+  replace(restored)
+  if (view.phase === 'over') await restored.exit()
+  else if (view.card && mine()) showCard()
+  else if (restored.legacyBoard)
+    toast('Resumed the original board. Signed state explains the exchange name changes.')
+  else if (restored.evidence.sequence) toast('Resumed your saved game · Round ' + view.round)
+}
+async function solo(
+  count = 4,
+  rounds = 12,
+  ante = 1000,
+  token = 'CPL',
+  preset,
+  autoSave = offlineApp || homeFrame,
+) {
+  if (offline) saveProblem = ''
   const s = await protocol.practice(
     {
-      names: castNames().slice(0, count).map((name, i) => i || strategy === 'watch' ? name : 'You'),
-      maxRounds: rounds, idleSeconds,
+      names: ['You', 'Nova', 'Atlas', 'Echo'].slice(0, count),
+      maxRounds: rounds,
+      ...(preset ? { preset } : {}),
       token,
       ante,
       piece,
+      autoSave,
     },
-    { onChange: changed },
+    { onChange: changed, onSaveError: saveFailed },
   )
-  replace(s, models, strategy)
+  replace(s)
+  if (offline) paintOffline()
 }
 
 function marketList() {
   const ordered = BOARD.filter((t) => t.kind === 'property').sort((a, b) => a.rank - b.rank)
-  let output = `<p class="intro">Each color connects three neighbors. Prices and base rents increase with market cap as you move clockwise from Genesis.</p><p>CoinGecko · ${SNAPSHOT} · 27 selected networks · USD</p>`
-  for (let i = 0; i < GROUPS.length; i++) {
-    const set = ordered.slice(i * 3, i * 3 + 3)
-    const g = GROUPS[set[0].group]
-    output += `<section class="market-group" style="--tint:${g.color}"><div><b>${g.name}</b><small>Market cap</small><small>Price</small></div>${set.map((t) => `<button class="market-row" data-do="tile" data-id="${t.id}"><div><b>#${t.rank}</b>${glyph(t.id, 28)}<strong>${t.name}</strong></div><span>${capLabel(t.cap)}</span>${money(t.price)}</button>`).join('')}</section>`
-  }
+  let output = `<p class="intro">Market cap ranks the 27 networks. Prices follow board position, with the pioneers together in violet and Bitcoin Cash beside Bitcoin in gold.</p><p>USD · ${SNAPSHOT} · CoinGecko, with Namecoin from CoinPaprika</p>`
+  output += `<section class="market-group" style="--tint:#bcadff"><div><b>Network</b><small>Market cap</small><small>Price</small></div>${ordered.map((t) => `<button class="market-row" data-do="tile" data-id="${t.id}" style="--color:${GROUPS[t.group].color}"><div><b>#${t.rank}</b>${glyph(t.id, 28)}<strong>${t.name}</strong></div><span>${capLabel(t.cap)}</span>${money(t.price)}</button>`).join('')}</section>`
   output +=
     '<p>Exchanges and mining pools have their own fee schedules and do not count toward color sets.</p>' +
     btn('tiles', 'View all 40 spaces', 'layout-grid', 'wide')
@@ -767,41 +1036,13 @@ function marketList() {
 function activeInSet(s, t, i) {
   if (i < 0) return 0
   return BOARD.filter(
-    (other) =>
-      other.kind === t.kind &&
-      other.group === t.group &&
-      s.tiles[other.id].owner === i &&
-      !s.tiles[other.id].mortgaged,
+    (other) => other.kind === t.kind && other.group === t.group && s.tiles[other.id].owner === i,
   ).length
 }
 function feeText(t, i) {
   if (t.kind === 'pool') return t.fees[Math.max(0, activeInSet(view, t, i) - 1)] + '× roll'
-  if (t.kind === 'exchange') return 'Ψ ' + t.fees[Math.max(0, activeInSet(view, t, i) - 1)]
-  return 'Ψ ' + rent(view, t.id)
-}
-function stakingPanel(t, d, can) {
-  const { id } = t,
-    unit = t.price / 2,
-    next = stakeCost(view, id)
-  const delta = (t.rent * 3) / 4
-  const income = d.mortgaged
-    ? 'Redeem to resume staking and rent.'
-    : d.level === 2
-      ? `Maximum boost · +${money(2 * delta)} rent per visit`
-      : `Next rent ${money(rent(view, id) + delta)} (+${money(delta)} per visit)`
-  const label = d.level ? money(totalStaked(view, id)) + ' staked' : 'Empty'
-  const slots = [1, 2]
-    .map((k) => `<i class="${k <= d.level ? 'full' : ''}">${I('coins', 17)}</i>`)
-    .join('')
-  return `<section class="stakes">
-     <div class="stake-head"><b>Staking · ${d.level}/2</b>${slots}<span>${label}</span></div>
-     <div class="stake-income">${income}</div>
-     <div class="stake-buttons">
-     ${can('stake') ? btn('stake', 'Stake Ψ ' + next, 'coins', 'primary', `data-id="${id}"`) : ''}
-     ${can('unstake') ? btn('unstake', 'Unstake +Ψ ' + unstakeValue(view, id), '', '', `data-id="${id}"`) : ''}
-     </div>
-     <small>Stake ${money(unit)} for +75% of base rent. Unstaking or selling returns 80% (${money(Math.floor(unit * 0.8))} per stake). Trades include stakes.</small>
-   </section>`
+  if (t.kind === 'exchange') return '◈ ' + t.fees[Math.max(0, activeInSet(view, t, i) - 1)]
+  return '◈ ' + rent(view, t.id)
 }
 function tilePage(id) {
   const s = session,
@@ -815,32 +1056,26 @@ function tilePage(id) {
   let content = `<div class="feature">${glyph(id, 65)}<div><h3>${t.name}</h3><span style="color:${group?.color || '#ad9cff'}">${group ? group.name + ' · ' + t.symbol : t.kind === 'exchange' ? 'Exchange' : t.kind === 'pool' ? 'Mining pool' : 'Special space'}</span></div></div>`
   if (isAsset(t)) {
     if (group) {
-      content += `<button data-do="markets" class="cap-stat"><span>Board #${t.rank} · ${capLabel(t.cap)} USD</span>${I('chevron-right', 16)}</button><small class="source">CoinGecko #${t.globalRank} worldwide · ${SNAPSHOT}${t.symbol === 'EOS' ? '<br>EOS uses the current network token, Vaulta (A).' : t.symbol === 'BTS' ? '<br>Latest BitShares quote on file · 2026-12-23' : ''}</small>`
+      content += `<button data-do="markets" class="cap-stat"><span>Cap rank #${t.rank} · ${capLabel(t.cap)} USD</span>${I('chevron-right', 16)}</button><small class="source">${t.source} #${t.globalRank} worldwide · ${SNAPSHOT}${t.symbol === 'EOS' ? '<br>EOS uses the current network token, Vaulta (A).' : t.symbol === 'BTS' ? '<br>Latest BitShares quote on file · 2026-12-23' : ''}</small>`
     } else content += '<p>' + html(t.description) + '</p>'
     const label = owned ? name(d.owner) : 'Available'
     content +=
-      row(d.shares?'Operator':'Owner', label) +
+      row(d.shares && owned ? 'Operator' : 'Owner', label) +
       row('List price', money(t.price)) +
-      row(
-        group ? 'Current rent' : 'Visitor fee',
-        d.mortgaged ? 'Paused' : group ? money(rent(p, id)) : feeText(t, d.owner),
-      )
-    if (d.shares && owned) {
-      content+='<h4>Shareholders</h4>'+d.shares.map((qty,i)=>qty?row(name(i),qty+'%'):'').join('')
-    }
-    if (mine() && !session.paused && ['roll','end','buy'].includes(p.phase) && p.managed<8) {
-      if(owned&&!d.mortgaged)content+=btn('trade',d.shares?'Trade shares':'Build a trade','arrow-left-right','wide',`data-id="${id}"`)
-      if(legalActions(p).some(m=>m.type==='ipo' && m.id===id))content+=btn('ipo','Open an IPO','gavel','primary wide',`data-id="${id}"`)
-    }
+      row(group ? 'Current rent' : 'Visitor fee', group ? money(rent(p, id)) : feeText(t, d.owner))
     const related = BOARD.filter((x) => x.kind === t.kind && x.group === t.group)
     content += row(
-      group ? 'Your active set' : t.kind === 'pool' ? 'Your active pools' : 'Your active exchanges',
+      group
+        ? 'Networks you operate'
+        : t.kind === 'pool'
+          ? 'Your active pools'
+          : 'Your active exchanges',
       activeInSet(p, t, s.me) + ' / ' + related.length,
     )
     if (t.kind === 'pool')
       content += row(
         'Fee on a roll of 7',
-        money(d.mortgaged ? 0 : t.fees[Math.max(0, activeInSet(p, t, d.owner) - 1)] * 7),
+        money(t.fees[Math.max(0, activeInSet(p, t, d.owner) - 1)] * 7),
       )
     if (group && p.hotGroup === t.group)
       content += `<p class="boost">${I('flame', 16)} 50% rent bonus this round</p>`
@@ -856,89 +1091,170 @@ function tilePage(id) {
       )
       .join('')}</div>`
     if (owned) {
-      if (group) content += stakingPanel(t, d, can)
-      content += row('Sale value', money(sellValue(p, id)))
-      if (d.mortgaged) content += row('Redemption cost', money(redeemCost(p, id)))
-      if (can('mortgage'))
-        content += btn(
-          'mortgage',
-          'Mortgage · receive Ψ ' + mortgageValue(p, id),
-          'landmark',
-          'wide',
-          `data-id="${id}"`,
-        )
-      if (can('redeem'))
-        content += btn(
-          'redeem',
-          'Redeem · pay Ψ ' + redeemCost(p, id),
-          'lock-keyhole-open',
-          'wide',
-          `data-id="${id}"`,
-        )
+      if (group)
+        content +=
+          (d.shares ? equityPanel(t, d, can) : '') +
+          stakingPanel(t, d, can) +
+          (!d.shares ? equityPanel(t, d, can) : '')
+      content += row(d.shares ? 'Total liquidation value' : 'Sale value', money(sellValue(p, id)))
+      if (d.shares)
+        content += row('Your liquidation share', money(splitShares(p, id, sellValue(p, id))[s.me]))
       if (can('sell'))
         content += btn(
           'sell',
-          'Sell to bank · Ψ ' + sellValue(p, id),
+          'Sell to bank · ◈ ' + sellValue(p, id),
           'hand-coins',
           'wide',
           `data-id="${id}"`,
         )
-      if (!moves.length && s.me === d.owner)
+      if (can('offer')) {
+        content +=
+          `<h4>Offer to a player</h4><div class="fields"><label>Buyer<select id="buyer">${moves
+            .filter((a) => a.type === 'offer')
+            .map(
+              (a) =>
+                `<option value="${a.to}">${name(a.to)} · ◈ ${p.players[a.to].balance}</option>`,
+            )
+            .join(
+              '',
+            )}</select></label><label>Price<input type="number" id="ask" min="1" value="${moves.find((a) => a.type === 'offer').price}"></label></div>` +
+          btn('offer', 'Send offer', 'arrow-left-right', 'wide', `data-id="${id}"`)
+      } else if (!moves.length && s.me === d.owner)
         content +=
           '<p>Manage this property during your turn, outside auctions and offers. Limit of eight changes per turn.</p>'
     } else if (mine() && p.phase === 'buy' && p.players[s.me].position === id)
       content += btn('close', 'Review purchase', 'shopping-cart', 'wide primary')
     else
       content += group
-        ? '<p>Land here to buy this network or send it to auction. Two active networks of the same color boost base rent by 25%. Holding all three doubles base rent. Add up to two stakes to earn an extra 75% of base rent per stake.</p>'
-        : '<p>Land here to buy or auction this property. You can sell, trade or mortgage it. Fees pause during a mortgage.</p>'
+        ? '<p>Land here to buy this network or send it to auction. Operating two networks of one color boosts base rent by 25%. Operating all three doubles it. Own 100% of all three to build nodes or a Validator Hub.</p>'
+        : '<p>Land here to buy or auction this property. You can sell or trade it. Only networks can issue shares.</p>'
   } else content += '<p>' + html(t.description) + '</p>'
+  if (t.cards) content += deckButton(t, 'See all nine ' + t.name + ' cards')
   modal('tile', 'Board space', content)
+}
+const decks = [...new Map(BOARD.filter((t) => t.cards).map((t) => [t.name, t])).values()]
+const events = decks.flatMap((t) => t.cards.map((card, index) => ({ t, index, card })))
+function deckButton(t, label) {
+  return btn(
+    'historyCards',
+    label,
+    'history',
+    'wide',
+    'data-id="' + events.findIndex((e) => e.t.name === t.name) + '"',
+  )
+}
+function cardArt(card) {
+  if (card.effect === 'moon')
+    return (
+      '<div class="flight-art"><i></i><img src="' +
+      board.avatars[3] +
+      '" width="106" height="106" alt="Rocket"></div>'
+    )
+  const figure = { crash: 6, 'chart-no-axes-column-increasing': 5 }[card.icon]
+  if (figure != null) return '<img class="event-figure" src="' + board.avatars[figure] + '" alt="">'
+  const pizza =
+    '<svg width="43" height="43" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11Q24 -1 41 11L24 43ZM11 17Q24 8 37 17"/><circle cx="20" cy="21" r="2"/><circle cx="27" cy="27" r="2"/></svg>'
+  return '<div class="event-badge">' + (card.icon === 'pizza' ? pizza : I(card.icon, 42)) + '</div>'
+}
+function cardFace(t, index, result) {
+  const card = t.cards[index]
+  const rule = cardRule(card)
+  const tone = ['loss', 'give', 'crash', 'lock'].includes(card.effect)
+    ? 'down'
+    : card.effect === 'moon'
+      ? 'lunar'
+      : 'up'
+  const variable = ['staking', 'crash', 'block'].includes(card.effect)
+  return `<article class="signal-card ${tone}-card">
+    <div class="card-line"><span>${t.name} · ${String(index + 1).padStart(2, '0')}/${String(t.cards.length).padStart(2, '0')}</span><span>${card.year}</span></div>
+    ${cardArt(card)}
+    <h3>${html(card.title)}</h3>
+    <p>${html(card.fact)}</p>
+    <div class="card-effect">${html(result || rule)}${result && variable ? '<small>' + html(rule) + '</small>' : ''}</div>
+  </article>`
 }
 function showCard() {
   const c = view.card
-  if (c)
-    modal(
-      'card',
-      c.title==='Double Spend Attack' ? 'Validator Jail' : 'Signal card',
-      `<div class="signal-card">${glyph(BOARD.find((x) => x.kind === 'event').id, 78)}<h3>${html(c.title)}</h3><p>${html(c.text)}</p></div>` +
-        btn('close', 'Continue', 'arrow-right', 'primary wide'),
-    )
+  if (!c) return
+  const t = BOARD[c.space]
+  modal(
+    'card',
+    t.name + ' card',
+    cardFace(t, c.index, c.text) + btn('close', 'Continue', 'arrow-right', 'primary wide'),
+  )
 }
+function historyCards(id) {
+  const { t, index } = events[id]
+  const start = id - index
+  const nav = (d, label, icon) =>
+    btn(
+      'historyCards',
+      label,
+      icon,
+      '',
+      `data-id="${start + ((index + d + t.cards.length) % t.cards.length)}"`,
+    )
+  const select = decks
+    .map((deck) =>
+      btn(
+        'historyCards',
+        deck.name,
+        deck.name === 'Chance' ? 'sparkles' : 'users-round',
+        deck === t ? 'current' : '',
+        `aria-pressed="${deck === t}" data-id="${events.findIndex((e) => e.t === deck)}"`,
+      ),
+    )
+    .join('')
+  modal(
+    'historyCards',
+    'Crypto history',
+    `<div class="card-nav deck-select">${select}</div>${cardFace(t, index)}<div class="card-nav">${nav(-1, 'Previous', 'chevron-left')}${nav(1, 'Next', 'chevron-right')}</div><p class="deck-note">Card preview · Credits are for gameplay. Bank rewards depend on available funds.</p>`,
+  )
+}
+
 function help() {
   modal(
     'help',
     'How to play',
     `
- <p class="intro">Each player starts with Ψ 1,000. Win by being the last player left. If you cannot cover a debt after emergency financing, you are bankrupt. You can resign on your move through Game settings.</p>
- <h4>Roll for order</h4>
- <p>Everyone rolls two dice. Highest goes first. Tied players roll again to settle their places. Opening rolls never move pieces or earn extra turns.</p>
- <p>During play, doubles earn another turn after you resolve your landing. Three doubles in a row trigger a Double Spend Attack. Go straight to Validator Jail. Going to jail ends the streak.</p>
- <p>Signals slightly favor the last active player in the order. About one in ten favorable draws flips against the first player, and the reverse applies to the last. Middle players and the dice stay neutral.</p>
- <h4>Trades, shares and time</h4>
- <p>Choose Trade to make an offer or ask the table. Include cash, whole properties or IPO shares on both sides. Accept, counter or pass within 30 seconds. Each reply gets a fresh clock. A pause stops both clocks.</p>
- <p>Own all three networks of a color and stake on each. Select a network, then Open an IPO. Sell 1–99 shares in an auction. Holders split rent and the eventual sale proceeds.</p>
- <p>Tap a rival to see their bio and portfolio. Type a nickname in Chat to address a specific character.</p>
- <p>Send a chat message or make a move to reset your idle clock. After one minute the remaining time appears. Peer games require agreement to pause.</p>
+ ${satoshi('“I wrote the white paper. You roll the dice.”')}
+ <p class="intro">Finish with the most credits. Each player starts with ◈ 1,000. The bank buys back all assets after round ${view.maxRounds}.</p>
  <h4>On your turn</h4>
  <p>Roll both dice and move clockwise. Buy an available property or send it to auction. Pass to drop out of a bidding round. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
- <p>The 27 networks rise in market cap from #27 to #1. Each color keeps three networks together. The order follows a CoinGecko snapshot from ${SNAPSHOT}, fixed for the match. Every step in rank adds 10 to the price and 4 to base rent.</p>
+ <p>Each color has three adjacent networks. The board keeps the early pioneers together and reserves the last two properties for Bitcoin Cash and Bitcoin. Prices rise by 10 and base rent by 4 per property. The small numbers show actual cap rank among the 27 networks as of ${SNAPSHOT}.</p>
  ${btn('markets', 'See ranked networks', 'chart-no-axes-column-increasing', 'wide')}
  <h4>Exchanges and mining pools</h4>
- <p>Collect Coinbase, Kraken, OKX and Binance. Visitors pay 20, 45, 80 or 125 credits for one through four active exchanges. Each mining pool earns three times the visitor’s roll. With both Foundry USA and AntPool active, the multiplier rises to eight.</p>
- <h4>Build a portfolio</h4>
- <p>Tap properties to sell, mortgage or offer them to other players. Earn 25% more base rent for holding a pair of active networks, or double rent for all three. </p>
- <h4>Stake on your networks</h4>
- <p>Open a network you own in Portfolio. Lock half its list price in game credits to add 75% of base rent. Stack two stakes for up to 150% extra. Gold coins show how many stakes a network holds.</p>
- <p>Unstaking returns 80% of the credits. The bank keeps 20%. Selling releases each stake at the same rate. A trade passes the stakes to the buyer. Mortgaging pauses rent and locks stakes until you redeem or sell.</p>
- <p>One group earns a rotating 50% bonus each round. Mortgaged properties earn no rent. If you run short, the bank automatically mortgages or sells properties to cover debts.</p>
+ <p>Collect Mt. Gox, Kraken, Bullish and Coinbase. Visitors pay 20, 45, 80 or 125 credits for one through four active exchanges. Each mining pool earns three times the visitor’s roll. With both Foundry USA and AntPool active, the multiplier rises to eight.</p>
+ <h4>Build nodes and a Validator Hub</h4>
+ <p>Own 100% of all three networks of one color before you build. This applies to every node and hub. Open a network in Portfolio and stake half the list price to build a node. Each of four nodes adds 75% of base rent. Stake once more to replace them with one Validator Hub. That last step adds 175% of base rent. Unstaking one step refunds 80% of its cost.</p>
+ <p>Operate two matching networks for an extra 25% of base rent, or all three for double base rent. The featured color earns another 50% for the round.</p>
+ <h4>Issue and trade shares</h4>
+ <p>Operate all three networks of a color and build at least one node on each. In Shares, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The auction ends when bidders pass or the 20th bid wins. The issuer cannot bid.</p>
+ <p>A successful IPO creates exactly 100 shares. You keep the unsold shares and receive the winning bid. Selling even one share pauses construction across the set. Existing buildings stay. You can unstake or sell an individual network if you own it outright. Use the Shares tab to buy back shares.</p>
+ <p>Rent and final liquidation go to shareholders in proportion to their holdings. Whole credits left over go to the largest fractional remainders. You keep your own share of rent when you visit. If you run short, the bank can automatically buy assets you own outright.</p>
+ <h4>Chance and Community</h4>
+ <p>Draw from nine cards on each deck. The year and headline come from crypto history. The result affects your game credits and position. Every player can replay the draw from the signed rolls.</p>
+ ${deckButton(decks[0], 'Browse both decks')}
  <h4>Special spaces</h4>
- <p>Signal cards can change your balance or send you to Validator Jail. If locked, pay 25 or roll an even total to move. An odd total costs one move. Crossing Genesis earns up to 45, subject to bank reserves.</p>
+ <p>The Moon is a safe stop. The Rocket to the Moon card flies you straight there, with no mining reward. The SEC sends you to Validator Jail. So can the Exchange Freeze card. Pay 25 to leave or roll an even total. An odd total costs one move. Pass or land on Block Reward to find a block and mine up to 45 credits from bank surplus.</p>
+ <h4>3D camera</h4>
+ <p>Drag to orbit. Scroll or pinch to zoom. Shift-drag or move two fingers to pan. Reset view returns to the table. The angle button toggles overhead view. When WebGL 2 is unavailable, a 2D version of the same game opens.</p>
+ ${
+   practiceOnly()
+     ? `<h4>Offline practice</h4>
+ ${homeFrame ? '<p>Use New game → Host LAN or Join LAN to play with two to four people on your network. Share the connection files privately. LAN tables use nicknames and earn no rewards.</p>' : ''}
+ <p>Play against up to three local computer players with simulated balances. Reopen the game on this device to continue a saved match.</p>
+ ${btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide')}`
+     : `<h4>Private tables</h4>
+ <p>In Home, use Invite up to three other accounts by name or open Contacts. Practice is unlimited. For a wallet game, choose any eligible token and set the ante. The assigned pieces, round count and token terms lock when you enter the waiting room. To change them, leave and invite again.</p>
+ ${window.cryptopolyEscrow?.cpl ? '<h4>CPL leaderboard</h4><p>At a free PoWeR Play table, every player opts in to CPU work for their own rolls. Finish all rounds and jointly sign the proofs to divide 1,000 CPL per player by final balance. Solo, early exits and practice never issue tokens. Open CPL ranks for transfers and rankings. Rankings count CPL held for each account, including transfers awaiting collection. The game pot is excluded. CPL cannot be sent to @ex. Account names and CPL totals are public.</p>' : ''}
+ <p>Everyone chooses Ready up before confirming the terms. Text chat stays on the table. Join voice shares your mic only when a peer joins. Use Mute to pause or Leave voice to release the mic. Connection codes are available for standalone practice.</p>
  <h4>Settlement</h4>
- <p>Game credits are separate from the ante. In a normal finish, properties sell automatically. Early exits use only cash on hand. Sell holdings first to include their value. All players sign the closing state to split the entire pot in proportion to final balances.</p>
+ <p>Game credits are separate from the ante. In a normal finish, properties sell automatically. Early exits use cash on hand. Trade shares and sell any remaining holdings first to realize their value. All players sign the closing state to split the entire pot in proportion to final balances.</p>
  <p>In a dispute, submit or acknowledge the latest state before the five-minute deadline. Newer evidence restarts the timer. A player who never responds forfeits their share.</p>
- <p>Solo and WebRTC practice use simulated tokens. ${TEST_NETWORK ? 'The PsiDE sandbox uses disposable test tokens.' : 'A live wallet table uses real funds and spending requires wallet approval.'}</p>
+ <p>Solo and WebRTC practice use simulated tokens. ${TEST_NETWORK ? 'The PsiDE sandbox uses disposable test tokens.' : 'A live wallet table uses real funds and spending requires wallet approval.'}</p>`
+ }
  ${btn('tiles', 'Explore all 40 spaces', 'layout-grid', 'wide')}${btn('close', 'Back to game', 'arrow-right', 'primary wide')}`,
   )
 }
@@ -947,17 +1263,502 @@ function settings() {
     'settings',
     'Game settings',
     `
- ${row('This table’s idle timeout',idleLabel(session.idleSeconds))}
- ${idleSelect('idle-pref')}
- ${mine() && view.maxRounds===0 && !session.paused && !['order','over'].includes(view.phase) ? btn('resign','Resign game','log-out','wide'):''}
  <label>Animation speed<select id="speed"><option value="1" ${speed === 1 ? 'selected' : ''}>Normal</option><option value=".45" ${speed === 0.45 ? 'selected' : ''}>Fast</option><option value="0" ${speed === 0 ? 'selected' : ''}>Instant</option></select></label>
  <label class="check"><input type="checkbox" id="fast" ${fast ? 'checked' : ''}>Quick computer turns</label>
  <label class="check"><input type="checkbox" id="sounds" ${!mute ? 'checked' : ''}>Sound effects</label>
+ ${offline ? btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide') : globalThis.psiPreview && self === top && /^\/(alice|bob|carol|door)$/.test(location.pathname) ? '<p><a class="offline-link" target="_blank" rel="noopener" href="/play/">Open offline solo play</a> to install Cryptopoly. This table stays here.</p>' : ''}
  <p>Space rolls the dice or ends your turn. Escape closes an open panel.</p>
  ${btn('saveSettings', 'Save settings', 'check', 'primary wide')}${btn('proof', 'Inspect signed game', 'shield-check', 'wide')}${btn('exit', 'Exit and settle', 'log-out', 'wide')}`,
   )
 }
+let groups,
+  powerAvailable = false,
+  invites,
+  incoming,
+  connecting,
+  expireUI,
+  selectedUser = ''
+const met = new Set()
+function contactButton(s) {
+  if (!s?.introduction || !s.connected || !s.ready || s.recovery) return ''
+  const people = s.introduction.accounts.map((user, i) => ({ user, i })).filter((x) => x.i !== s.me)
+  return (
+    '<div class="contact-list">' +
+    people
+      .map(({ user, i }) => {
+        const yes = met.has(user)
+        return btn(
+          'contact',
+          people.length === 1 ? (yes ? 'In contacts' : 'Add contact') : '@' + html(user),
+          yes ? 'user-round-check' : 'user-round-plus',
+          'contact-button',
+          `data-id="${i}" title="Add @${html(user)} to Contacts" ${yes ? 'disabled' : ''}`,
+        )
+      })
+      .join('') +
+    '</div>'
+  )
+}
+function connectionStatus(text) {
+  const target = $('#introWait')
+  if (target) target.textContent = text
+}
+function cancelPending() {
+  clearTimeout(expireUI)
+  if (connecting || incoming) {
+    invites?.cancel()
+    groups?.cancel()
+  }
+  connecting = null
+  incoming = null
+}
+function failIntroduction(reason) {
+  if (page === 'invite' || page === 'connect' || connecting || incoming) {
+    const table = lobby
+    if (table && !table.ready && !table.accepted[table.me]) {
+      lobby = null
+      table.close()
+    }
+    cancelPending()
+    if (page === 'connect' || page === 'invite') closeDialog()
+  }
+  toast(reason)
+}
+function rewardPending(s) {
+  return (
+    s.earn &&
+    s.work.status !== 'ineligible' &&
+    !(s.room?.claimed & (1 << s.me)) &&
+    !(s.room?.status === 'settled' && Number(s.payoutUnits?.[s.me]) === 0)
+  )
+}
+async function startDock() {
+  const wallet = window.cryptopolyEscrow
+  powerAvailable = !!(
+    wallet?.enroll &&
+    wallet.attest &&
+    (TEST_NETWORK || (NATIVE_POWER && (await wallet.workRound().catch(() => null))))
+  )
+  const callbacks = {
+    onInvite: (offer) => {
+      if (
+        practiceOnly() ||
+        localLink ||
+        (localSetup(setupMode) && page === 'new') ||
+        lobby ||
+        incoming ||
+        (offer.earn && !powerAvailable) ||
+        connecting ||
+        !session ||
+        moving ||
+        working ||
+        cplPending() ||
+        (page && page !== 'new') ||
+        (!session.local && !session.finished) ||
+        rewardPending(session) ||
+        (session.funded &&
+          !(session.room?.claimed & (1 << session.me)) &&
+          Number(session.room?.payouts?.[session.me]) !== 0)
+      )
+        return false
+      incoming = offer
+      showInvitation()
+    },
+    onStatus: connectionStatus,
+    onDecline: (account, why) => failIntroduction(why || 'Invitation ended.'),
+    onError: (e) => failIntroduction(e.message),
+    onMesh: async (mesh) => {
+      const pending = connecting
+      if (!pending?.group || page !== 'connect') return mesh.close()
+      try {
+        const game = await groupTable(mesh, {
+          piece,
+          callbacks: peerCallbacks,
+          rewards: mesh.config.earn ? wallet : undefined,
+          escrow: mesh.config.funded ? wallet : undefined,
+        })
+        if (pending !== connecting || page !== 'connect') return game.close()
+        lobby = game
+        connecting = game
+        if (game.ready) lobbyPage()
+      } catch (e) {
+        mesh.close()
+        failIntroduction(e.message)
+      }
+    },
+  }
+  invites = await invitations(callbacks)
+  groups = await groupInvites(callbacks)
+  if (invites) {
+    refreshSocial(session)
+  }
+}
+function piecesMarkup() {
+  return `<div class="piece-picker"><strong>Choose your piece</strong><div class="piece-row" role="group" aria-label="Game piece">${pieces.map((name, i) => btn('piece', `<img src="${board.avatars[i]}" width="65" height="65" alt="">${name}`, '', 'piece-choice' + (i === piece ? ' selected' : ''), `data-id="${i}" aria-pressed="${i === piece}"`)).join('')}</div></div>`
+}
+function powerNotice() {
+  return `<section class="power-notice"><div>${cplIcon}<strong>PoWeR Play · Free CPL</strong></div>
+    <p>Earn a share of 1,000 CPL per seat. Finish every round with other accounts and sign all roll proofs. No ante.</p>
+    <p>Roll proofs use about 22% of one CPU core during search. Pause or stop anytime. ${TEST_NETWORK ? 'Test ledger only. No real PSI is mined.' : 'Roll proofs are submitted to PoWeR Play. Any PSI earned goes to the winner, split on ties.'}</p></section>`
+}
+function powerStatus() {
+  const s = session,
+    el = $('#powerStatus')
+  el.hidden = !s?.earn
+  if (el.hidden) return
+  const w = s.work,
+    ongoing = ['active', 'finishing'].includes(w.status)
+  const stamp = [s.sessionId, w.status, w.verified, w.total, s.paused].join('/')
+  if (stamp === el.dataset.stamp) return
+  el.dataset.stamp = stamp
+  el.innerHTML = `<span>${cplIcon} <b>${w.status === 'ineligible' ? 'Work stopped' : s.paused && ongoing ? 'Paused' : 'PoWeR Play'}</b> · ${w.verified}/${w.total} proofs</span>${ongoing ? btn('pauseWork', s.paused ? 'Resume' : 'Pause', '', 'quiet') : btn('exit', 'Details', '', 'quiet')}`
+}
+function rewardSettlement() {
+  const s = session,
+    w = s.work,
+    room = s.room
+  const settled = room?.status === 'settled'
+  const claimed = !!(room?.claimed & (1 << s.me)),
+    closed = s.evidence?.final
+  const complete = view.phase === 'over',
+    vote = s.exitVotes[s.me],
+    other = s.exitVotes.some((v, i) => v && i !== s.me)
+  const amount = (i) => (s.payoutUnits?.[i] !== undefined ? formatUnits(s.payoutUnits[i], 2) : '—')
+  const current = w.status
+  const labels = {
+    waiting: 'Waiting for players',
+    active: 'Collecting roll proofs',
+    finishing: 'Verifying completion',
+    ready: 'All players signed',
+    settling: 'Submitting proofs',
+    settled: 'Proofs verified',
+    ineligible: 'No CPL issued',
+    error: 'Submission failed',
+  }
+  let content = `<div class="connected">${cplIcon} PoWeR Play · ${html(anteText(s, s.names.length))} pool</div>`
+  if (complete)
+    content += `<h3>${view.winner === null ? 'Tie game' : view.winner === s.me ? 'You win!' : name(view.winner) + ' wins!'}</h3>`
+  content +=
+    row(labels[current] || 'Roll proofs', w.verified + ' / ' + w.total) +
+    `<div class="pay-header"><span>Player</span><span>Cash</span><span>${settled ? 'Payout' : 'Estimate'} · CPL</span></div>` +
+    view.players
+      .map(
+        (p, i) =>
+          `<div class="payout"><span>${avatar(i, 34)}${name(i)}</span><span>${num(p.balance)}</span><b>${current === 'ineligible' ? '0' : amount(i)}</b></div>`,
+      )
+      .join('')
+  if (w.error) content += warn(html(w.error))
+  if (settled) {
+    if (current === 'error')
+      content += btn('settle', 'Retry PoWeR Play award', 'refresh-cw', 'wide')
+    content += claimed
+      ? warn('Your ' + testLabel + 'CPL payout has been claimed.')
+      : Number(s.payoutUnits?.[s.me]) > 0
+        ? btn('claim', 'Claim ' + amount(s.me) + ' ' + testLabel + 'CPL', 'wallet', 'primary wide')
+        : warn('No payout due.')
+    content += `<p>${TEST_NETWORK ? 'Test CPL can be transferred on this ledger. No real PSI is mined.' : 'Collect any winning PSI in PoWeR Play after the mining window closes.'}</p>`
+    if (claimed || Number(s.payoutUnits?.[s.me]) === 0)
+      content += btn('new', 'New game', 'plus', 'primary wide')
+  } else {
+    if (!closed) {
+      if (!complete && current !== 'ineligible')
+        content += warn('Ending early forfeits all CPL rewards. There is no ante to lose.')
+      if (vote) content += warn('Waiting for all players to sign.')
+      else if (s.connected) {
+        content += btn(
+          'agree',
+          other ? 'Agree to exit' : complete ? 'Sign final result' : 'Request joint exit',
+          'handshake',
+          'primary wide',
+        )
+        if (other && !complete) content += btn('declineExit', 'Keep playing', 'play', 'wide')
+      }
+    } else if (current === 'ready' || current === 'error')
+      content += btn('settle', 'Submit roll proofs', 'file-check-2', 'primary wide')
+    if (['active', 'finishing'].includes(current)) {
+      content +=
+        `<p>${s.paused ? 'Your proof worker is paused.' : 'Keep this tab open until everyone has signed.'} Stopping work cancels rewards for the whole table.</p>` +
+        btn('pauseWork', s.paused ? 'Resume CPU work' : 'Pause CPU work', '', 'wide') +
+        btn('stopWork', 'Stop work & forfeit rewards', 'x', 'wide')
+    }
+    if (current === 'ineligible' && (closed || !s.connected))
+      content += btn('new', 'New game', 'plus', 'primary wide')
+    else if (current !== 'ineligible')
+      content += btn('refresh', 'Refresh result', 'refresh-cw', 'wide')
+  }
+  content += btn('download', 'Export proof', 'download', 'wide')
+  if (page === 'exit' && dialog.open) {
+    const el = $('.modal-body'),
+      pos = el.scrollTop
+    const key = `${current}-${w.verified}-${vote}-${other}-${settled}-${claimed}-${s.paused}-${closed}-${complete}-${s.connected}-${s.payoutUnits}`
+    if (el.dataset.key === key) return
+    el.dataset.key = key
+    $('#heading').textContent = settled ? 'Final payouts' : complete ? 'Game over' : 'PoWeR Play'
+    el.innerHTML = content
+    el.scrollTop = pos
+  } else modal('exit', settled ? 'Final payouts' : complete ? 'Game over' : 'PoWeR Play', content)
+}
+
+function showInvitation() {
+  const offer = incoming
+  if (!offer) return
+  const funding = offer.funded
+  modal(
+    'invite',
+    'Game invitation',
+    `
+    <div class="invited"><i>${I('mail', 25)}</i><div><strong>@${html(offer.from)}</strong><small>Private table · ${offer.maxRounds} rounds · ${offer.accounts?.length || 2} seats</small></div></div>
+    ${offer.group ? row('Invited', offer.accounts.map((n) => '@' + html(n)).join(' · ')) : ''}
+    ${offer.earn ? powerNotice() : row(funding ? (TEST_NETWORK ? 'Test ante' : 'Ante') : 'Practice ante', `<span id="offerCost">${funding ? 'Checking token #' + offer.tokenId : html(anteText(offer))}</span>`)}
+    <p id="offerDetails">Only join if you recognize the host. Joining starts a direct connection and may share network details.</p>
+    ${piecesMarkup()}
+    <p>Joining reserves your seat. All players review the terms before the game starts.${funding ? ' You approve your transfer separately.' : ''}</p>
+    ${session.evidence?.sequence && !session.finished ? warn('Joining replaces your local practice match.') : ''}
+    <div class="join-actions">${btn('declineInvite', 'Decline', 'x')}${btn('joinInvite', 'Join room', 'arrow-right', 'primary', funding ? 'disabled' : '')}</div>
+  `,
+  )
+  if (funding)
+    window.cryptopolyEscrow
+      .token(offer.tokenId)
+      .then((t) => {
+        if (incoming !== offer || page !== 'invite') return
+        if (!t.eligible) throw Error(t.reason || 'This token cannot be used.')
+        $('#offerCost').textContent = anteText({ ...offer, asset: t }) + ' · #' + t.id
+        if (isCpl(t)) $('#offerCost').insertAdjacentHTML('afterbegin', cplIcon)
+        $('#offerDetails').textContent =
+          'Issuer @' +
+          t.issuer +
+          ' · ' +
+          t.precision +
+          ' decimals. ' +
+          (isCpl(t) ? 'CPL rankings are public. ' : '') +
+          'Joining shares WebRTC network details with the players.'
+        $('[data-do=joinInvite]').disabled = false
+      })
+      .catch((e) => {
+        if (incoming === offer && page === 'invite') $('#offerCost').textContent = e.message
+      })
+}
+function connectingPage(s, account, guest) {
+  connecting = s
+  const timeout = guest && !s.group ? 35000 : 120000
+  expireUI = setTimeout(() => {
+    if (
+      (connecting === s || (s.group && connecting === lobby && lobby?.group)) &&
+      !connecting?.ready
+    )
+      failIntroduction('Connection timed out. Try a new invitation.')
+  }, timeout)
+  modal(
+    'connect',
+    guest ? 'Joining room' : 'Private invitation',
+    `
+    <div class="invited"><i>${I('radio', 26)}</i><div><strong>@${html(account)}</strong><small id="introWait" role="status">${guest ? 'Accepting invitation…' : 'Sending invitation…'}</small></div></div>
+    ${row('Seats', (s.accounts?.length || 2) + ' · invite only')}${row('Rounds', s.maxRounds)}${row(s.earn ? 'PoWeR Play' : s.funded ? 'Ante' : 'Practice ante', html(anteText(s)))}
+    <p>${guest ? 'Checking the account, game keys and WebRTC connection.' : 'Ask each player to open Cryptopoly in Home. The invitation expires after 90 seconds.'} No funds have moved.</p>
+    ${btn('close', guest ? 'Leave room' : 'Cancel invite', 'x', 'wide')}`,
+  )
+}
+const peerCallbacks = {
+  createPower,
+  verifyPower,
+  onChange: changed,
+  createSocial: (pc, s, send) =>
+    createSocial(pc, s, send, { notice: toast, changed: () => refreshSocial(s) }),
+}
+async function joinInvite() {
+  const offer = incoming
+  if (!offer || !invites) return
+  const asset = offer.funded ? await window.cryptopolyEscrow.token(offer.tokenId) : null
+  if (incoming !== offer || page !== 'invite') return
+  incoming = null
+  if (offer.group) {
+    connectingPage({ ...offer, asset }, offer.from, true)
+    try {
+      await groups.accept(offer)
+    } catch (e) {
+      failIntroduction(e.message)
+    }
+    return
+  }
+  const table = (lobby = protocol.peer(
+    {
+      name: '@' + invites.account,
+      piece,
+      maxRounds: offer.maxRounds,
+      ante: offer.ante,
+      token: offer.token,
+      tokenId: offer.tokenId,
+      earn: offer.earn,
+      rewards: offer.earn ? window.cryptopolyEscrow : undefined,
+      escrow: offer.funded ? window.cryptopolyEscrow : undefined,
+    },
+    peerCallbacks,
+  ))
+  if (asset) table.asset = asset
+  connectingPage(table, offer.from, true)
+  try {
+    await invites.accept(offer, table)
+  } catch (e) {
+    failIntroduction(e.message)
+  }
+}
+let localLink
+let profile = ''
+const practiceOnly = () => offlineApp || (homeFrame && !navigator.onLine)
+const localSetup = (mode) => mode === 'lanHost' || mode === 'lanJoin'
+function closeLocalSetup() {
+  const link = localLink
+  localLink = undefined
+  link?.close()
+}
+function localFileInput(id, title) {
+  return `<label>${title}<textarea id="${id}" placeholder="Paste a local code or open a file" maxlength="64000" spellcheck="false"></textarea></label>
+    <label class="lan-file">${I('file-check-2', 16)} Open code file<input type="file" accept="text/plain,.txt" data-local-code="${id}" aria-label="Open code file"></label>`
+}
+function chooseLocal(mode, old) {
+  const guest = mode === 'lanJoin'
+  const button = (value, label) => btn('mode-' + value, label, '', mode === value ? 'selected' : '')
+  modal(
+    'new',
+    'Local network game',
+    `
+    <div class="segments">${button('solo', 'Solo')}${button('lanHost', 'Host LAN')}${button('lanJoin', 'Join LAN')}</div>
+    <p>Use the same Wi-Fi or Ethernet network. Share one invite and answer per guest by file or clipboard. Setup expires in 15 minutes.</p>
+    <div class="connected">${I('users-round')} Practice only · No wallet, points or mining</div>
+    ${piecesMarkup()}
+    <label>Nickname<input id="name" maxlength="26" autocomplete="off" value="${html(old.name ?? (keyname === 'You' ? profile : keyname))}" placeholder="${guest ? 'Guest' : 'Host'}"></label>
+    <p>Other players see this nickname. It’s unverified, even if you use your Home name.</p>
+    ${guest ? localFileInput('lanInvite', 'Invite from host') : `<div class="fields"><label>Players<select id="lanCount"><option>2</option><option>3</option><option>4</option></select></label><label>Rounds<input type="number" id="rounds" min="1" max="32" value="${html(old.rounds || 12)}"></label></div>`}
+    ${btn('lanStart', guest ? 'Create answer' : 'Create invites', 'radio', 'primary wide')}
+    <p>Everyone starts with 1,000 simulated credits. Keep the table open while playing. Your saved solo game is separate.</p>`,
+  )
+}
+function showConnections(link) {
+  const node = $('#lanStatus')
+  if (link !== localLink || !node) return
+  node.innerHTML = link.names
+    .map((name, i) =>
+      row(
+        html(name || 'Seat ' + (i + 1)),
+        i === link.me ? 'You' : link.connected[i] ? 'Connected' : name ? 'Connecting…' : 'Waiting',
+      ),
+    )
+    .join('')
+}
+async function startLocal() {
+  if (page !== 'new' || !homeFrame || !localSetup(setupMode) || localLink) return
+  const guest = setupMode === 'lanJoin'
+  const link = lan(
+    {
+      name: $('#name').value.trim() || (guest ? 'Guest' : 'Host'),
+      piece,
+      count: Number($('#lanCount')?.value || 2),
+      maxRounds: Number($('#rounds')?.value || 12),
+    },
+    {
+      ...peerCallbacks,
+      onStatus: showConnections,
+      onTable(game) {
+        if (localLink !== link) return game.close()
+        localLink = undefined
+        lobby = game
+        if (game.ready) lobbyPage()
+        else modal('lobby', 'Checking connections', '<p>Confirming each player’s signed table…</p>')
+      },
+      onError(e) {
+        if (localLink === link || lobby?.lan) {
+          closeDialog()
+          error(e)
+        }
+      },
+    },
+  )
+  localLink = link
+  const submit = $('[data-do=lanStart]')
+  submit.textContent = 'Preparing connection…'
+  let codes
+  try {
+    codes = guest ? [await link.join($('#lanInvite').value)] : await link.host()
+  } catch (e) {
+    if (link === localLink) {
+      closeLocalSetup()
+      submit.textContent = 'Try again'
+      throw e
+    }
+    return
+  }
+  if (link !== localLink) return
+  modal(
+    'lan',
+    guest ? 'Return your answer' : 'Invite local players',
+    `
+    <div class="connected">${I('radio')} LAN practice · ${link.count} players · ${link.maxRounds} rounds</div>
+    <div id="lanStatus" aria-live="polite"></div>
+    <p>${guest ? 'Send your answer back to the host and keep this screen open.' : 'Give each guest a different invite. Ask them to choose Join LAN and send their answer back.'}</p>
+    ${codes
+      .map(
+        (
+          code,
+          i,
+        ) => `<div class="lan-code"><label>${guest ? 'Your answer' : 'Invite for seat ' + (i + 2)}
+      <textarea id="localCode${i}" readonly spellcheck="false">${html(code)}</textarea></label>
+      ${btn('copyLan', 'Copy', 'copy', 'quiet', 'data-id="' + i + '"')}${btn('fileLan', 'Save file', 'download', 'quiet', 'data-id="' + i + '"')}</div>`,
+      )
+      .join('')}
+    ${guest ? '' : localFileInput('lanAnswer', 'Answer from a guest') + btn('applyLan', 'Connect guest', 'link-2', 'primary wide')}
+    <p>Only share codes privately. Your browser may ask for local network access.</p>`,
+  )
+  showConnections(link)
+}
+async function shareLocal(id, save) {
+  const field = $('#localCode' + id)
+  if (!field || !localLink) return
+  if (!save) {
+    field.select()
+    try {
+      await navigator.clipboard.writeText(field.value)
+      toast('Copied')
+    } catch {
+      toast('Code selected. Use Copy or save a file.')
+    }
+    return
+  }
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([field.value], { type: 'text/plain' }))
+  a.download =
+    'Cryptopoly-' + (localLink.me ? 'answer-' + (localLink.me + 1) : 'invite-' + (id + 2)) + '.txt'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 20000)
+}
+async function applyLocal() {
+  const field = $('#lanAnswer')
+  const link = localLink
+  if (!link || !field) return
+  const seat = await link.connect(field.value)
+  if (link === localLink) {
+    field.value = ''
+    toast('Received seat ' + (seat + 1) + ' · Checking local connections')
+  }
+}
+document.addEventListener('change', async (e) => {
+  const input = e.target
+  if (!input.dataset.localCode) return
+  const file = input.files?.[0],
+    field = document.getElementById(input.dataset.localCode)
+  if (!file || !field) return
+  input.value = ''
+  try {
+    if (file.size > 64000) throw Error('Choose a local code file smaller than 64 KB.')
+    field.value = await file.text()
+    field.focus()
+  } catch (e) {
+    error(e)
+  }
+})
+
 function newTable(mode = 'solo') {
+  if (localSetup(mode) ? !homeFrame : practiceOnly() && mode !== 'solo') return
   if (
     session.funded &&
     (!session.finished ||
@@ -969,6 +1770,25 @@ function newTable(mode = 'solo') {
     toast('Resolve this escrow before starting another game.')
     return
   }
+  if (rewardPending(session)) {
+    settlement()
+    toast(
+      session.room?.status === 'settled'
+        ? 'Claim your CPL before starting another game.'
+        : 'Complete your CPL game or stop work first.',
+    )
+    return
+  }
+  if (
+    !session.local &&
+    !session.finished &&
+    !session.recovery &&
+    !(session.earn && session.work.status === 'ineligible' && !session.connected)
+  ) {
+    settlement()
+    toast('Exit the current match before starting another table.')
+    return
+  }
   if (lobby?.accepted[lobby.me] || lobby?.busy) {
     lobbyPage()
     return
@@ -977,196 +1797,155 @@ function newTable(mode = 'solo') {
     lobby.close()
     lobby = null
   }
+  cancelPending()
   signal = ''
+  if ($('#opponent')) selectedUser = $('#opponent').value
+  const old = { rounds: $('#rounds')?.value, name: $('#name')?.value }
+  if (page !== 'new' || (setupMode === 'solo' && mode !== 'solo')) payment = 'practice'
+  if (mode !== 'account' && payment === 'earn') payment = 'practice'
+  closeLocalSetup()
   setupMode = mode
+  if (localSetup(mode)) {
+    payment = 'practice'
+    return chooseLocal(mode, old)
+  }
   const online = mode !== 'solo',
-    invite = mode === 'join',
+    named = mode === 'account',
+    earn = named && payment === 'earn',
+    guest = mode === 'join',
     funded = online && payment === 'sandbox',
-    escrow = window.cryptopolyEscrow
+    escrow = practiceOnly() ? null : window.cryptopolyEscrow
   const label = (id, t, ic) => btn('mode-' + id, t, ic, mode === id ? 'selected' : '')
   modal(
     'new',
-    'New game',
+    named ? 'Invite players' : 'New game',
     `
- <div class="segments">${label('solo', 'Solo', 'bot')}${label('host', 'Host', 'radio')}${label('join', 'Join', 'link-2')}</div>
- <div class="piece-picker"><strong>Choose your piece</strong>
- <div class="piece-row" role="group" aria-label="Game piece">
- ${pieces.map((name, i) => btn('piece', `<img src="${board.avatars[i]}" width="65" height="65" alt="">${name}`, '', 'piece-choice' + (i === piece ? ' selected' : ''), `data-id="${i}" aria-pressed="${i === piece}"`)).join('')}
- </div>
- ${invite ? '<small>The host picks first. If you match, you get the first available piece. Check both choices before accepting.</small>' : ''}</div>
- ${
-   online
-     ? `<p>Connect two browsers directly using a private WebRTC invite. Start on the same network. No signaling server is needed.</p>
- <label>Display name<input id="name" maxlength="24" value="${html(keyname === 'You' ? '' : keyname)}" placeholder="${invite ? 'Player 2' : 'Player 1'}"></label>
- <label>Table type<select id="payment"><option value="practice">Practice · simulated tokens</option><option value="sandbox" ${funded ? 'selected' : ''} ${escrow ? '' : 'disabled'}>${TEST_NETWORK ? 'PsiDE test wallet' : 'Live wallet · real funds'}${escrow ? '' : ' · requires Home'}</option></select></label>`
-     : `<p>Practice with game credits. Built-in opponents play offline.</p><label>Table size<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>
- <label>Strategy<select id="opponent"><option value="offline">Built-in · offline</option><option value="learned">${learnedBot.label}</option>${hasHomeAI() ? '<option value="ai">AI via Home</option><option value="watch">Watch AI vs AI</option>' : ''}</select></label>
- <p id="learned-note" hidden>Trained on 1,412 games played by three AI strategies. Runs entirely on this device.</p>
- <h4>Choose your rivals</h4>
- <div id="lineup"></div>
- <p class="clock-help">Fictional characters. Open a bio to meet the founder behind each one.</p>
- <div id="ai-picker" hidden>
- <div id="seat-choices"></div>
- <button id="ai-refresh" type="button" class="quiet">Share models</button>
- <p id="ai-note" role="status"></p>
- <div id="banter-option">
- <label class="chat-permission"><input type="checkbox" id="live-banter">Let selected models reply to table chat</label>
- <p class="clock-help">If enabled, the responding model can receive your message and the character’s nickname and position. Provider fees may apply. Otherwise replies run offline.</p>
- </div>
- </div>`
- }
- ${
-   !invite
-     ? `${idleSelect()}<p class="clock-help">Last player standing wins. A countdown appears after one minute without a move or chat. ${funded?'Wallet games alert both players. No turn is auto-signed for inactivity.':'On timeout, play advances without spending on a bid or purchase.'} Offers expire in 30 seconds.</p>
- <div class="fields"><label>${funded ? (TEST_NETWORK ? 'Test ante' : 'Live ante') : 'Practice ante'}<input id="ante" min="1" type="number" value="${funded ? 1 : 1000}"></label><label>${funded ? 'PSI or token ID' : 'Token'}<input maxlength="16" id="token" value="PSI"></label></div>`
-     : `<label>Invite from host<textarea id="invite" placeholder="Paste the CP1 invite here" spellcheck="false"></textarea></label>`
- }
- ${funded ? warn(TEST_NETWORK ? 'Test PSI uses whole tokens. Other token IDs use minimum units. Both players must use the same disposable ledger.' : 'Real funds. PSI uses whole tokens. Other IDs use minimum units. Verify the network, token and counterparties. You can lose your entire ante.') : online ? warn('No real funds. Both players must verify connectivity and accept the terms before play.') : '<p>Each player gets 1,000 game credits regardless of the simulated ante.</p>'}
- ${session.evidence?.sequence && !session.finished ? warn('Starting another game replaces this practice table. Export a proof first if you want a record.') : ''}
- ${btn('start', online ? (invite ? 'Create answer' : 'Create invite') : 'Start game', online ? 'link-2' : 'play', 'primary wide')}
- ${escrow ? btn('recover', 'Recover ' + testLabel + 'escrow', 'history', 'wide') : ''}`,
+    ${
+      practiceOnly() && homeFrame
+        ? `<div class="segments">${label('solo', 'Solo', 'bot')}${label('lanHost', 'Host LAN', '')}${label('lanJoin', 'Join LAN', '')}</div>
+      <div class="connected">${I('user-round')} ${profile ? '@' + html(profile) : 'Guest'} · Offline practice</div>`
+        : offlineApp
+          ? '<div class="connected">' + I('bot') + ' Offline solo · Local computer players</div>'
+          : `<div class="segments ${invites ? 'with-dock' : ''}">${label('solo', 'Solo', 'bot')}${invites ? label('account', 'Invite', 'user-round-plus') : ''}${label('host', invites ? 'Host code' : 'Host', 'radio')}${label('join', invites ? 'Join code' : 'Join', 'link-2')}</div>`
+    }
+    ${homeFrame && !practiceOnly() && mode === 'solo' ? btn('mode-lanHost', 'Play on the local network', 'radio', 'wide lan-open') : ''}
+    ${
+      named
+        ? `<div class="host-identity">${I('shield-check', 16)} Signed in as <strong>@${html(invites.account)}</strong><span>Private table</span></div>
+     <label>Invite 1–3 accounts · separate with commas</label><div class="address"><span>@</span><input id="opponent" placeholder="bob, carol, door" autocomplete="off" maxlength="81" aria-label="Account name" value="${html(selectedUser)}">${btn('chooseContact', 'Contacts', 'contact-round')}</div><div id="contactChoices"></div>`
+        : ''
+    }
+    ${piecesMarkup()}
+    ${
+      online
+        ? `${named ? '' : `<p>Share your WebRTC codes privately. A display name is unverified.</p><label>Display name<input id="name" maxlength="24" value="${html(old.name ?? (keyname === 'You' ? '' : keyname))}" placeholder="${guest ? 'Player 2' : 'Player 1'}"></label>`}
+      <div class="fields"><label>Table type<select id="payment"><option value="practice">Free practice</option>${named && powerAvailable ? `<option value="earn" ${earn ? 'selected' : ''}>Earn CPL · PoWeR Play</option>` : ''}<option value="sandbox" ${funded ? 'selected' : ''} ${escrow ? '' : 'disabled'}>${TEST_NETWORK ? 'PsiDE test wallet' : 'Wallet'}${escrow ? '' : ' · Home only'}</option></select></label>${guest ? '' : `<label>Rounds<input type="number" id="rounds" min="1" max="32" value="${html(old.rounds || 12)}"></label>`}</div>`
+        : `<label>Starting position<select id="preset"><option value="">Standard game</option><option value="ipo">IPO practice · light-blue set built</option></select></label><div class="fields"><label>Computer players<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label><label>Rounds<input type="number" id="rounds" min="1" max="32" value="${html(old.rounds || 12)}"></label></div>`
+    }
+    ${
+      guest
+        ? `<label>Invite from host<textarea id="invite" placeholder="Paste the CP1 invite here" spellcheck="false"></textarea></label>`
+        : earn
+          ? powerNotice()
+          : `<div class="fields stakes-fields"><label>${funded ? 'Settlement token' : 'Practice token'}${funded ? '<select id="token" disabled><option>Reading Wallet…</option></select>' : '<input maxlength="16" id="token" value="CPL" placeholder="Token ticker">'} </label><label>${funded ? 'Ante per player' : 'Practice ante'}<input id="ante" inputmode="decimal" value="${funded ? '1' : '1000'}" maxlength="24"></label></div>
+      ${funded ? `<label id="idField" hidden>Wallet token ID<input id="assetId" type="number" min="1" max="4294967295" step="1" placeholder="Token number"></label><div class="asset-details"><small id="assetHint"></small>${btn('balances', 'Show balances', 'wallet', 'quiet')}</div>` : ''}`
+    }
+    ${earn ? '' : funded ? (TEST_NETWORK ? '<div class="test-note">Test tokens only · Use the same ledger for all seats.</div>' : warn('Verify the issuer and amount. Playing risks your entire ante.')) : online ? '<p>Free practice uses simulated tokens and no CPU mining.</p>' : '<p>Solo uses simulated tokens. IPO practice starts with the light-blue set built and 595 credits left.</p>'}
+    ${session.evidence?.sequence && !session.finished ? warn('A new game replaces this practice match. Export your proof first if you want a record.') : ''}
+    <div class="setup-buttons">${btn('start', named ? 'Send invitation' : online ? (guest ? 'Create answer' : 'Create invite') : 'Start game', named ? 'send-horizontal' : online ? 'link-2' : 'play', 'primary wide')}
+    ${escrow ? btn('recover', 'Recover ' + testLabel + 'escrow', 'history', 'wide') : ''}</div>`,
   )
-  const strategy = $('#opponent')
-  if (strategy) {
-    const updateModels = () => {
-      if (!$('#ai-picker').hidden && !$('#ai-refresh').disabled) renderChoices()
-    }
-    const renderCast = () => lineup(updateModels)
-    renderCast()
-    strategy.onchange = () => { renderCast(); refreshModels(false) }
-    $('#count').onchange = () => { renderCast(); updateModels() }
-    $('#ai-refresh').onclick = () => refreshModels(true)
+  if (funded && !guest) {
+    void assetOptions($('#token')).catch(error)
   }
+  if (named && !old.rounds) $('#opponent').focus()
 }
-
-let tableModels = [], discovery = 0
-const seatPicker = i => i === 1 ? 'ai-model' : 'ai-model-' + i
-function chosenModels() {
-  return castNames().slice(0, Number($('#count').value)).map((_, i) =>
-    tableModels.find(model => model.connection === $('#' + seatPicker(i))?.value))
-}
-function renderChoices() {
-  const slots = $('#seat-choices'), start = dialog.querySelector('[data-do="start"]')
-  const watching = $('#opponent').value === 'watch'
-  const old = new Map([...slots.querySelectorAll('select')].map(el => [el.id, el.value]))
-  slots.replaceChildren()
-  function update() {
-    const models = chosenModels()
-    start.disabled = !models.some(Boolean)
-    for (const item of slots.querySelectorAll('small')) {
-      item.textContent = modelTerms(models[Number(item.dataset.seat)])
-    }
-  }
-  if (tableModels.length) {
-    for (let i = watching ? 0 : 1; i < Number($('#count').value); i++) {
-      const label = document.createElement('label')
-      const select = document.createElement('select')
-      const details = document.createElement('small')
-      details.dataset.seat = i
-      select.id = seatPicker(i)
-      select.add(new Option('Built-in · offline', 'offline'))
-      for (const m of tableModels) select.add(new Option(m.label, m.connection))
-      const previous = old.get(select.id)
-      if (tableModels.some(m => m.connection === previous)) select.value = previous
-      select.onchange = update
-      label.style.setProperty('--seat-color', colors[i])
-      label.append('Seat ' + (i+1) + ' · ' + castNames()[i], select, details)
-      slots.append(label)
-    }
-  }
-  update()
-}
-
-async function refreshModels(request) {
-  const epoch = ++discovery
-  const picker = $('#ai-picker'), note = $('#ai-note')
-  const button = $('#ai-refresh'), start = dialog.querySelector('[data-do="start"]')
-  const strategy = $('#opponent').value, watching = strategy === 'watch'
-  const useAI = strategy === 'ai' || watching
-  $('#learned-note').hidden = strategy !== 'learned'
-  $('#banter-option').hidden = strategy !== 'ai'
-  if (strategy !== 'ai') $('#live-banter').checked=false
-  $('.piece-picker').hidden = watching
-  for (const option of $('#count').options) {
-    const n = Number(option.value)
-    option.textContent = watching ? n + ' computer players' : (n - 1) + (n === 2 ? ' opponent' : ' opponents')
-  }
-  tableModels = []
-  picker.hidden = !useAI
-  start.disabled = useAI
-  if (!useAI) {
-    $('#seat-choices').replaceChildren()
-    return
-  }
-  button.disabled = true
-  for (const field of picker.querySelectorAll('select')) field.disabled = true
-  note.textContent = request ? 'Waiting for Home…' : 'Looking for shared models…'
-  try {
-    const list = await homeModels(request)
-    if (epoch !== discovery || !picker.isConnected) return
-    tableModels = list
-    renderChoices()
-    note.textContent = list.length
-      ? 'Assign at least one model. Each seat gets its own approval. Models receive the rules, all anonymous plays, current board and legal moves. Calls may cost money.' +
-        (watching ? ' Start paused. Step once or run the current round for up to ' + watchLimit + ' moves.' : '')
-      : 'Choose Share models to let Cryptopoly see a chat model. Manage existing shares in AI.'
-  } catch {
-    if (epoch === discovery && picker.isConnected) {
-      renderChoices()
-      note.textContent = 'No model available. Sign in to Home, check your AI connections or play offline.'
-    }
-  } finally {
-    if (epoch === discovery && picker.isConnected) {
-      button.disabled = false
-      button.textContent = tableModels.length ? 'Refresh models' : 'Share models'
-    }
-  }
-}
-onHomeAccountChange(() => {
-  ++discovery
-  tableModels = []
-  if ($('#opponent') && $('#opponent').value !== 'learned') {
-    $('#opponent').value = 'offline'
-    refreshModels(false)
-  }
-  if (opponents.length && !opponents.includes(learnedBot)) {
-    pauseWatch()
-    closeOpponents()
-    if (session.local && !watch) banter=tableBanter(session,null,false,()=>false)
-    panels()
-    decision()
-    schedule()
-    toast('Home account changed. Model players have switched to built-in strategies.')
-  }
-})
-
 async function setup() {
-  const token = ($('#token')?.value || 'PSI').trim().toUpperCase(),
-    ante = Number($('#ante')?.value ?? 1),
-    maxRounds = 0,
-    idleSeconds = $('#idleSeconds') ? rememberIdle(Number($('#idleSeconds').value)) : savedIdle
-  if (setupMode === 'solo') {
-    const strategy = $('#opponent')?.value || 'offline'
-    const models = strategy === 'ai' || strategy === 'watch' ? chosenModels() : null
-    if (models && !models.some(Boolean)) throw Error('Choose a shared model or play offline.')
-    await solo(Number($('#count').value), maxRounds, ante, token, models, strategy, idleSeconds)
+  if (localSetup(setupMode) || (practiceOnly() && setupMode !== 'solo')) return
+  const maxRounds = Number($('#rounds')?.value ?? 12)
+  const named = setupMode === 'account',
+    guest = setupMode === 'join',
+    online = setupMode !== 'solo',
+    funded = online && payment === 'sandbox',
+    earn = named && payment === 'earn' && powerAvailable
+  const first = $('#token')
+  const stake = guest
+    ? {}
+    : earn
+      ? protocol.tableOptions({ earn: true, maxRounds })
+      : await selectedStake(dialog, funded)
+  if (first !== $('#token') || page !== 'new') return
+  if (
+    funded &&
+    !guest &&
+    isCpl(stake.asset) &&
+    stake.asset.balance !== null &&
+    BigInt(stake.asset.balance.replace('.', '')) < BigInt(stake.anteUnits)
+  )
+    throw Error('Your wallet needs more CPL for this ante. Earn CPL or collect your transfers.')
+  if (!online) {
+    await solo(Number($('#count').value), maxRounds, stake.ante, stake.token, $('#preset').value)
     return
   }
-  keyname = $('#name').value.trim()
-  const input = $('#invite')?.value
+  const names = named
+    ? $('#opponent')
+        .value.toLowerCase()
+        .split(/[,\s]+/)
+        .filter(Boolean)
+        .map((n) => n.replace(/^@/, ''))
+    : []
+  if (
+    named &&
+    (!names.length ||
+      names.length > 3 ||
+      new Set([...names, invites.account]).size !== names.length + 1)
+  )
+    throw Error('Invite one to three distinct accounts other than your own.')
+  const recipient = names[0]
+  if (!named) keyname = $('#name').value.trim()
   if (lobby) lobby.close()
+  if (names.length > 1) {
+    const cfg = protocol.tableOptions({
+      ...stake,
+      maxRounds,
+      escrow: funded ? window.cryptopolyEscrow : undefined,
+    })
+    selectedUser = names.join(', ')
+    connectingPage(
+      { ...cfg, group: true, accounts: [invites.account, ...names], asset: stake.asset },
+      names.join(', @'),
+      false,
+    )
+    try {
+      await groups.send(names, cfg)
+    } catch (e) {
+      failIntroduction(e.message)
+    }
+    return
+  }
   const target = (lobby = protocol.peer(
     {
-      name: keyname,
+      ...stake,
+      rewards: earn ? window.cryptopolyEscrow : undefined,
+      name: named ? '@' + invites.account : keyname,
       piece,
-      maxRounds, idleSeconds,
-      ante,
-      token,
-      escrow: payment === 'sandbox' ? window.cryptopolyEscrow : undefined,
+      maxRounds,
+      escrow: funded ? window.cryptopolyEscrow : undefined,
     },
-    { onChange: changed },
+    peerCallbacks,
   ))
-  const msg = await (setupMode === 'host' ? target.invite() : target.join(input))
+  if (named) {
+    selectedUser = recipient
+    if (stake.asset) target.asset = stake.asset
+    connectingPage(target, recipient, false)
+    try {
+      await invites.send(recipient, target)
+    } catch (e) {
+      failIntroduction(e.message)
+    }
+    return
+  }
+  const msg = await (guest ? target.join($('#invite').value) : target.invite())
   if (target !== lobby || page !== 'new') {
     target.close()
     return
@@ -1174,12 +1953,96 @@ async function setup() {
   signal = msg
   lobbyPage()
 }
+function drawRoom(l) {
+  const named = !!l.introduction
+  const mine = l.me
+  const agreed = l.accepted[mine],
+    all = l.checkedIn.every(Boolean),
+    ready = l.checkedIn[mine]
+  if (page !== 'lobby' || !$('#roster')) {
+    modal(
+      'lobby',
+      l.lan ? 'Local waiting room' : named ? 'Waiting room' : 'Confirm table',
+      `<div class="room-grid">
+      <div class="room-info"><div class="room-banner">${I('shield-check', 17)}<span>WebRTC verified</span><small>${l.lan ? 'Local' : named ? 'Private' : 'Invite codes'} · ${l.names.length} / ${l.names.length}</small></div>
+      <div id="roster"></div>
+      <div class="room-terms"><div><small>Each ante</small><b>${html(anteText(l))}</b></div><div><small>Pot</small><b>${html(anteText(l, l.names.length))}</b></div><div><small>Rounds</small><b>${l.maxRounds}</b></div></div>
+      <div class="smallprint">${l.earn ? 'PoWeR Play · No deposit' : l.funded ? (TEST_NETWORK ? 'Test ledger · token #' : 'Wallet · token #') + l.tokenId + (l.asset ? ' · issuer @' + html(l.asset.issuer) : '') : l.lan ? 'LAN practice · Unverified names · No earnings' : 'Practice · simulated funds'}</div>
+      ${l.earn ? powerNotice() : isCpl(l.asset) ? cplCard() : ''}
+      <details class="terms-detail"><summary>Table ID and verification</summary>
+        ${row('Players', l.names.map(html).join(' · '))}${l.funded ? row('Account IDs', l.terms.accounts.map(html).join(' · ')) + row('Network', short(CHAIN_ID)) + row('Minimum units', html(l.terms.ante)) : ''}
+        <code class="hash">${[l.sessionId, ...l.terms.commitments].map(html).join('<br>')}</code>
+        <p>${named ? 'Account and device confirmed via Home.' : 'Names are unverified. Compare IDs with your opponent.'} Every device signed this connection. Wallet games give you five minutes to respond to a dispute.</p></details>
+        <div id="roomControls"></div></div>
+      <section class="room-social"><div class="chathead"><b>${I('messages-square', 18)} Table chat</b>${contactButton(l)}</div><div id="waitingChat"></div></section></div>`,
+    )
+    if (isCpl(l.asset)) void mountCpl($('.room-info [data-free]'), { fail: error }).catch(error)
+    l.social?.mount($('#waitingChat'))
+  }
+  $('#roster').innerHTML = l.names
+    .map((n, i) => {
+      const p = l.pieces[i]
+      const status = l.accepted[i]
+        ? l.funded
+          ? 'Funded'
+          : 'Accepted'
+        : l.checkedIn[i]
+          ? 'Ready'
+          : 'Connected'
+      return `<div class="room-player" style="--player:${colors[i]}"><img width="46" height="46" src="${board.avatars[p]}" alt="${pieces[p]}"><div><b>${html(n)}</b>${i === mine ? '<em>You</em>' : ''}<small>${i === 0 ? 'Host' : 'Guest'} · ${pieces[p]}</small></div><span class="${l.checkedIn[i] || l.accepted[i] ? 'green' : ''}">${status}</span></div>`
+    })
+    .join('')
+  const action = agreed
+    ? `<p class="room-status">${l.accepted.every(Boolean) ? 'Signing the opening position…' : 'Waiting for everyone to confirm…'}</p>`
+    : (named || l.lan) && !all
+      ? ready
+        ? '<p class="room-status">Ready · Waiting for all players…</p>'
+        : btn('ready', 'Ready up', 'check', 'primary wide')
+      : btn(
+          'ante',
+          l.earn
+            ? 'Enable PoWeR Play'
+            : l.funded
+              ? 'Approve ' + testLabel + 'ante'
+              : 'Accept practice ante',
+          'shield-check',
+          'primary wide',
+          !l.connected || l.busy ? 'disabled' : '',
+        )
+  if ($('.room-info [data-free]')) $('.room-info [data-free]').hidden = agreed
+  $('#roomControls').innerHTML =
+    (named && !agreed
+      ? `<small>${!all ? 'Ready locks your choice. No payment yet.' : l.earn ? 'Ready. Enable CPU work to start.' : 'All players are ready. Confirm your own ante.'}</small>`
+      : '') +
+    action +
+    (l.funded
+      ? `<div class="escrow-actions">${btn('backupLobby', 'Backup', 'download', 'quiet')}${btn('refreshLobby', 'Refresh', 'refresh-cw', 'quiet')}${agreed ? btn('manageLobby', 'Manage escrow', 'wallet', 'quiet') : ''}</div>`
+      : '')
+}
+
 function lobbyPage() {
   const l = lobby
   if (!l) return
+  if (connecting === l && l.ready) {
+    connecting = null
+    clearTimeout(expireUI)
+  }
   const me = l.me,
     ok = l.accepted[me],
     guest = me === 1
+  if (l.connectionLost && !ok) {
+    modal(
+      'lobby',
+      'Peer disconnected',
+      warn('The other browser is no longer connected. The ante is disabled.') +
+        (l.funded
+          ? '<p>Check the test escrow before starting another table if either player approved a deposit.</p>' +
+            btn('refreshLobby', 'Refresh escrow', 'refresh-cw', 'wide')
+          : '<p>Start a new table and exchange fresh codes with your opponent.</p>') +
+        btn('close', 'Close table', 'x', 'wide'),
+    )
+    return
+  }
   if (!l.ready && !ok) {
     modal(
       'lobby',
@@ -1193,25 +2056,16 @@ function lobbyPage() {
     )
     return
   }
-  const txt = l.funded ? testLabel + l.token : 'practice ' + l.token
-  modal(
-    'lobby',
-    'Confirm table',
-    `
- <div class="connected">${I(l.connected ? 'shield-check' : 'unplug', 22)}${l.connected ? 'WebRTC verified' : 'Peer disconnected'}</div>
- ${l.openingRoll ? '<p>Roll highest to start. Doubles earn an extra turn. Signals slightly favor the last active player and disadvantage the first.</p>' : ''}
- ${row('Players', l.names.map(html).join(' · '))}${row('Pieces', l.pieces.map((id) => pieces[id]).join(' · '))}${row('Finish', l.maxRounds?l.maxRounds+' rounds':'Last player standing')}${row('Idle timeout',idleLabel(l.idleSeconds))}${row('Each ante', num(l.ante) + ' ' + html(txt))}
- ${row('Table', short(l.sessionId))}
- ${l.funded ? row('Accounts', l.terms.accounts.map(html).join(' · ')) + row('Network', short(CHAIN_ID)) + row('Token ID', html(l.tokenId)) + row('Minimum units', html(l.terms.ante)) : ''}
- ${l.funded && !TEST_NETWORK ? warn('Real token transfer. Leaving before responding can cost your full stake. Save an escrow backup and keep the table open.') : ''}
- ${l.terms.commitments.map((c, i) => row('Seed ' + (i + 1), short(c))).join('')}
- <details><summary>Full table ID and seed commitments</summary><code class="hash">${[l.sessionId, ...l.terms.commitments].map(html).join('<br><br>')}</code></details>
- <p>Market snapshot ${SNAPSHOT} · 27 networks, 4 exchanges, 2 pools.</p><p>Compare table IDs before accepting. A disputed exit requires a response within five minutes or you lose your share.</p>
- ${ok ? warn(html(l.status)) : btn('ante', l.funded ? 'Approve ' + testLabel + 'ante' : 'Accept practice ante', 'shield-check', 'primary wide', !l.connected ? 'disabled' : '')}
- ${l.funded ? btn('backupLobby', 'Save escrow backup', 'download', 'wide') + btn('refreshLobby', 'Refresh escrow', 'refresh-cw', 'wide') + (ok ? btn('manageLobby', 'Manage escrow', 'wallet', 'wide') : '') : ''}`,
-  )
+  if (l.ready && l.connected) drawRoom(l)
+  else
+    modal(
+      'lobby',
+      'Peer disconnected',
+      warn('Keep the backup. You can manage or recover this escrow.') +
+        btn('manageLobby', 'Manage escrow', 'wallet', 'wide') +
+        btn('backupLobby', 'Backup', 'download', 'wide'),
+    )
 }
-
 function exportProof(s = session) {
   const data = s.export()
   const url = URL.createObjectURL(
@@ -1231,12 +2085,14 @@ function proof() {
     'proof',
     'Signed game state',
     `
- <div class="connected">${I('shield-check')}${p ? `${p.signatures.length} / ${s.names.length} signatures · state #${p.sequence}` : 'Awaiting both antes'}</div>
- ${row('Mode', statusLine(s))}${row('Table', short(s.sessionId))}${row('Ante', num(s.ante) + ' ' + html(s.token))}
+ <div class="connected">${I('shield-check')}${p ? `${p.signatures.length} / ${s.names.length} signatures · state #${p.sequence}` : 'Awaiting confirmations'}</div>
+ ${row('Mode', statusLine(s))}${row('Table', short(s.sessionId))}${row('Ante', html(anteText(s)))}
  ${p ? row('Latest roll', view.dice[0] ? view.dice.join(' + ') : 'No roll yet') + row('Type', p.final ? 'Signed exit' : 'Checkpoint') : ''}
  ${p ? `<h4>State hash</h4><code class="hash">${html(p.hash)}</code>` : ''}
+ ${s.legacyBoard ? warn('This game started on the original board. In its signed log, Coinbase is now Mt. Gox (5), OKX is now Bullish (19), and Binance is now Coinbase (35). Positions and fees are unchanged.') : ''}
  <p>Every move is signed. Each die uses a new contribution from every seat and the previous roll digest. The exported proof contains the full public transcript.</p>
- ${s.local ? warn('All practice keys are held in this tab. These signatures test the rules and cannot withdraw funds.') : ''}
+ ${s.local ? warn(offline ? 'Practice keys stay in this browser for local play. These signatures cannot withdraw funds.' : 'All practice keys are held in this tab. These signatures test the rules and cannot withdraw funds.') : ''}
+ ${s.lan ? warn('These signatures verify local game keys. Player nicknames are unverified. No transaction or reward is possible.') : ''}
  ${s.backupError ? warn(html(s.backupError)) : ''}
  ${p ? btn('verify', 'Verify this game', 'badge-check', 'primary wide') : ''}
  ${btn('download', 'Export proof', 'download', 'wide')}${btn('verifyFile', 'Verify saved proof', 'file-check-2', 'wide')}
@@ -1252,6 +2108,7 @@ function updateClock() {
   if (b) b.disabled = secs > 0
 }
 function settlement() {
+  if (session.earn) return rewardSettlement()
   const s = session,
     p = view,
     paid = s.funded,
@@ -1259,7 +2116,7 @@ function settlement() {
     waiting = room?.status === 'lobby'
   const settled = paid ? ['settled', 'cancelled'].includes(room?.status) : s.finished
   const vote = s.exitVotes[s.me],
-    other = s.exitVotes[1 - s.me],
+    other = s.exitVotes.some((vote, i) => i !== s.me && vote),
     closing = s.evidence?.final
   const disputed = s.deadline && !settled && !waiting
   const claimed = (room?.claimed || 0) & (1 << s.me)
@@ -1272,26 +2129,24 @@ function settlement() {
         : p.phase === 'over'
           ? 'Game over'
           : 'Exit game'
-  const unit = html(s.token)
+  const unit = html(symbol(s))
   const value = (i) => {
     if (paid && s.payoutUnits?.[i] !== undefined) {
       const v = BigInt(s.payoutUnits[i])
-      return s.tokenId === 1
-        ? (v / 10000n).toString() + '.' + String(v % 10000n).padStart(4, '0')
-        : v.toString()
+      return s.asset
+        ? formatUnits(v, s.asset.precision)
+        : s.token === 'PSI'
+          ? (v / 10000n).toString() + '.' + String(v % 10000n).padStart(4, '0')
+          : v.toString()
     }
     return s.payouts?.[i] === undefined ? '—' : num(s.payouts[i])
   }
-  let content = `<div class="connected">${I(settled ? 'trophy' : 'scale')}${paid ? escrowTitle : 'Practice'} · ${num(s.ante * s.names.length)} ${unit} pot</div>`
+  let content = `<div class="connected">${I(settled ? 'trophy' : 'scale')}${paid ? escrowTitle : 'Practice'} · ${html(anteText(s, s.names.length))} pot</div>`
   if (p.phase === 'over')
-    content += `<h3>${p.winner === null ? 'Tie game' : !watch && s.me === p.winner ? 'You win!' : name(p.winner) + ' wins!'}</h3>`
-  if (opponents.some(Boolean))
-    content += p.players.map((_, i) => opponents[i] ? row(name(i), html(opponents[i].active ? opponents[i].label : opponents[i].label + ' → built-in')) : '').join('')
+    content += `<h3>${p.winner === null ? 'Tie game' : s.me === p.winner ? 'You win!' : name(p.winner) + ' wins!'}</h3>`
   if (waiting) {
     content +=
-      warn(
-        'The other player has not funded their seat. Cancel after the lobby timer to refund the ante.',
-      ) +
+      warn('One or more seats are still unpaid. Cancel after the lobby timer to refund the ante.') +
       row('Lobby time left', '<span id="countdown"></span>') +
       btn('cancel', 'Cancel lobby', 'clock', 'wide')
   } else {
@@ -1320,7 +2175,7 @@ function settlement() {
         btn('finalize', 'Finalize after deadline', 'clock', 'wide')
     } else if (!settled && !closing) {
       if ((s.local || s.connected) && !s.recovery && s.evidence) {
-        if (vote) content += warn('Waiting for the other player to agree.')
+        if (vote) content += warn('Waiting for everyone to agree.')
         else
           content += btn(
             'agree',
@@ -1385,7 +2240,7 @@ async function verify(bundle) {
   modal(
     'verified',
     'Proof verified',
-    `<div class="connected">${I('badge-check')}All signatures and moves verified</div>${row('Table', short(p.session))}${row('State', '#' + p.sequence)}${row('Type', p.final ? 'Final' : 'Checkpoint')}<p>Replay matched the signed balances. Check the escrow for settlement and response status.</p>${btn('close', 'Done', 'check', 'primary wide')}`,
+    `<div class="connected">${I('badge-check')}All signatures and moves verified</div>${row('Table', short(p.session))}${row('State', '#' + p.sequence)}${row('Type', p.final ? 'Final' : 'Checkpoint')}<p>Replay matched the signed balances. ${bundle.meta.earn ? (bundle.completion ? 'Every seat signed the work record for all scheduled rolls. The ledger checks each work proof before issuing CPL.' : 'This export has no signed completion certificate. It cannot establish CPL eligibility.') : 'Check the escrow for settlement and response status.'}</p>${btn('close', 'Done', 'check', 'primary wide')}`,
   )
 }
 function fromFile(consume) {
@@ -1427,10 +2282,33 @@ const moves = new Set([
   'unstake',
   'offer',
   'sell',
-  'mortgage',
-  'redeem',
+  'ipo',
+  'sellShares',
+  'buyShares',
 ])
 async function command(type, id) {
+  if (
+    practiceOnly() &&
+    ([
+      'leaders',
+      'contact',
+      'chooseContact',
+      'joinInvite',
+      'balances',
+      'recover',
+      'restore',
+      'restoreFile',
+      'refreshLobby',
+      'claim',
+      'settle',
+      'cancel',
+      'finalize',
+    ].includes(type) ||
+      (type === 'ante' && (lobby?.funded || lobby?.earn)))
+  ) {
+    toast('Reconnect through Home to use account features.')
+    return
+  }
   if (
     moving &&
     [
@@ -1439,9 +2317,11 @@ async function command(type, id) {
       'agree',
       'dispute',
       'settings',
+      'offline',
       'proof',
       'camera',
       'markets',
+      'historyCards',
       'tiles',
       'tile',
       'profile',
@@ -1452,20 +2332,34 @@ async function command(type, id) {
     return
   }
   if (moves.has(type)) {
-    if (!mine() || moving || session.busy || session.paused) return
+    if (!mine() || moving || session.busy) return
     const a = { type }
     if (id != null) a.id = id
     if (type === 'bid') a.amount = Number($('#bid').value)
+    if (['ipo', 'sellShares', 'buyShares'].includes(type)) {
+      a.shares = Number($('#quantity').value)
+      a.price = Number($('#lotPrice').value)
+      if (type !== 'ipo') a.to = Number($('#counterparty').value)
+      tab = 'activity'
+      await play(a)
+      await queued
+      if (page === 'lot') closeDialog()
+      return
+    }
     if (type === 'offer') {
       a.to = Number($('#buyer').value)
       a.price = Number($('#ask').value)
     }
     if (page === 'tile' && (type === 'stake' || type === 'unstake')) {
+      const scroll = dialog.scrollTop
       if (working) return
       const s = session
       await play(a)
       await queued
-      if (s === session && !page && mine() && view.tiles[id].owner === s.me) tilePage(id)
+      if (s === session && !page && mine() && view.tiles[id].owner === s.me) {
+        tilePage(id)
+        dialog.scrollTop = scroll
+      }
       return
     }
     if (page === 'tile') closeDialog()
@@ -1475,59 +2369,11 @@ async function command(type, id) {
     case 'close':
       closeDialog()
       return
-    case 'chat':
-      return openChat()
-    case 'local-chat':
-      banter?.disable()
-      openChat()
-      return
-    case 'chat-send':
-      session.chat($('#chat-text').value)
-      if (banter) void banter.answer(session.messages.at(-1).text).catch(error)
-      $('#chat-text').value=''
-      $('#chat-text').focus()
-      return
-    case 'clock-pause':
-    case 'clock-agree':
-      return session.requestPause()
-    case 'clock-resume':
-      return session.resume()
-    case 'clock-cancel':
-      return session.declinePause()
-    case 'trade':
-      return openDeal(false,id,id!=null?view.tiles[id].owner:undefined)
-    case 'counter':
-      return openDeal(true)
-    case 'invite-offers':
-      await play({type:'openTrade'})
-      if(page==='trade')closeDialog()
-      return
-    case 'ipo':
-      return openIPO(id)
-    case 'ipo-start':
-      await play({type:'ipo', id, shares:Number($('#ipo-shares').value), price:Number($('#ipo-price').value)})
-      if(page==='ipo')closeDialog()
-      return
-    case 'resign':
-      return modal('resign','Resign this game?',warn('You give up all cash, property, shares and any claim to the pot. The remaining players continue.')+
-        btn('resign-confirm','Resign now','log-out','primary wide')+btn('close','Keep playing','play','wide'))
-    case 'resign-confirm':
-      if(!mine()||session.paused||view.maxRounds!==0||view.phase==='over') throw Error('Wait for your move.')
-      await play({type:'resign'})
-      if(page==='resign')closeDialog()
-      return
+    case 'leaders':
+      modal('leaders', 'CPL leaderboard', rankingPanel(powerAvailable))
+      return mountCpl($('.cpl-panel'), { showRanks: true, fail: error })
     case 'sound':
       setSound(mute)
-      return
-    case 'ai-pause':
-      pauseWatch()
-      return
-    case 'ai-step':
-    case 'ai-round':
-      if (!watch || watch.moves || moving || working || page || session.finished || session.busy) return
-      watch.moves = type === 'ai-step' ? 1 : watchLimit
-      decision()
-      schedule()
       return
     case 'fast':
       fast = !fast
@@ -1535,11 +2381,19 @@ async function command(type, id) {
       decision()
       schedule()
       return
+    case 'screen':
+      return screenMode?.()
+    case 'offline':
+      offlineInfo()
+      return
+    case 'retryOffline':
+      return offline?.check()
+    case 'install':
+      return offline?.install()
     case 'settings':
       settings()
       return
     case 'saveSettings':
-      rememberIdle(Number($('#idle-pref').value))
       speed = Number($('#speed').value)
       fast = $('#fast').checked
       setSound($('#sounds').checked)
@@ -1556,14 +2410,74 @@ async function command(type, id) {
         b.classList.toggle('selected', selected)
       }
       return
+    case 'tryIPO':
+      newTable('solo')
+      if ($('#preset')) $('#preset').value = 'ipo'
+      return
     case 'new':
       newTable()
       return
+    case 'lanStart':
+      return startLocal()
+    case 'copyLan':
+    case 'fileLan':
+      return shareLocal(id, type === 'fileLan')
+    case 'applyLan':
+      return applyLocal()
+    case 'mode-lanHost':
+    case 'mode-lanJoin':
+    case 'mode-account':
     case 'mode-solo':
     case 'mode-host':
     case 'mode-join':
       newTable(type.slice(5))
       return
+    case 'hangup':
+      return session.social?.leave()
+    case 'pauseWork':
+      if (!session.power) return
+      session.paused = !session.paused
+      session.power[session.paused ? 'pause' : 'resume']()
+      powerStatus()
+      if (page === 'exit') rewardSettlement()
+      return
+    case 'stopWork':
+      session.power?.stop()
+      powerStatus()
+      return
+    case 'ready':
+      return lobby.checkIn()
+    case 'joinInvite':
+      return joinInvite()
+    case 'declineInvite': {
+      const offer = incoming
+      incoming = null
+      closeDialog()
+      return (offer.group ? groups : invites).decline(offer)
+    }
+    case 'contact': {
+      const table = lobby || session
+      if (id === null && table.names.length > 2) {
+        modal('contacts', 'Add players to Contacts', contactButton(table))
+        return
+      }
+      const seat = id ?? 1 - table.me
+      const user = table.introduction?.accounts[seat]
+      if (await addContact(table, seat)) {
+        met.add(user)
+        document.querySelectorAll(`[data-do=contact][data-id="${seat}"]`).forEach((b) => {
+          b.textContent = 'In contacts'
+          b.disabled = true
+        })
+        refreshSocial(session)
+        toast('@' + user + ' added to ' + (globalThis.psiPreview ? 'test contacts.' : 'Contacts.'))
+      } else toast('Contact request cancelled.')
+      return
+    }
+    case 'balances':
+      return assetOptions($('#token'), $('#token').value, true)
+    case 'chooseContact':
+      return selectContact($('#opponent'), $('#contactChoices'))
     case 'start':
       return setup()
     case 'copy':
@@ -1596,6 +2510,9 @@ async function command(type, id) {
     case 'restoreFile':
       fromFile(recover)
       return
+    case 'historyCards':
+      historyCards(id)
+      return
     case 'card':
       showCard()
       return
@@ -1603,24 +2520,52 @@ async function command(type, id) {
       modal(
         'profile',
         name(id) + ' · Portfolio',
-        bioPanel(character(session,id)) +
-        (view.order?.length ? row('Turn order', (view.order.indexOf(id)+1)+' of '+view.order.length) : '') +
-        (view.openingRolls?.[id].length ? row('Opening rolls', view.openingRolls[id].join(' → ')) : '') +
-        (opponents[id] ? row('Strategy', html(opponents[id].active ? opponents[id].label : 'Built-in · offline')) : '') +
-          row('Balance', money(view.players[id].balance)) +
+        row('Balance', money(view.players[id].balance)) +
           row('Piece', pieces[session.pieces?.[id] ?? id]) +
           row(
-            'Staked credits',
+            'Share of staked credits',
             money(
               view.tiles.reduce(
-                (sum, d, j) => sum + (d.owner === id ? totalStaked(view, j) : 0),
+                (sum, d, j) => sum + splitShares(view, j, totalStaked(view, j))[id],
                 0,
               ),
             ),
           ) +
           row('Position', BOARD[view.players[id].position].name) +
+          (id !== session.me ? contactButton(session) : '') +
           holdings(id),
       )
+      return
+    case 'readyIPOs':
+      modal(
+        'listings',
+        'Choose a network',
+        '<p>Auction a percentage of one network. You keep all remaining shares.</p>' +
+          legalActions(view)
+            .filter((a) => a.type === 'ipo')
+            .map((a) =>
+              btn(
+                'prepareIPO',
+                glyph(a.id, 31) + BOARD[a.id].name + ' · ◈ ' + rent(view, a.id) + ' rent',
+                'chevron-right',
+                'wide',
+                `data-id="${a.id}"`,
+              ),
+            )
+            .join(''),
+      )
+      return
+    case 'prepareIPO':
+      lotForm(id, 'ipo')
+      return
+    case 'requestLot':
+      lotForm(id, 'buyShares')
+      return
+    case 'offerLot':
+      lotForm(id, 'sellShares')
+      return
+    case 'cameraReset':
+      board.reset?.()
       return
     case 'markets':
       marketList()
@@ -1639,7 +2584,9 @@ async function command(type, id) {
     case 'camera':
       board.view()
       return
+    case 'chat':
     case 'activity':
+    case 'shares':
     case 'holdings':
       tab = type
       panels()
@@ -1706,15 +2653,20 @@ async function command(type, id) {
   }
 }
 document.addEventListener('change', (e) => {
+  if (['token', 'assetId'].includes(e.target.id)) void revealToken(dialog).catch(error)
   if (e.target.id === 'payment') {
     payment = e.target.value
-    keyname = $('#name').value.trim()
+    if ($('#name')) keyname = $('#name').value.trim()
     newTable(setupMode)
   }
 })
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('button[data-do]')
   if (!el || el.disabled) return
+  if (cplPending()) {
+    toast('Finish the Wallet request first.')
+    return
+  }
   const type = el.dataset.do
   enableAudio(!mute)
   if (!['sound', 'roll'].includes(type)) sound('click')
@@ -1730,6 +2682,10 @@ document.addEventListener('click', async (e) => {
   }
 })
 document.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && root.classList.contains('offer-visible')) {
+    closeDialog()
+    return
+  }
   if (
     !session ||
     e.code !== 'Space' ||
@@ -1740,12 +2696,30 @@ document.addEventListener('keydown', (e) => {
     e.target.matches('button,input,select,textarea')
   )
     return
-  const a = ['order','roll'].includes(view.phase) ? 'roll' : view.phase === 'end' ? 'end' : ''
+  const a = view.phase === 'roll' ? 'roll' : view.phase === 'end' ? 'end' : ''
   if (a) {
     e.preventDefault()
     $('[data-do="' + a + '"]')?.click()
   }
 })
+if (homeFrame && !inOfflineFrame) {
+  const connectionChange = () => {
+    if (!session) return
+    if (practiceOnly()) {
+      if (page === 'new' && !localSetup(setupMode)) newTable('solo')
+      if (['leaders', 'invite', 'connect'].includes(page) && !cplPending()) closeDialog()
+      if (session.power && !session.paused) {
+        session.paused = true
+        session.power.pause()
+        powerStatus()
+      }
+      toast('Offline · Solo and local network games available')
+    }
+    refreshSocial(session)
+  }
+  window.addEventListener('offline', connectionChange)
+  window.addEventListener('online', connectionChange)
+}
 async function boot() {
   if (!crypto?.subtle)
     throw Error('Open in a current browser using a local file, localhost or HTTPS.')
@@ -1757,8 +2731,18 @@ async function boot() {
   board = createBoard($('#board'), (i) => {
     if (!moving && view) tilePage(i)
   })
-  await solo()
+  if (homeFrame) {
+    profile = await homePlayer()
+    document.documentElement.dataset.homeProfile = profile
+  }
+  await resumeOrStart()
   $('#loading').remove()
+  if (inOfflineFrame) {
+    paintOffline()
+    notifyHome('cryptopoly-offline-open')
+  } else if (homeFrame) void homeCopy.check()
+  if (!offlineApp)
+    void startDock().catch((e) => toast('Account invitations unavailable. ' + e.message))
 }
 boot().catch((e) => {
   console.error(e)
