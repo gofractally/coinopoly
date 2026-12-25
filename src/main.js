@@ -3377,7 +3377,7 @@ async function boot() {
   $('#loading').remove()
   if (inOfflineFrame) {
     paintOffline()
-    notifyHome('cryptopoly-offline-open')
+    notifyHome('psibase-offline-open')
   } else if (homeFrame) void homeCopy.check()
   if (!offlineApp)
     void startDock().catch((e) => toast('Account invitations unavailable. ' + e.message))

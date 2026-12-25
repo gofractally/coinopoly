@@ -22,13 +22,13 @@ export async function homePlayer() {
       resolve(validAccount(account) ? account : '')
     }
     function receive(e) {
-      if (e.source !== parent || e.origin !== target || e.data?.type !== 'cryptopoly-offline-user')
+      if (e.source !== parent || e.origin !== target || e.data?.type !== 'psibase-offline-user')
         return
       finish(e.data.account)
     }
     if (inOfflineFrame) {
       window.addEventListener('message', receive)
-      notifyHome('cryptopoly-offline-who')
+      notifyHome('psibase-offline-who')
     } else {
       const dock = window.cryptopolyDock
       Promise.resolve(dock?.ready || dock?.hello?.()).then(
@@ -40,7 +40,7 @@ export async function homePlayer() {
 }
 let ready = false
 function announce() {
-  if (ready && !inOfflineFrame) notifyHome('cryptopoly-offline-ready')
+  if (ready && !inOfflineFrame) notifyHome('psibase-offline-ready')
 }
 if (homeFrame)
   window.addEventListener('message', (e) => {
