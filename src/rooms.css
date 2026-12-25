@@ -64,7 +64,7 @@
 }
 .host-identity span,
 .room-banner small,
-.room-player > span,
+.room-player > span:not(.pilot),
 .calltools :nth-child(2),
 .chathead button,
 .asset-details button {
@@ -205,7 +205,7 @@
   border-radius: 14px;
   margin-bottom: 9px;
 }
-.room-player img {
+.room-player > .pilot {
   object-fit: contain;
   filter: drop-shadow(0 4px 4px #110c2899);
 }
@@ -234,7 +234,7 @@
   font-size: 12px;
   margin-top: 3px;
 }
-.room-player > span {
+.room-player > span:not(.pilot) {
   font-size: 12px;
   color: #c2b9eb;
 }
@@ -531,7 +531,7 @@
     padding: 5px 12px 5px 7px;
     margin-bottom: 6px;
   }
-  .room-player img {
+  .room-player > .pilot {
     width: 36px;
     height: 36px;
   }
@@ -586,7 +586,7 @@
   .nav:has(.invite-open) .brand span {
     display: none;
   }
-  .room-player > span,
+  .room-player > span:not(.pilot),
   .room-banner small,
   .tabs.chat-enabled button {
     font-size: 11px;
@@ -726,7 +726,7 @@
   gap: 9px;
   margin-bottom: 6px;
 }
-.room-info:has(.room-player:nth-child(3)) .room-player img {
+.room-info:has(.room-player:nth-child(3)) .room-player > .pilot {
   width: 39px;
   height: 39px;
 }

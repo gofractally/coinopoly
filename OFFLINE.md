@@ -34,4 +34,6 @@ For regression testing, `tests/lan-browser.mjs` checks 2–4 player sessions. `t
 
 If the site export lacks the Home practice frame, run `node tools/home-offline.mjs /absolute/path/to/sdk /new/output/directory` from the release's source snapshot. Deploy those five files under `site/__offline__/` alongside the verified site. Compile a second time from the same source and compare all five outputs before release. The worker uses the current same-origin session to fetch the four integrity-pinned static files on a private chain. The separate standalone PWA continues to omit credentials. The practice entry imports neither the wallet nor the Home peer adapter.
 
-Home needs its own Cryptopoly launcher to expose this frame on its offline sign-in page. On older shells, open the practice page at `/__offline__/index.html` on the game origin while signed in, then bookmark it. Use the standalone HTML file where the browser does not support service workers.
+Cryptopoly registers the practice frame through Home’s shared offline app launcher. A small copy of your public Profiles picture stays on the game origin, scoped to your selected account. This local thumbnail is separate from signed history and model requests. If you remove the picture, opening the game online refreshes the icon. If you have no saved picture, the game shows the same account mark as Contacts.
+
+On older shells, open the practice page at `/__offline__/index.html` on the game origin while signed in, then bookmark it. Use the standalone HTML file where the browser does not support service workers.

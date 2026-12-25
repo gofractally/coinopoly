@@ -18,12 +18,18 @@ function biography(f) {
   return '<p><b>' + (f.nick==='Satoshi'||f.nick==='Toly'?'Around ':'') + f.year + '</b> · '+f.entry+'</p><p>'+f.bio+'</p>'+
     '<details class="bio-links"><summary>Sources</summary>'+sources+'</details>'
 }
-export function bioPanel(f) {
+export function bioPanel(f, badge) {
   if (!f) return ''
-  return '<section class="founder-card"><div>'+portrait(f,92)+'<div><b>'+f.coin+'</b><h3>'+f.full+
+  return '<section class="founder-card"><div>'+badge+'<div><b>'+f.coin+'</b><h3>'+f.full+
     '</h3><small>Fictional game character</small></div></div>'+biography(f)+'</section>'
 }
-export function lineup(onSwap) {
+export function refreshLineupPieces(badge) {
+  for (const select of document.querySelectorAll('#lineup select')) {
+    const i = Number(select.id.slice(5))
+    select.closest('.casting').querySelector('.pilot').outerHTML = badge(founders[picks[i]], i)
+  }
+}
+export function lineup(onSwap, badge) {
   const host = document.querySelector('#lineup')
   if (!host) return
   const watch = document.querySelector('#opponent').value === 'watch'
@@ -31,7 +37,7 @@ export function lineup(onSwap) {
   host.innerHTML = picks.slice(0,count).map((idx,i)=>{
     if (!watch && i===0) return ''
     const f=founders[idx]
-    return '<div class="casting">'+portrait(f,48)+'<div><select id="cast-'+i+'" aria-label="Character for seat '+(i+1)+'">'+
+    return '<div class="casting">'+badge(f,i)+'<div><select id="cast-'+i+'" aria-label="Character for seat '+(i+1)+'">'+
       founders.map((p,j)=>'<option value="'+j+'" '+(idx===j?'selected':'')+'>'+p.nick+' · '+p.coin+'</option>').join('')+
       '</select><details><summary>'+f.full+' · Bio</summary>'+biography(f)+'</details></div></div>'
   }).join('')
@@ -42,7 +48,7 @@ export function lineup(onSwap) {
     const other=picks.indexOf(idx)
     if(other>=0) picks[other]=picks[slot]
     picks[slot]=idx
-    lineup(onSwap)
+    lineup(onSwap, badge)
     onSwap()
     document.getElementById(select.id).focus({preventScroll:true})
   }

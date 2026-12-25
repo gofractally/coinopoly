@@ -13,8 +13,18 @@ try {
     const snap=async id=>{
       if(process.argv[2]) await page.screenshot({path:process.argv[2]+'/cast-'+id+'-'+width+'.png'})
     }
+    let reads=0,hasPhoto=true
     await page.route('**/*',async route=>{
       const path=new URL(route.request().url()).pathname.slice(1)
+      if (path==='proxy/profiles/graphql') {
+        reads++
+        assert.equal(route.request().postData(),'{ avatar(account: "alice") }')
+        return route.fulfill({json:{data:{avatar:hasPhoto?'/avatar/alice':''}}})
+      }
+      if (path==='proxy/profiles/avatar/alice') {
+        reads++
+        return route.fulfill({contentType:'image/png',body:await readFile(new URL('../assets/cpl.png',import.meta.url))})
+      }
       if (!path) return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><div id="root"></div>'})
       if (!/^[a-z-]+\.(?:css|js)$/.test(path)) return route.abort()
       const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
@@ -24,6 +34,30 @@ try {
     await page.goto('http://localhost/')
     await page.evaluate(()=>import('./main.js'))
     await find('#loading').waitFor({state:'detached'})
+    const asUser=(name,online)=>page.evaluate(async ([name,online])=>{
+      const {setPlayerIcon}=await import('./player-icon.js')
+      await setPlayerIcon(name,online)
+    },[name,online])
+    const profile=find('#seats .profile-icon')
+    const photo=profile.locator('img')
+    await asUser('alice',true)
+    await photo.evaluate(img=>img.decode())
+    assert.equal(await photo.evaluate(img=>img.naturalWidth),112)
+    assert.equal(await find('.seat').first().locator('.player-piece').getAttribute('alt'),'Lambo')
+    assert.equal(reads,2)
+    await page.context().setOffline(true)
+    await asUser('bob',false)
+    assert.equal(await photo.count(),0)
+    await asUser('alice',false)
+    assert.equal(await photo.count(),1)
+    assert.equal(reads,2)
+    await page.context().setOffline(false)
+    hasPhoto=false
+    await asUser('alice',true)
+    await asUser('alice',false)
+    assert.equal(await photo.count(),0)
+    assert.equal(reads,3)
+    await asUser('',false)
     await page.context().setOffline(true)
     await page.evaluate(()=>document.fonts.ready)
     // Home sets its theme on the root element. The status dot cannot style it.
@@ -39,6 +73,8 @@ try {
     }
     await snap('board')
     assert.equal(await find('#seats .portrait').count(),3)
+    assert.equal(await find('#seats .player-piece').count(),4)
+    assert.equal(await find('#seats .profile-icon').count(),1)
     await find('[data-do=profile][data-id="1"]').click()
     assert.match(await find('.founder-card').innerText(),/Daniel Larimer[\s\S]+2009/)
     assert.ok(await find('.founder-card a[href^="https:"]').count()>=2)

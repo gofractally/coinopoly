@@ -33,14 +33,26 @@ try {
     const close = () => click('close', '.modal-head')
     const labels = () =>
       view('.seat').evaluateAll((els) =>
-        els.map((e) => e.querySelector('img')?.alt || e.querySelector('.who strong').textContent),
+        els.map((e) => [e.querySelector('.who strong').textContent, e.querySelector('.player-piece').alt]),
       )
     try {
       await page.goto(pathToFileURL(resolve(file)).href)
       await view('#loading').waitFor({ state: 'detached' })
       await snap('board')
-      assert.deepEqual(await labels(), ['Lambo', 'Bytemaster', 'Vitalik', 'CZ'])
+      assert.deepEqual(await labels(), [['You', 'Lambo'], ['Bytemaster', 'Anon'], ['Vitalik', 'Doge'], ['CZ', 'Rocket']])
       assert.equal(await view('.seat .portrait').count(), 3)
+      assert.equal(await view('.seat .profile-icon').count(), 1)
+      for (const seat of await view('.seat').all()) {
+        const ok = await seat.evaluate(el => {
+          const face = el.querySelector('.portrait,.profile-icon').getBoundingClientRect()
+          const img = el.querySelector('.player-piece')
+          const p = img.getBoundingClientRect()
+          const text = el.querySelector('.who').getBoundingClientRect()
+          return img.naturalWidth > 0 && p.width >= 24 && p.left < face.right && p.top < face.bottom &&
+            p.bottom > face.bottom && p.right > face.right && p.right <= text.left + 1
+        })
+        assert(ok, 'Each piece overlaps the lower corner of the face, clear of the name')
+      }
       await click('tiles', '.tools')
       for (let i = 1; i <= 3; i++) {
         const node = view('dialog [data-do="tile"][data-id="' + i + '"]')
@@ -60,6 +72,7 @@ try {
         /Pizza/i,
       )
       await view('button[data-do="piece"][data-id="4"]').click()
+      assert.equal(await view('#lineup .player-piece').first().getAttribute('alt'), 'Lambo')
       await view('#preset').selectOption('ipo')
       await view('#count').selectOption('2')
       assert.equal(await view('#lineup .portrait').count(), 1)
@@ -72,6 +85,9 @@ try {
         for (;;) {
           const action = await page.waitForFunction(() => {
             if (document.querySelector('#decision [data-do=readyIPOs]')) return 'done'
+            // A bot starting with doubles can trigger several consecutive
+            // real-time auctions before the human gets to manage their set.
+            if (document.querySelector('#decision [data-auction-clock]')) return 'auction'
             if (document.querySelector('#decision [data-do=decline]')) return 'decline'
             if (
               /Opening/.test(document.querySelector('#round').textContent) &&
@@ -83,7 +99,7 @@ try {
           await action.dispose()
           if (type === 'done') return
           const before = await view('#receipt code').textContent()
-          await click(type, '#decision')
+          if (type !== 'auction') await click(type, '#decision')
           await page.waitForFunction(
             (prev) => document.querySelector('#receipt code').textContent !== prev,
             before,
@@ -93,7 +109,7 @@ try {
       await snap('pieces')
       await click('start', 'dialog')
       await view('.seat img[alt="Whale"]').waitFor()
-      assert.deepEqual(await labels(), ['Whale', 'Bytemaster'])
+      assert.deepEqual(await labels(), [['You', 'Whale'], ['Bytemaster', 'Lambo']])
       const balance = async () =>
         Number((await view('.seat .amount .money').first().innerText()).replace(/[^0-9]/g, ''))
       assert.equal(await balance(), 595)

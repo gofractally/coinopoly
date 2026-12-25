@@ -59,7 +59,8 @@
       "source": "ui/main.tsx",
       "dependencies": [
         "cryptopoly",
-        "home"
+        "home",
+        "profiles"
       ]
     }
   ],

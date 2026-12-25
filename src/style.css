@@ -445,10 +445,45 @@ aside {
   border-color: color-mix(in srgb, var(--player) 54%, transparent);
 }
 .pilot {
-  object-fit: contain;
-  flex-shrink: 0;
-  filter: drop-shadow(0 3px 4px #08061c99);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  vertical-align: middle;
 }
+.pilot .portrait, .pilot .profile-icon {
+  display: grid;
+  position: absolute;
+  place-items: center;
+  inset: 1% auto auto 0;
+  width: 84%;
+  height: 84%;
+  border-radius: 50%;
+  border: 2px solid var(--player);
+  overflow: hidden;
+  box-shadow: 0 2px 5px #08061c88;
+}
+.profile-icon { background: #27272a; color: var(--player); }
+.profile-icon img, .profile-icon svg { width: 100%; height: 100%; object-fit: cover; }
+.profile-icon svg[stroke] { width: 68%; height: 68%; }
+.player-piece {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  right: 0;
+  bottom: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px #08061cbb);
+}
+.paired .player-piece {
+  right: -8%;
+  bottom: -6%;
+  width: 68%;
+  height: 68%;
+  filter: drop-shadow(0 0 1px #090819) drop-shadow(0 2px 2px #080615ee);
+}
+.piece-name { display:inline-flex; align-items:center; gap:10px }
 .seat .pilot {
   width: clamp(45px, 6.4vh, 63px);
   height: clamp(45px, 6.4vh, 63px);
@@ -1959,7 +1994,7 @@ summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .seat {
-    grid-template-columns: 43px minmax(0, 1fr);
+    grid-template-columns: 49px minmax(0, 1fr);
   }
   .seat:has(.model-name) {
     grid-template-rows: 38px 20px;
@@ -2062,16 +2097,16 @@ dialog:has(.trade-editor){width:min(690px,96vw)}
   background-image:var(--founders); background-size:300% 200%; background-repeat:no-repeat;
   box-shadow:0 0 0 2px #ffffff26,0 4px 8px #07031255;
 }
-.seat .portrait { border:2px solid var(--player); }
+
 .founder-card { margin:4px 0 15px; padding:16px; background:#222138; border-radius:16px }
-.founder-card>div, .casting, .line-offline,.line-online { display:flex; gap:15px; align-items:center }
+.founder-card>div, .casting, .line-offline,.line-online,.line-player { display:flex; gap:15px; align-items:center }
 .founder-card h3 { font-size:21px; margin:4px 0; line-height:1.15 }
 .founder-card small, .line-offline small,.line-online small { color:#c5bedc; font-size:11px }
 .founder-card b, #lineup b { color:var(--bright); letter-spacing:.04em }
 .founder-card summary, #lineup summary { color:#c5b6ff; cursor:pointer; font-size:13px; padding:4px 0 }
 .bio-links a { display:block; color:var(--bright); padding:5px; font-size:13px }
 .casting { align-items:flex-start; padding:9px 0; border-top:1px solid var(--line) }
-.casting .portrait { margin:4px 0 0 2px }
+.casting .pilot { margin:4px 0 0 2px }
 .casting > div { flex:1; min-width:0 }
 .casting select { margin:0; padding:6px 10px; min-height:34px; font-size:14px }
 #chat-log p { color:#ece8ff; padding:7px 10px; line-height:1.45; overflow-wrap:anywhere }
@@ -2115,7 +2150,7 @@ label.chat-permission input {width:18px;height:18px;margin:0;min-height:0;accent
   #deskChat #chat-log br {display:none}
   #deskChat #chat-log small {font-size:10px; color:#a09db7; margin:0 8px 0 0; vertical-align:middle}
   #deskChat #chat-log p.line-online small {color:#79ebdd}
-  #deskChat #chat-log img {height:22px; width:22px}
+  #deskChat #chat-log .pilot {width: 32px; height: 32px}
   #deskChat .desk-entry {display:flex; gap:9px}
   #deskChat .desk-entry input {height:36px; min-width:0; flex:1; margin:0; padding:5px 12px; border-radius:10px; font:inherit; font-size:13px; background:#111022; border:1px solid #39374e; color:#fff}
   #deskChat .desk-entry button {font-size:13px; padding:5px 14px; min-height:36px; border-radius:10px}

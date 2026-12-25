@@ -25,7 +25,8 @@ import { mark } from './mark.js'
 import { groupInvites } from './mesh.js'
 import { table as groupTable } from './table.js'
 import { createPower, verifyPower } from './power.js'
-import { invitations } from './invitations.js'
+import { invitations, validAccount } from './invitations.js'
+import { myIcon, setPlayerIcon } from './player-icon.js'
 import { createSocial } from './social.js'
 import {
   anteText,
@@ -91,7 +92,7 @@ const favicon = document.createElement('link')
 favicon.rel = 'icon'
 favicon.href = mark
 document.head.append(favicon)
-import { castNames, lineup, bioPanel, portrait, character, tableBanter } from './cast.js'
+import { castNames, lineup, bioPanel, portrait, refreshLineupPieces, character, tableBanter } from './cast.js'
 let banter
 const watchLimit = 24
 let opponents = [],
@@ -234,11 +235,20 @@ dialog.addEventListener('click', (e) => {
   }
 })
 
+// In every view the front layer uses the very same assigned model as the
+// board. The portrait belongs to the seat, independent of turn order.
+function playerBadge(i, id, face, size) {
+  const model = `<img class="player-piece" src="${board.avatars[id]}" alt="${pieces[id]}">`
+  return `<span class="pilot${face ? ' paired' : ''}" style="--size:${size}px;--player:${colors[i]}" title="${pieces[id]}">${face}${model}</span>`
+}
 function avatar(i, size = 54) {
   const f = character(session, i)
-  if (f) return portrait(f, size, 'pilot')
-  const id = session.pieces?.[i] ?? i
-  return `<img class="pilot" width="${size}" height="${size}" src="${board.avatars[id]}" alt="${pieces[id]}" title="${pieces[id]}">`
+  const face = f ? portrait(f, size) : i === session.me && !watch ? myIcon() : ''
+  return playerBadge(i, session.pieces?.[i] ?? i, face, size)
+}
+function castBadge(f, i) {
+  const assigned = protocol.assignPieces(castNames().map((_, seat) => ({ piece: seat ? 0 : piece })))
+  return playerBadge(i, assigned[i], portrait(f, 48), 48)
 }
 function name(i) {
   return html(view.players[i]?.name)
@@ -304,9 +314,9 @@ function chatLog() {
   record.innerHTML=session.messages.map(m=>{
     const f = character(session,m.seat)
     const mode = m.online ? 'online' : 'offline'
-    return f ? '<p class="line-'+mode+'">'+portrait(f,36)+'<span><strong>'+name(m.seat)+'</strong><small>'+
+    return f ? '<p class="line-'+mode+'">'+avatar(m.seat,36)+'<span><strong>'+name(m.seat)+'</strong><small>'+
       (m.online?'AI via Home':'Offline')+'</small><br>'+html(m.text)+'</span></p>' :
-      '<p><strong>'+name(m.seat)+'</strong> '+html(m.text)+'</p>'
+      '<p class="line-player">'+avatar(m.seat,36)+'<span><strong>'+name(m.seat)+'</strong><br>'+html(m.text)+'</span></p>'
   }).join('') ||
     '<p>'+(session.local?'Say hello, ask about rent or challenge a rival to a deal. Mention a nickname to pick who replies.':'Messages stay at this table.')+'</p>'
   record.scrollTop=record.scrollHeight
@@ -534,7 +544,7 @@ function panels() {
       const bot = opponents[i]
       const strategy = bot?.active ? bot.label : 'Built-in · offline'
       const isBot = s.local && (watch || i !== s.me)
-      return `<button class="seat ${active ? 'active' : ''}" style="--player:${colors[i]}" data-do="profile" data-id="${i}" aria-label="${name(i)} portfolio${isBot ? ' · ' + html(strategy) : ''}">
+      return `<button class="seat ${active ? 'active' : ''}" style="--player:${colors[i]}" data-do="profile" data-id="${i}" aria-label="${name(i)} portfolio · ${pieces[s.pieces?.[i] ?? i]}${isBot ? ' · ' + html(strategy) : ''}">
     ${avatar(i)}<div class="who"><div><span class="rank">${rank?rank+'.':opening?.length?'⚄ '+opening.at(-1):''}</span><strong>${name(i)}</strong>${isBot ? '<span class="bot">' + (bot?.active ? 'AI' : 'BOT') + '</span>' : !s.local && i === s.me ? '<span class="bot">YOU</span>' : ''}${person.locked ? I('lock-keyhole', 14) : ''}</div>
     ${person.out ? '<small class="retired">'+(person.out==='bankrupt'?'Bankrupt':'Resigned')+'</small>' : bot ? `<small class="model-name" title="${html(strategy)}">${html(strategy)}</small>` :
       `<small>${I('layers', 14)} ${holdings} ${holdings === 1 ? 'property' : 'properties'}</small>`}</div>
@@ -2321,7 +2331,7 @@ function newTable(mode = 'solo') {
     const updateModels = () => {
       if (!$('#ai-picker').hidden && !$('#ai-refresh').disabled) renderChoices()
     }
-    const renderCast = () => lineup(updateModels)
+    const renderCast = () => lineup(updateModels, castBadge)
     renderCast()
     strategy.onchange = () => { renderCast(); refreshModels(false) }
     $('#count').onchange = () => { renderCast(); updateModels() }
@@ -2412,7 +2422,13 @@ async function refreshModels(request) {
     }
   }
 }
-onHomeAccountChange(() => {
+function showProfile(user) {
+  profile = validAccount(user) ? user : ''
+  document.documentElement.dataset.homeProfile = profile
+  void setPlayerIcon(profile, homeFrame && !inOfflineFrame && navigator.onLine)
+}
+onHomeAccountChange((user) => {
+  if (homeFrame && !inOfflineFrame && user !== profile) showProfile(user)
   ++discovery
   tableModels = []
   if ($('select#opponent') && $('select#opponent').value !== 'learned') {
@@ -2567,7 +2583,7 @@ function drawRoom(l) {
         : l.checkedIn[i]
           ? 'Ready'
           : 'Connected'
-      return `<div class="room-player" style="--player:${colors[i]}"><img width="46" height="46" src="${board.avatars[p]}" alt="${pieces[p]}"><div><b>${html(n)}</b>${i === mine ? '<em>You</em>' : ''}<small>${i === 0 ? 'Host' : 'Guest'} · ${pieces[p]}</small></div><span class="${l.checkedIn[i] || l.accepted[i] ? 'green' : ''}">${status}</span></div>`
+      return `<div class="room-player" style="--player:${colors[i]}">${playerBadge(i, p, i === mine ? myIcon() : '', 46)}<div><b>${html(n)}</b>${i === mine ? '<em>You</em>' : ''}<small>${i === 0 ? 'Host' : 'Guest'} · ${pieces[p]}</small></div><span class="${l.checkedIn[i] || l.accepted[i] ? 'green' : ''}">${status}</span></div>`
     })
     .join('')
   const action = agreed
@@ -2991,6 +3007,7 @@ async function command(type, id) {
       return
     case 'piece':
       piece = id
+      refreshLineupPieces(castBadge)
       for (const b of document.querySelectorAll('.piece-choice')) {
         const selected = Number(b.dataset.id) === piece
         b.setAttribute('aria-pressed', String(selected))
@@ -3107,12 +3124,12 @@ async function command(type, id) {
       modal(
         'profile',
         name(id) + ' · Portfolio',
-        bioPanel(character(session,id)) +
+        bioPanel(character(session,id), avatar(id, 92)) +
         (view.order?.length ? row('Turn order', (view.order.indexOf(id)+1)+' of '+view.order.length) : '') +
         (view.openingRolls?.[id].length ? row('Opening rolls', view.openingRolls[id].join(' → ')) : '') +
         (opponents[id] ? row('Strategy', html(opponents[id].active ? opponents[id].label : 'Built-in · offline')) : '') +
           row('Balance', money(view.players[id].balance)) +
-          row('Piece', pieces[session.pieces?.[id] ?? id]) +
+          row('Piece', character(session, id) ? pieces[session.pieces[id]] : '<span class="piece-name">'+avatar(id, 38)+pieces[session.pieces?.[id] ?? id]+'</span>') +
           row(
             'Share of staked credits',
             money(
@@ -3370,8 +3387,8 @@ async function boot() {
     if (!moving && view) tilePage(i)
   })
   if (homeFrame) {
-    profile = await homePlayer()
-    document.documentElement.dataset.homeProfile = profile
+    const user = await homePlayer()
+    showProfile(user || profile)
   }
   await resumeOrStart()
   $('#loading').remove()

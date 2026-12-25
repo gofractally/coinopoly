@@ -36,7 +36,7 @@ export function registerHomeAI(plugin) {
   let previous = account(plugin)
   plugin.onState(() => {
     const current = account(plugin)
-    if (current !== previous) changeSession?.()
+    if (current !== previous) changeSession?.(plugin.state().user)
     previous = current
   })
 }
