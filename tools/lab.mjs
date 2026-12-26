@@ -54,7 +54,7 @@ export async function createSandbox(sdk, release) {
   const read = (path) => readFile(resolve(release, path))
   const plugin = await read('client/client-plugin.wasm')
   const modules = {}
-  for (const n of ['cryptopoly', 'cryptopoly+1'])
+  for (const n of ['oply', 'oply+1'])
     modules[n] = await read('server/' + n + '.wasm')
   let session = 0,
     current,
@@ -82,8 +82,8 @@ export async function createSandbox(sdk, release) {
             if (
               m.app !== 'tokens' ||
               m.row.user !== user ||
-              m.row.asker !== 'cryptopoly' ||
-              m.row.sender !== 'cryptopoly' ||
+              m.row.asker !== 'oply' ||
+              m.row.sender !== 'oply' ||
               m.row.what !==
                 {
                   join: 'payment',
@@ -107,7 +107,7 @@ export async function createSandbox(sdk, release) {
     plugin,
     false,
     modules,
-    'cryptopoly',
+    'oply',
     {
       setupLedger(submit) {
         setupTestToken(submit)

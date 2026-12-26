@@ -212,7 +212,7 @@ try {
     await popup().waitFor()
     const approval = await popup().innerText()
     assert.match(approval, /2\.50 of token #2/)
-    assert(approval.includes('From @' + user + ' to @cryptopoly'))
+    assert(approval.includes('From @' + user + ' to @oply'))
     console.log('Wallet approval for @' + user)
     await screen('pay-' + user)
     await popup().locator('button.primary').click()

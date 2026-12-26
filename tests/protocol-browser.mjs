@@ -58,7 +58,7 @@ async function wallet(actor,method,data) {
     assert.equal(row.user,actor)
     assert.equal(row.token,1)
     assert.equal(row.units,'10000')
-    assert.equal(row.to.beneficiary,'cryptopoly')
+    assert.equal(row.to.beneficiary,'oply')
     paid++
     return true
   })

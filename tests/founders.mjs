@@ -1,4 +1,5 @@
 // Exercise the same static portraits, offline replies and opening rolls as Home.
+import { appStyles, startSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
@@ -23,17 +24,18 @@ try {
       }
       if (path==='proxy/profiles/avatar/alice') {
         reads++
-        return route.fulfill({contentType:'image/png',body:await readFile(new URL('../assets/cpl.png',import.meta.url))})
+        return route.fulfill({contentType:'image/png',body:await readFile(new URL('../assets/oply.png',import.meta.url))})
       }
-      if (!path) return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="public-lobby.css"><div id="root"></div>'})
+      if (!path) return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + await appStyles() + '<div id="root"></div>'})
       if (!/^[a-z-]+\.(?:css|js)$/.test(path)) return route.abort()
       const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
       await route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',
         body:path==='main.js'?source.replace(/^import '.+\.css'$/gm,''):source})
     })
+    await page.clock.install()
     await page.goto('http://localhost/')
     await page.evaluate(()=>import('./main.js'))
-    await find('#loading').waitFor({state:'detached'})
+    await startSolo(page)
     const asUser=(name,online)=>page.evaluate(async ([name,online])=>{
       const {setPlayerIcon}=await import('./player-icon.js')
       await setPlayerIcon(name,online)
@@ -80,10 +82,14 @@ try {
     assert.ok(await find('.founder-card a[href^="https:"]').count()>=2)
     await snap('profile')
     await click('close')
+    // Keep the opening roll pending while each rival reads the message.
+    await click('clock-pause')
     await click('chat')
     for(const [nick,line,pattern] of [['Bytemaster','Tell a joke','Offline'],['Adam','What if I roll doubles?','Double Spend Attack'],['Vitalik','What is the price of Bitcoin?','340']]){
       await find('#chat-text').fill(nick+', '+line)
       await find('#chat-text').press('Enter')
+      // Advance through the reading delay and three-second message interval.
+      await page.clock.fastForward(3100)
       const response=find('#chat-log .line-offline').last()
       assert.equal(await response.locator('strong').innerText(),nick)
       assert.match(await response.innerText(),new RegExp(pattern))

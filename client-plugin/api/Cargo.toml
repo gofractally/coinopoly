@@ -3,12 +3,12 @@ psibase_client_plugin = { path = "../../../../../rust/psibase_client_plugin" }
 psio = { workspace = true }
 
 [lib]
-path = "../../shared/cryptopoly_api.rs"
+path = "../../shared/oply_api.rs"
 
 [package]
-description = "cryptopoly-client-api"
+description = "oply-client-api"
 edition = { workspace = true }
-name = "cryptopoly-client-api"
+name = "oply-client-api"
 publish = { workspace = true }
 rust-version = { workspace = true }
 version = { workspace = true }

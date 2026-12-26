@@ -1,8 +1,8 @@
 //! The browser sends a session roster and signed checkpoints, never secret keys.
 //! Only the active Home user may approve the one-time Wallet transfer.
 mod ai;
-use cryptopoly_client_api::{self as api, live as view, ApiHandler};
-use cryptopoly_core::{
+use oply_client_api::{self as api, live as view, ApiHandler};
+use oply_core::{
     memo, seat_memo, session_id, ALLOWED_NETWORK, OPLY_INBOX, OPLY_LABEL, OPLY_UNITS, EX, NATIVE_POWER,
     PSIDE_FIXTURE, WORK_BATCH,
 };
@@ -29,7 +29,7 @@ mod contacts {
 // The pinned SDK exposes the Files plugin without its client crate.
 // Keep the field and variant order of Ipfs/client-plugin/api/src/apps.rs.
 mod files {
-    use cryptopoly_client_api::SettingsFile;
+    use oply_client_api::SettingsFile;
     use psibase_client_plugin::{Remote, Result};
     use psio::{JsonText, PsszPack, PsszUnpack, ToPsszSchema};
 
@@ -395,7 +395,7 @@ async fn oply_payment(
 fn ai_user() -> Result<String> {
     own()?;
     let user = host::user();
-    if host::sender() != "cryptopoly/view" || user.is_empty() {
+    if host::sender() != "oply/view" || user.is_empty() {
         return Err(Error::of(kind::NOT_SIGNED_IN, "Sign in to use AI."));
     }
     Ok(user)

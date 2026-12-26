@@ -1,7 +1,7 @@
 //! Shared wire conventions for the ledger, query service and Home client.
 use psibase::{kv_get, sha256, status_key, AccountNumber, DbId, KvHandle, KvMode, StatusRow};
 
-pub const APP: AccountNumber = AccountNumber::new(psibase::account_raw!("cryptopoly"));
+pub const APP: AccountNumber = AccountNumber::new(psibase::account_raw!("oply"));
 pub const PSIDE_FIXTURE: &str = "000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc";
 // A different chain needs a reviewed rebuild of both the service and the client.
 pub const ALLOWED_NETWORK: &str = PSIDE_FIXTURE;
@@ -51,7 +51,7 @@ pub fn active_round(window: u32) -> Option<WorkRound> {
 pub const OPLY_UNITS: u64 = 100_000;
 pub const WORK_BATCH: usize = 8;
 pub const OPLY_INBOX: u8 = 16;
-pub const OPLY_LABEL: &str = "cryptopoly.oply";
+pub const OPLY_LABEL: &str = "oply";
 pub const EX: AccountNumber = AccountNumber::new(psibase::account_raw!("ex"));
 
 pub const WINDOW: u32 = 300;
@@ -135,11 +135,11 @@ pub fn session_id(
 }
 
 pub fn memo(session: &str) -> String {
-    format!("Cryptopoly {session}")
+    format!("Coinopoly {session}")
 }
 
 pub fn seat_memo(id: &str) -> String {
-    format!("Cryptopoly seat {id}")
+    format!("Coinopoly seat {id}")
 }
 
 #[psibase::ui_events]

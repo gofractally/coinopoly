@@ -44,7 +44,7 @@ export async function buildPwa(sdk, project) {
     'pside.json',
     Buffer.from(JSON.stringify({ name: 'Coinopoly', entry: 'src/main.js' })),
   )
-  inputs.set('release/psibase.json', Buffer.from('{"account":"cryptopoly"}'))
+  inputs.set('release/psibase.json', Buffer.from('{"account":"oply"}'))
   const template = get('ui/index.html')
     .toString()
     .replace('/ui/main.tsx', '/src/main.js')

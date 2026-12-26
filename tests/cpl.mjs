@@ -27,7 +27,7 @@ const own = (user) => ({
   tag: 0,
   name: '',
 })
-const inbox = (user) => ({ ...own(user), trustee: 'cryptopoly', kind: 16 })
+const inbox = (user) => ({ ...own(user), trustee: 'oply', kind: 16 })
 const incoming =
   (user, units, memo, allow = true) =>
   (row) => {
@@ -95,7 +95,9 @@ try {
   assert.deepEqual(await board(), initial)
   await assert.rejects(accept('alice', false), /declined/i)
   const asset = walletToken(await call('alice', 'oply'))
-  assert.equal(asset.label, 'cryptopoly.oply')
+  assert.equal(asset.label, 'oply')
+  assert.equal(asset.issuer, 'oply')
+  assert.equal(asset.symbol, 'OPLY')
   assert.equal(asset.precision, 2)
   assert.equal(asset.id, 3)
   assert.equal(asset.balance, null)
@@ -114,7 +116,7 @@ try {
       who,
       'claim',
       { session },
-      incoming(who, units, 'Cryptopoly ' + session, allow),
+      incoming(who, units, 'Coinopoly ' + session, allow),
     )
   const free = async (fixture) => {
     const { users, args, cert, invalid } = fixture
@@ -300,7 +302,7 @@ try {
     await call(u, 'join', terms, (row) => {
       assert.equal(row.amount, '10.00')
       assert.equal(row.token, asset.id)
-      assert.deepEqual(row.to, own('cryptopoly'))
+      assert.deepEqual(row.to, own('oply'))
       return true
     })
   assert.equal(await balance('bob'), '1022.50')
@@ -326,7 +328,7 @@ try {
       who,
       'claim',
       { session },
-      incoming(who, units, 'Cryptopoly ' + session, allow),
+      incoming(who, units, 'Coinopoly ' + session, allow),
     )
   await assert.rejects(get('bob', 800, false), /declined/i)
   assert.equal(

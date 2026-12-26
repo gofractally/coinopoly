@@ -28,7 +28,7 @@ export function anteText(s, seats = 1) {
 export const isOply = (t) =>
   !!t &&
   t.symbol === 'OPLY' &&
-  t.issuer === 'cryptopoly' &&
+  t.issuer === 'oply' &&
   t.precision === 2 &&
   Number.isSafeInteger(t.id) &&
   t.id > 0 &&
@@ -37,7 +37,7 @@ export const label = (t) =>
   (t.symbol === '#' + t.id || t.symbol === 'OPLY' ? t.label : t.symbol) + ' · #' + t.id
 export async function officialOply(wallet = globalThis.cryptopolyEscrow) {
   const token = await wallet.oply()
-  if (token && (!isOply(token) || !token.eligible || token.label !== 'cryptopoly.oply'))
+  if (token && (!isOply(token) || !token.eligible || token.label !== 'oply'))
     throw Error('Wallet did not return the official Coinopoly token.')
   return token
 }

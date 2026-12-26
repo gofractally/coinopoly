@@ -229,7 +229,7 @@ const waitingWork=total=>({status:'waiting',rolls:0,total,verified:0,mine:0,subm
 // binds the signed post-roll state. Only the local service supplies the round.
 async function nativeRound(rewards,job,window) {
   const r=await rewards.workRound(window??0)
-  check(r && (window===undefined || window===r.window) && r.app==='5507708022037610496' &&
+  check(r && (window===undefined || window===r.window) && r.app==='1091446160230449152' &&
     hex32(r.seed) && hex32(r.program) && r.target===RANKED_BITS,'Native PoWer Play round unavailable')
   const {session,hash,index,account}=job
   const bytes=h=>Uint8Array.from(h.match(/../g),v=>parseInt(v,16))

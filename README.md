@@ -1,12 +1,12 @@
 # Coinopoly
 
-[Play Coinopoly in Home](http://home.oply.localhost:4916/@cryptopoly/) on this Mac. For a wallet-free game, open **Coinopoly.html**. The local Home preview uses disposable users and test tokens. No live service is deployed. Keep real assets and account credentials out of the preview.
+[Play Coinopoly in Home](http://home.alice.localhost:4918/@oply/) on this Mac. For a wallet-free game, open **Coinopoly.html**. The local Home preview uses disposable users and test tokens. No live service is deployed. Keep real assets and account credentials out of the preview.
 
 Coinopoly puts 22 networks in eight color sets around a 40-space circuit. Its four exchanges sit at the midpoints of the sides, connected by a cyan line. A network’s outer stripe identifies its set. The inner bar shows who owns its 100 shares. Gray marks the trading pool.
 
 ## Start playing
 
-1. In **New game → Solo**, choose one to three computer opponents, a piece and elimination or a fixed number of rounds. **Shares practice** opens with stakes in BitShares, Hive and EOS so you can try trading immediately.
+1. Pick a piece and one to three opponents, then choose **Play solo**. Set your rivals, strategy and game length. Select **Start game** to begin. In Home and installed offline play, **Resume solo game** continues your last signed position. **Shares practice** opens with stakes in BitShares, Hive and EOS so you can try trading immediately.
 2. Roll for turn order, then roll to move. High total starts. Doubles earn an extra turn. Three in a row send you to Cold Storage. The roll and end-turn controls each have a seven-second clock. Open a panel to pause it.
 3. Buy a network or let the table bid. The winner gets 80 shares. The other 20 go into its pool with one quarter of the price paid. Use **Portfolio** to inspect your holdings or invest in another network. Trade pool shares at any time, even while somebody else rolls. Each Buy adds one share, each Sell subtracts one and **Send** confirms your quoted trade. Each person and computer has an independent five-second wait between trades across all networks. You can also enter a quantity.
 4. Own at least 80 shares of each network in a complete, unmortgaged set to build. The fifth stake creates a Validator hub. Need cash? Sell shares to the pool or auction a lot in an ICO. Check [all prices, rent and trade rules](RULES.md).
@@ -18,10 +18,10 @@ Run **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** to start th
 
 | Local account | Open a seat |
 | --- | --- |
-| @alice | [Alice in Home](http://home.oply.localhost:4916/@cryptopoly/) |
-| @bob | [Bob in Home](http://home.bob.localhost:4916/@cryptopoly/) |
-| @carol | [Carol in Home](http://home.carol.localhost:4916/@cryptopoly/) |
-| @door | [Door in Home](http://home.door.localhost:4916/@cryptopoly/) |
+| @alice | [Alice in Home](http://home.alice.localhost:4918/@oply/) |
+| @bob | [Bob in Home](http://home.bob.localhost:4918/@oply/) |
+| @carol | [Carol in Home](http://home.carol.localhost:4918/@oply/) |
+| @door | [Door in Home](http://home.door.localhost:4918/@oply/) |
 
 - **Private game.** Choose **New game → Invite** and enter one to three accounts. Each pair connects over WebRTC. Review the roster and terms in the [waiting room](WAITING-ROOM.md). Ready up, then approve practice, ranked work or the private table’s ante separately. Voice requires microphone permission.
 - **Public games.** Where Lobby is connected, request a seat using an [invitation or short code](INVITATIONS.md). Public listings and posts leave a ledger record. A publicly funded game takes deposits before pairing. If the roster fails to activate within five minutes of filling, each depositor can recover their own payment.
@@ -56,4 +56,4 @@ Start this package on an empty test ledger. The public lobby and paid seats use 
 
 ## Project guide
 
-The stable service account is `@cryptopoly`. Coinopoly uses that identifier for invitations, service calls and signed records. `src/engine.js` implements the rules, `src/protocol.js` and `src/table.js` coordinate play, and `services/`, `shared/` and `client/` provide the PsiDE service and wallet integration. See [the event decks and historical sources](HISTORY.md) and [the listing](appstore/listing.md).
+Coinopoly runs as `@oply` with queries at `@oply+1`. The token issued by `@oply` is named `oply` and displayed as OPLY. An earlier deployment used a different issuer. That token, balances, game records and browser saves remain separate. Signed proof formats retain their original verification domains. `src/engine.js` implements the rules, `src/protocol.js` and `src/table.js` coordinate play, and `services/`, `shared/` and `client/` provide the PsiDE service and wallet integration. See [the event decks and historical sources](HISTORY.md) and [the listing](appstore/listing.md).

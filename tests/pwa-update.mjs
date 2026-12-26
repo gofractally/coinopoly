@@ -1,5 +1,6 @@
 // Use two versions of the same public shell. Reject a damaged upgrade,
 // then accept a complete update once the active table has closed.
+import { landing, startSolo, resumeSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
@@ -45,9 +46,10 @@ try {
   const ready = async (p) => {
     await p.goto(url)
     await p.locator('#offlineButton[data-ready=true]').waitFor()
-    await p.locator('#loading').waitFor({ state: 'detached' })
+    await landing(p)
   }
   await ready(page)
+  await startSolo(page)
   const before = await page.evaluate(async () => {
     await caches.open('other-app')
     return caches.keys()
@@ -78,6 +80,7 @@ try {
   await context.setOffline(true)
   const res = await page.reload()
   assert(res.fromServiceWorker())
+  await resumeSolo(page)
   await page.locator('#offlineButton[data-ready=true]').waitFor()
   assert.equal(await page.title(), 'Coinopoly')
   await context.setOffline(false)

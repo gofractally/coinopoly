@@ -5,16 +5,16 @@
   "components": [
     {
       "role": "types",
-      "account": "cryptopoly",
+      "account": "oply",
       "language": "rust",
-      "source": "shared/cryptopoly_types.rs",
+      "source": "shared/oply_types.rs",
       "dependencies": []
     },
     {
       "role": "service",
-      "account": "cryptopoly",
+      "account": "oply",
       "language": "rust",
-      "source": "services/cryptopoly.rs",
+      "source": "services/oply.rs",
       "dependencies": [
         "tokens",
         "transact",
@@ -23,29 +23,29 @@
     },
     {
       "role": "query",
-      "account": "cryptopoly+1",
+      "account": "oply+1",
       "language": "rust",
-      "source": "services/cryptopoly_query.rs",
+      "source": "services/oply_query.rs",
       "dependencies": [
-        "cryptopoly"
+        "oply"
       ]
     },
     {
       "role": "api",
-      "account": "cryptopoly",
+      "account": "oply",
       "language": "rust",
-      "source": "shared/cryptopoly_api.rs",
+      "source": "shared/oply_api.rs",
       "dependencies": [
-        "cryptopoly+1"
+        "oply+1"
       ]
     },
     {
       "role": "plugin",
-      "account": "cryptopoly",
+      "account": "oply",
       "language": "rust",
-      "source": "client/cryptopoly_plugin.rs",
+      "source": "client/oply_plugin.rs",
       "dependencies": [
-        "cryptopoly",
+        "oply",
         "home",
         "contacts",
         "tokens",
@@ -54,11 +54,11 @@
     },
     {
       "role": "ui",
-      "account": "cryptopoly",
+      "account": "oply",
       "language": "tsx",
       "source": "ui/main.tsx",
       "dependencies": [
-        "cryptopoly",
+        "oply",
         "home",
         "profiles"
       ]

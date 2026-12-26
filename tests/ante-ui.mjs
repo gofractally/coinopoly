@@ -19,8 +19,8 @@ async function open(name,small=false){
   p.on('console',m=>{if(m.type()==='warning')console.log(name,m.text().slice(0,119))})
   p.on('dialog',async d=>{
     const s=d.message()
-    if(!s.startsWith('PsiDE test wallet • no real funds') || !s.includes('Cryptopoly seat ') ||
-       !s.includes('of test token #1') || !s.includes('to @cryptopoly') || paid.includes(name)){
+    if(!s.startsWith('PsiDE test wallet • no real funds') || !s.includes('Coinopoly seat ') ||
+       !s.includes('of test token #1') || !s.includes('to @oply') || paid.includes(name)){
       errors.push('Unexpected dialog for '+name+': '+s.slice(0,90))
       await d.dismiss()
     }else{

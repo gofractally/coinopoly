@@ -1,6 +1,6 @@
 [dependencies]
 async-graphql = { workspace = true }
-cryptopoly-core = { path = "../core", version = "0.29.0" }
+oply-core = { path = "../core", version = "0.29.0" }
 psibase = { workspace = true }
 psibase-user-workspace-hack = { workspace = true }
 psibase_macros = { workspace = true }
@@ -9,13 +9,13 @@ psio = { workspace = true }
 serde = { workspace = true }
 
 [lib]
-path = "../services/cryptopoly.rs"
+path = "../services/oply.rs"
 
 [package]
-description = "cryptopoly"
+description = "oply"
 edition = { workspace = true }
-metadata = { psibase = { data = [{ dst = "/site", src = "../ui/dist" }, { dst = "/", src = "../client-plugin/dist" }], server = "r-cryptopoly", site-store = "files" } }
-name = "cryptopoly"
+metadata = { psibase = { data = [{ dst = "/site", src = "../ui/dist" }, { dst = "/", src = "../client-plugin/dist" }], server = "r-oply", site-store = "files" } }
+name = "oply"
 publish = { workspace = true }
 rust-version = { workspace = true }
 version = { workspace = true }

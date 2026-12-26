@@ -80,7 +80,7 @@ pin(
   'export const TEST_NETWORK = false',
 )
 pin(
-  'shared/cryptopoly_types.rs',
+  'shared/oply_types.rs',
   /pub\s+const\s+ALLOWED_NETWORK\s*:\s*\&str\s*=\s*PSIDE_FIXTURE\s*;/g,
   'pub const ALLOWED_NETWORK: &str = "' + chain + '";',
 )
@@ -97,7 +97,7 @@ if (native) {
   if (
     !contract ||
     createHash('sha256').update(contract).digest('hex') !== id ||
-    !text('shared/cryptopoly_types.rs').includes(provider)
+    !text('shared/oply_types.rs').includes(provider)
   )
     throw Error('PowerPlay provider pin or schema changed')
   pin(
@@ -106,7 +106,7 @@ if (native) {
     'export const NATIVE_POWER = true',
   )
   pin(
-    'shared/cryptopoly_types.rs',
+    'shared/oply_types.rs',
     /pub\s+const\s+NATIVE_POWER\s*:\s*bool\s*=\s*false\s*;/g,
     'pub const NATIVE_POWER: bool = true;',
   )
@@ -131,8 +131,8 @@ if (native) {
 json('psibase.json', account)
 json('network-target.json', {
   chainId: chain,
-  service: 'cryptopoly',
-  query: 'cryptopoly+1',
+  service: 'oply',
+  query: 'oply+1',
   testFixture: false,
   nativePower: native,
   pwpCodeHash: native ? provider : null,

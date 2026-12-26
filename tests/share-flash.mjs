@@ -1,5 +1,6 @@
 // Run with PLAYWRIGHT_MODULE set to playwright-core and an optional screenshot directory.
 // Feed legal engine transitions to the real move queue, without signaling, a wallet or a server.
+import { appStyles, startSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -88,7 +89,7 @@ for (const [webgl, width, height, seat] of [[true, 1440, 900, 0], [false, 390, 8
       const file = url.pathname.slice(1)
       if (!file) return route.fulfill({contentType:'text/html', body:
         '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-        ['fonts','style','rooms','portfolio','chat','property-card','cpl'].map(name => '<link rel="stylesheet" href="'+name+'.css">').join('') +
+        await appStyles() +
         '<div id="root"></div>'})
       if (!/^[a-z-]+\.(js|css)$/.test(file)) return route.abort()
       const src = await readFile(new URL('../src/' + file, import.meta.url), 'utf8')
@@ -97,7 +98,7 @@ for (const [webgl, width, height, seat] of [[true, 1440, 900, 0], [false, 390, 8
     })
     await page.goto('http://localhost/')
     await page.evaluate(() => import('./main.js'))
-    await page.locator('#loading').waitFor({state:'detached'})
+    await startSolo(page)
     assert.equal(await page.locator('#board canvas').first().evaluate(el => !!el.getContext('webgl2')), webgl)
     await page.evaluate(me => window.startMarket(me), seat)
 

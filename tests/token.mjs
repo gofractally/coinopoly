@@ -15,7 +15,7 @@ const cid = Buffer.concat([
   createHash('sha256').update(png).digest(),
 ])
 const issuer = await readFile(
-  join(release, 'source/services/cryptopoly.rs'),
+  join(release, 'source/services/oply.rs'),
   'utf8',
 )
 const bytes = issuer.match(/let handle:\s*PackageHandle\s*=\s*\[([\d,\s]+)\]/)
@@ -26,16 +26,16 @@ assert(
 const { createRuntime } = await sdkImport(sdk, 'chain-runtime.mjs')
 const run = await createRuntime()
 const modules = await Promise.all(
-  ['cryptopoly', 'cryptopoly+1'].map((n) =>
+  ['oply', 'oply+1'].map((n) =>
     readFile(join(release, 'server/' + n + '.wasm')),
   ),
 )
-run.stageServices(modules, 'cryptopoly')
+run.stageServices(modules, 'oply')
 const send = (body) =>
   run('chain_live', JSON.stringify({ now: duel.now, ...body }))
 const boot = send({
   op: 'boot',
-  app: 'cryptopoly',
+  app: 'oply',
   services: modules.map((m) => createHash('sha256').update(m).digest('hex')),
 })
 assert.equal(boot.chainId, fixture)
@@ -83,7 +83,7 @@ assert.equal(balance('alice'), 1000)
 assert.equal(balance('bob'), 1000)
 
 // Encode only the PSSZ tuples used in this test. These action shapes match
-// the vectors emitted to interfaces/cryptopoly/vectors/pssz.json.
+// the vectors emitted to interfaces/oply/vectors/pssz.json.
 const u32 = (x) => {
   const b = Buffer.alloc(4)
   b.writeUInt32LE(x)
@@ -111,7 +111,7 @@ const pack = (tuple, fields) => {
 }
 const strings = (xs) => pack(false, xs)
 const action = (method, bytes) => ({
-  service: 'cryptopoly',
+  service: 'oply',
   method,
   bytes: bytes.toString('hex'),
 })
@@ -141,8 +141,8 @@ const joinRoom = action(
     terms.nonce,
   ]),
 )
-const pay = (who, amount = 100, memo = 'Cryptopoly ' + id) =>
-  transfer(who, 'cryptopoly', amount, memo)
+const pay = (who, amount = 100, memo = 'Coinopoly ' + id) =>
+  transfer(who, 'oply', amount, memo)
 
 assert.throws(() => tx('alice', prepare(3)), /irrevocable/)
 assert.throws(() => tx('alice', prepare(2), joinRoom), /exact ante/)
@@ -215,7 +215,7 @@ const pql = createPql({
 })
 const ranked = async () => {
   const result = await pql.post(
-    'cryptopoly',
+    'oply',
     'application/graphql',
     new TextEncoder().encode('{ leaderboard(account:"",after:"",first:100) }'),
     false,
@@ -225,7 +225,7 @@ const ranked = async () => {
   return JSON.parse(data.data.leaderboard).rows
 }
 const vector = JSON.parse(
-  await readFile(join(release, 'interfaces/cryptopoly/vectors/pssz.json')),
+  await readFile(join(release, 'interfaces/oply/vectors/pssz.json')),
 ).actions
 const call = (method) =>
   action(method, Buffer.from(vector[method].params.validHex, 'hex'))
@@ -233,7 +233,7 @@ const openOply = call('openOply')
 const faucetOply = call('faucetOply')
 assert(!vector.grantOply, 'No general-purpose grant action permitted')
 const oply = (method, args = {}) => token(method, { token_id: 4, ...args })
-const box = (user) => ({ ...name(user), trustee: 'cryptopoly', kind: 16 })
+const box = (user) => ({ ...name(user), trustee: 'oply', kind: 16 })
 const move = (from, to, units, flags = 0) =>
   oply('transfer', {
     from,

@@ -4,7 +4,7 @@
 import { validAccount } from './invitations.js'
 const host = location.host
 const target =
-  /^cryptopoly\./.test(host) && parent !== self && parent === top
+  /^oply\./.test(host) && parent !== self && parent === top
     ? location.protocol + '//home.' + host.slice(host.indexOf('.') + 1)
     : ''
 export const homeFrame = Boolean(target)

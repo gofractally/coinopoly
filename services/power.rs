@@ -381,7 +381,7 @@ impl Ticket {
 
 // The disposable fixture reconstructs its own program. Native deployments
 // use the pinned PWP service and check its per-seat receipts instead.
-use cryptopoly_core::{ALLOWED_NETWORK, GAME_BITS, PSIDE_FIXTURE};
+use oply_core::{ALLOWED_NETWORK, GAME_BITS, PSIDE_FIXTURE};
 use psibase::sha256;
 pub fn qualifies(
     session: &str,

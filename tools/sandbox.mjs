@@ -23,7 +23,7 @@ const schema = await readFile(join(release, 'site/message-schema')).catch(error 
 })
 if (!schema.equals(Buffer.from(project.get('ui/message-schema'))))
   throw Error('Rebuild after editing the peer message schema')
-const router = createPeerRouter('cryptopoly', schema)
+const router = createPeerRouter('oply', schema)
 const endpoints = new Map(),
   contacts = new Map()
 for (const file of ['schema.bin', 'schema.graphql'])
@@ -176,9 +176,9 @@ function bridge(makePeer) {
               a.token +
               ') in @' +
               a.user +
-              '’s wallet?\nRanked results are public. The issuer @cryptopoly can see and restrict transfers, recall, freeze or cancel this game token. Transfers to @ex are blocked.'
+              '’s wallet?\nRanked results are public. The issuer @oply can see and restrict transfers, recall, freeze or cancel this game token. Transfers to @ex are blocked.'
           } else if (a.what === 'payment') {
-            const incoming = a.from.trustee === 'cryptopoly' && a.to.beneficiary === a.user
+            const incoming = a.from.trustee === 'oply' && a.to.beneficiary === a.user
             const account = (who) =>
               '@' +
               who.beneficiary +

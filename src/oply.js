@@ -22,7 +22,7 @@ function netAmount(node, player) {
 let active = false
 export const oplyPending = () => active
 export const oplyCard = () => `<section class="oply-card compact" data-free>
- <div class="oply-line">${oplyIcon}<div><strong>Wallet &amp; inbox</strong><small class="oply-note">cryptopoly.oply · Two decimals</small></div></div>
+ <div class="oply-line">${oplyIcon}<div><strong>Wallet &amp; inbox</strong><small class="oply-note">oply · Two decimals</small></div></div>
  <div class="oply-faucet" hidden>
   <button type="button" class="wide" data-oply="faucet">Mint 1,000 OPLY free</button>
   <small>Mint to your inbox as often as you like. No payment or mining required.</small>
@@ -52,7 +52,7 @@ export const rankingPanel = (canEarn) => `<section class="oply-panel">
  <div class="rank-table"><div class="rank-row rank-labels"><span>#</span><span>Account</span><span>Games</span><span>Net OPLY</span></div><div id="holders" aria-live="polite"></div></div>
  <button type="button" class="wide quiet" data-oply="more" hidden>Show more</button>
  <p class="rank-facts">${canEarn ? 'Finish every round with other players and sign the roll proofs to count a match. Solo and practice games are unranked.' : 'PoWeR Play is unavailable on this network.'} ${TEST_NETWORK ? 'Test scores and balances disappear when this ledger resets.' : ''}</p>
- <details class="terms-detail"><summary>About OPLY and privacy</summary><p>Account names, match scores and game counts are public. The @cryptopoly issuer can see transfers and retains the token controls required by Tokens for transfer rules, including recall, freeze and cancellation. OPLY is a free game token with no cash value. You can play without a wallet in Practice.</p></details>
+ <details class="terms-detail"><summary>About OPLY and privacy</summary><p>Account names, match scores and game counts are public. The @oply issuer can see transfers and retains the token controls required by Tokens for transfer rules, including recall, freeze and cancellation. OPLY is a free game token with no cash value. You can play without a wallet in Practice.</p></details>
 </section>`
 
 function holderRow(holder, rank, current) {
@@ -99,7 +99,7 @@ export async function mountOply(container, { update, fail, showRanks = false } =
     const inbox = t ? await w.oplyInbox() : '0.00'
     if (!container.isConnected || tag !== rendering) return
     note.textContent =
-      'cryptopoly.oply' +
+      'oply' +
       (t ? ' · #' + t.id : '') +
       (t?.balance != null ? ' · Wallet ' + pretty(t.balance) + ' OPLY' : '')
     collect.hidden = !positive(inbox)

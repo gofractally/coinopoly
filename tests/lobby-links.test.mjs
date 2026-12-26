@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { roomRef } from '../src/public-lobby.js'
 
 test('room links accept only this Home network or a short host.code',()=>{
-  const home='https://home.example.net:8443/@cryptopoly/'
+  const home='https://home.example.net:8443/@oply/'
   const ref='alice-2.0123456789ab'
   for(const value of [ref,home+'#invite='+ref]) {
     assert.deepEqual(roomRef(value,home),{host:'alice-2',code:'0123456789ab',ref})

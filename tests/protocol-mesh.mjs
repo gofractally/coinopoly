@@ -35,7 +35,7 @@ try {
     const {legalActions}=await import('/engine.js')
     const {CHAIN_ID,TEST_NETWORK}=await import('/network.js')
     const schema=new Uint8Array(await (await fetch('/schema')).arrayBuffer())
-    const router=createPeerRouter('cryptopoly',schema)
+    const router=createPeerRouter('oply',schema)
     const check=(ok,message)=>{ if (!ok) throw Error(message) }
     const accounts=['alice','bob','carol','dave']
     const guests=[], handlers=[], duel=[], links=[], faults=[], declined=[], seen=[], wallets=[]

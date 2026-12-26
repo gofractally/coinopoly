@@ -6,7 +6,7 @@ Game credits, properties, nodes and shares have no value outside the game. This 
 
 Practice is unlimited. All tokens on this disposable test ledger have no cash value. Closing or resetting the ledger erases its balances, scores and games. Wallet games require explicit payments and are unranked. Check the account, token ID, issuer and amount at each approval. Balance access can expose wallet balances, pending transfers and token acceptance preferences. An approved payment can complete after you disconnect.
 
-The test token `cryptopoly.oply` is issued by @cryptopoly. Mint 1,000.00 OPLY to your inbox on demand, without payment or work. Collection and sending are separate actions. The native issuer can see transfers and retains the issuer controls required for a transfer hook, including recall, freeze and cancellation. OPLY cannot be sent to @ex or to addresses held by @ex.
+The test token `oply` is issued by @oply. Mint 1,000.00 OPLY to your inbox on demand, without payment or work. Collection and sending are separate actions. The native issuer can see transfers and retains the issuer controls required for a transfer hook, including recall, freeze and cancellation. OPLY cannot be sent to @ex or to addresses held by @ex.
 
 **Ranked games require explicit consent to CPU use.** Two to four accounts must each provide a proof for every scheduled roll and sign the same completion. The verified result divides 1,000.00 OPLY per seat according to final cash. Each account’s cumulative result adds its allocation minus 1,000.00, including losses. The score and number of games are public. Claiming, minting and transferring tokens have no effect on the result.
 
