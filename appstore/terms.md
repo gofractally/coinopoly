@@ -6,7 +6,27 @@ Game credits, properties, nodes and shares have no value outside the game. This 
 
 Practice is unlimited. All tokens on this disposable test ledger have no cash value. Closing or resetting the ledger erases its balances, scores and games. Wallet games require explicit payments and are unranked. Check the account, token ID, issuer and amount at each approval. Balance access can expose wallet balances, pending transfers and token acceptance preferences. An approved payment can complete after you disconnect.
 
-The test token `oply` is issued by @oply. Mint 1,000.00 OPLY to your inbox on demand, without payment or work. Collection and sending are separate actions. The native issuer can see transfers and retains the issuer controls required for a transfer hook, including recall, freeze and cancellation. OPLY cannot be sent to @ex or to addresses held by @ex.
+## OPLY play rules · Version 1
+
+OPLY is a free Coinopoly play token issued by @oply solely to demonstrate Psibase features, including custom transfer rules that block exchange accounts. OPLY has no monetary or redemption value. It gives you no ownership, income, investment rights or claim to a future reward.
+
+Free play. Any eligible player can request 1,000.00 OPLY on demand and repeat the request while supply remains. No purchase, deposit, mining or win is required. You can always play practice games without OPLY. Holding more tokens grants no extra time, access or privileges.
+
+Gifts only. Outside the game, you may give OPLY to another player freely, with nothing expected in return. Never buy, sell, barter or redeem OPLY for money, cryptocurrency, goods, services, credit, discounts or anything else of value. This also applies to selling an account or its keys to transfer a balance.
+
+No markets. Do not list, quote, swap, pool, lend, wrap or pledge OPLY, or send it through an exchange, broker or intermediary. The contract blocks @ex. These rules apply everywhere, including private and off-platform arrangements.
+
+No wagering or prizes. Do not use OPLY for gambling or side bets. Never charge for entry, pay a player to lose, settle a debt, or attach anything of value to a match, result, balance or leaderboard position. Coinopoly may redistribute play tokens. Scores are for recognition only.
+
+Issuer controls. With two decimals, the lifetime issuance limit is 184,467,440,737,095,516.15 OPLY. The issuer can see balances and transfers, freeze or recall tokens and cancel the token, including to prevent misuse. You may lose your balance. There is no buyback or compensation.
+
+Your agreement. Only accept if you can legally agree and use OPLY where you are. Do not bypass these rules through other people, accounts or software. Acceptance is recorded on chain. You may decline and play in practice mode instead.
+
+Wallet acceptance opens your token balance. It does not approve any payment. Refusing future incoming payments in Wallet leaves previous acceptance and existing holdings in place.
+
+## Fair play
+
+Use only valueless demo tokens at any table. No outside bets or real-world rewards are permitted, including those arranged privately. The same rules apply to hosts, spectators and players.
 
 **Ranked games require explicit consent to CPU use.** Two to four accounts must each provide a proof for every scheduled roll and sign the same completion. The verified result divides 1,000.00 OPLY per seat according to final cash. Each account’s cumulative result adds its allocation minus 1,000.00, including losses. The score and number of games are public. Claiming, minting and transferring tokens have no effect on the result.
 

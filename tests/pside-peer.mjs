@@ -208,7 +208,15 @@ try {
   await action(bob, 'ready')
   for (const user of [alice, bob]) {
     await action(user, 'ante')
-    if (earn) continue
+    if (earn) {
+      await wait(user, '#oply-agree')
+      await click(user, '#oply-agree')
+      await click(user, '[data-rules=continue]')
+      await popup().waitFor()
+      assert.match(await popup().innerText(), /accept.*oply|oply.*accept/is)
+      await popup().locator('button.primary').click()
+      continue
+    }
     await popup().waitFor()
     const approval = await popup().innerText()
     assert.match(approval, /2\.50 of token #2/)

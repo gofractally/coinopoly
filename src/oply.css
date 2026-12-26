@@ -498,3 +498,53 @@
   font-size: 12px;
   margin-bottom: 2px;
 }
+
+.oply-line .oply-read {
+  flex-shrink:0;
+  padding:6px 10px;
+  font-size:12px;
+  background:#251e40;
+  color:#9ff6e6;
+  border-color:#ac96ff55;
+}
+#oply-terms {
+  width:min(535px, 95vw);
+  max-height:min(830px,94dvh);
+  background:#18162b;
+  color:#efedff;
+  overflow:hidden;
+}
+#oply-terms[open] {display:flex;flex-direction:column}
+#oply-terms header, #oply-terms footer {padding:18px 22px;flex:none}
+#oply-terms header {
+  display:flex;align-items:center;gap:15px;
+  height:auto;position:static;
+  border-bottom:1px solid #9785c844;
+  background:linear-gradient(112deg,#33225c,#242139);
+}
+#oply-terms header img {border-radius:12px}
+#oply-terms header small {font:800 11px Body,sans-serif;letter-spacing:.07em;color:#89f2dd}
+#oply-terms h2 {margin:4px 0 0;font:800 24px Space,sans-serif;letter-spacing:-.04em}
+#oply-terms section {overflow:auto;overscroll-behavior:contain;padding:0 22px;scrollbar-width:thin}
+#oply-terms p {font:500 14px/1.5 Body,sans-serif;color:#d5d1e8;margin:1em 0}
+#oply-terms p:first-child {color:#faf9ff}
+#oply-terms p b {font-weight:800;color:#91eddc}
+#oply-terms footer {border-top:1px solid #9785c844;background:#201d37}
+#oply-terms label {display:flex;align-items:flex-start;gap:11px;color:#fff;font:700 14px/1.45 Body,sans-serif;cursor:pointer}
+#oply-terms label strong {color:#a2f5e4;overflow-wrap:anywhere}
+#oply-terms label input {flex:none;width:21px;height:21px;margin:0;accent-color:#a980ff;cursor:pointer}
+#oply-intent {display:block;font-size:12px;color:#bdb6d8;line-height:1.4;margin:8px 0 14px}
+#oply-terms footer div {display:grid;grid-template-columns:auto 1fr;gap:10px}
+#oply-terms footer button {margin:0;font-size:14px;min-height:42px}
+#oply-terms footer button:disabled {opacity:.49}
+@media(max-width:525px),(max-height:560px){
+ #oply-terms header,#oply-terms footer {padding:12px 15px}
+ #oply-terms section {padding:0 15px}
+ #oply-terms h2 {font-size:21px}
+ #oply-terms header img{width:40px;height:40px}
+ #oply-terms footer button {font-size:13px;padding:8px 10px}
+ #oply-terms label {font-size:13px}
+}
+@media(max-height:440px){
+ #oply-terms[open]{display:block;overflow:auto}
+}

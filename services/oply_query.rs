@@ -1,5 +1,7 @@
 //! Public read-only lookup, keyed by a committed session. A settlement
 //! claim, its confirmation bitmap and the block time come from one snapshot.
+mod token_terms;
+
 #[psibase::service(name = "oply+1", query = "Query")]
 #[allow(non_snake_case)]
 mod service {
@@ -187,6 +189,8 @@ mod service {
         if get_sender() != http_server::SERVICE {
             abort_message("Only HTTP may serve Coinopoly");
         }
-        serve_pql(&request, &Query(Box::new(Reader))).or_else(|| serve_site(&request, "site"))
+        crate::token_terms::serve(&request)
+            .or_else(|| serve_pql(&request, &Query(Box::new(Reader))))
+            .or_else(|| serve_site(&request, "site"))
     }
 }

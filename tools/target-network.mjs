@@ -151,7 +151,7 @@ if (native)
   profile.summary =
     'Play multiplayer property games with signed results. Verify PoWer Play work and compete for OPLY.'
 json('appstore/profile.json', profile)
-const tokenInfo = '\nMint 1,000 OPLY free as often as you like. Collect it in Wallet or send to other players. Transfers to @ex are blocked. Minting, transfers and funded games never change your score.\n'
+const tokenInfo = '\nReview the OPLY terms and accept in Wallet before requesting 1,000 free OPLY on demand. Play only. No sale, barter, wagers or outside prizes. The issuer retains recall, freeze and cancellation. Transfers to and from @ex are blocked.\n'
 const mining = native
   ? '\nPoWer Play is enabled for the reviewed PWP service hash. Each opted-in player mines every roll with up to six CPU workers and submits one transaction per roll. Heat and battery use can increase. Network resource costs may apply. The public leaderboard counts signed, completed matches only. Each player adds their payout minus 1,000 OPLY to their net score. The installer retains the native issuer powers required by Tokens. Each submitted proof that meets the native target credits its own miner in the same transaction. This credit survives losses, ties and early exits. Use PoWeR Play to collect after round closure, subject to available funds. No PSI payment is guaranteed.\n'
   : ''
@@ -170,7 +170,7 @@ files.set(
     '# Network build review\n\n' +
       warning +
       'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, submit a new unanimous certificate or respond before the chain deadline. A newer valid checkpoint resets the five-minute deadline. Nonresponding seats forfeit their entire share. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n' +
-      tokenInfo + mining,
+      tokenInfo + mining + '\n## OPLY play rules · Version 1\n\n' + text('services/terms/oply.txt'),
   ),
 )
 // Creating the destination without recursion refuses every pre-existing

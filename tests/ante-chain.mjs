@@ -65,7 +65,10 @@ try {
   // back on decline. Seed it through a real completed free-game certificate.
   await call('alice', 'accept_oply', {}, () => true)
   const oplyBalance = async () => (await call('alice', 'oply'))[6]
-  for (const who of duel.users) await call(who, 'enroll', duel.args)
+  await call('alice', 'enroll', duel.args)
+  await assert.rejects(call('bob', 'enroll', duel.args), /Accept OPLY terms first/i)
+  await call('bob', 'accept_oply', {}, () => true)
+  await call('bob', 'enroll', duel.args)
   await call('alice', 'attest', duel.cert)
   await call('alice', 'claim', { session: duel.cert.session }, () => true)
   await call('alice', 'read_wallet', {}, () => true)
@@ -91,7 +94,6 @@ try {
   assert.equal(await call('alice', 'oply_inbox'), '0.00')
   console.log('Declined and successful OPLY refund through the holder’s Wallet passed.')
 
-  await call('bob', 'accept_oply', {}, () => true)
   await call('bob', 'claim', { session: duel.cert.session }, () => true)
 
   // Check the generated selection and the real subscription, including identity

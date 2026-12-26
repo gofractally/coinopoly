@@ -1,6 +1,6 @@
 # Coinopoly
 
-[Play Coinopoly in Home](http://home.alice.localhost:4918/@oply/) on this Mac. For a wallet-free game, open **Coinopoly.html**. The local Home preview uses disposable users and test tokens. No live service is deployed. Keep real assets and account credentials out of the preview.
+[Play Coinopoly in Home](http://home.alice.localhost:4920/@oply/) on this Mac. For a wallet-free game, open **Coinopoly.html**. The local Home preview uses disposable users and test tokens. A separate build targets the local tix31 chain. Keep real assets and account credentials out of the preview.
 
 Coinopoly puts 22 networks in eight color sets around a 40-space circuit. Its four exchanges sit at the midpoints of the sides, connected by a cyan line. A network’s outer stripe identifies its set. The inner bar shows who owns its 100 shares. Gray marks the trading pool.
 
@@ -18,15 +18,19 @@ Run **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** to start th
 
 | Local account | Open a seat |
 | --- | --- |
-| @alice | [Alice in Home](http://home.alice.localhost:4918/@oply/) |
-| @bob | [Bob in Home](http://home.bob.localhost:4918/@oply/) |
-| @carol | [Carol in Home](http://home.carol.localhost:4918/@oply/) |
-| @door | [Door in Home](http://home.door.localhost:4918/@oply/) |
+| @alice | [Alice in Home](http://home.alice.localhost:4920/@oply/) |
+| @bob | [Bob in Home](http://home.bob.localhost:4920/@oply/) |
+| @carol | [Carol in Home](http://home.carol.localhost:4920/@oply/) |
+| @door | [Door in Home](http://home.door.localhost:4920/@oply/) |
 
 - **Private game.** Choose **New game → Invite** and enter one to three accounts. Each pair connects over WebRTC. Review the roster and terms in the [waiting room](WAITING-ROOM.md). Ready up, then approve practice, ranked work or the private table’s ante separately. Voice requires microphone permission.
 - **Public games.** Where Lobby is connected, request a seat using an [invitation or short code](INVITATIONS.md). Public listings and posts leave a ledger record. A publicly funded game takes deposits before pairing. If the roster fails to activate within five minutes of filling, each depositor can recover their own payment.
 - **Funded settlement.** A private table checks connections before requesting deposits. A cooperative exit splits the pot by signed cash balances. Early exit does not liquidate property. If a dispute starts, confirm the exact claim or submit newer unanimous evidence before its five-minute deadline. Each newer checkpoint clears every earlier confirmation. Missing the current deadline forfeits your share. See [Wallet, disputes and refunds](ESCROW.md).
 - **Offline play.** Open the installed Home game online once and wait for **Offline ready**. Resume solo or use [LAN practice](OFFLINE.md) for two to four nearby devices. Local URLs above work only on the preview computer.
+
+## OPLY play rules
+
+Review [the OPLY rules](services/terms/oply.txt) before using the token. Open **OPLY ranks → Play rules** to read them again. Confirm the rules and approve acceptance in Wallet before requesting your first 1,000.00 OPLY. Receiving a pending gift does not count as acceptance. Practice is free and needs no tokens. Never sell tokens, trade them for anything, make side bets or offer prizes of value.
 
 ## Ranked OPLY
 
@@ -34,7 +38,7 @@ Run **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** to start th
 
 Only complete games with a verified proof schedule and every signature count. The ledger divides 1,000.00 OPLY per seat in proportion to closing credits. Your score changes by your allocation minus 1,000.00. For example, a two-player finish of 1,200 and 800 adds +200 and −200 to the respective scores. The public leaderboard shows cumulative net and completed games. Claiming your allocation later does not change your score.
 
-Open **OPLY ranks** to mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
+Open **OPLY ranks**. Review **Play rules** and accept in Wallet before you mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
 
 A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. Read [how mining works](MINING.md) and [what the signatures establish](PROTOCOL.md).
 

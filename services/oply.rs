@@ -678,12 +678,26 @@ pub mod service {
         tokens::Wrapper::call().setOffer(id, Kind::from(OPLY_INBOX), Some(inbox_terms()));
         tokens::Wrapper::call().describe(
             id,
-            "OPLY".into(),
-            "Coinopoly. Free to request. No transfers to @ex.".into(),
-            "COINOPOLY".into(),
+            "OPLY · Coinopoly".into(),
+            "Free Psibase demo token. No cash value, purchases or prizes.".into(),
+            "PLAY ONLY".into(),
         );
         asset(id);
         id
+    }
+
+    // Tokens opens an own balance on acceptance, even at zero. A gift
+    // waiting in a beneficiary inbox is neither acceptance nor a balance.
+    fn accepted_oply() -> u32 {
+        let user = get_sender();
+        check(user != EX, "OPLY cannot be sent to @ex");
+        let token = oply_id().unwrap_or_else(|| abort_message("Accept OPLY terms first"));
+        asset(token);
+        check(
+            tokens::Wrapper::call().getEscrow(token, Address::own(user)).exists,
+            "Accept OPLY terms first",
+        );
+        token
     }
 
     // The beneficiary can withdraw without giving the app control of
@@ -711,11 +725,11 @@ pub mod service {
 
     /// @action faucetOply
     /// @brief Request 1,000.00 free OPLY in the caller's inbox. Repeatable and unranked.
-    /// @auth Only the calling account receives the grant. The game and @ex are excluded.
+    /// @auth The caller must have accepted OPLY in Tokens. The game and @ex are excluded.
     #[action]
     fn faucetOply() {
         time();
-        let token = create_oply();
+        let token = accepted_oply();
         deposit_game_token(token, OPLY_UNITS, true, "Coinopoly free OPLY".into());
     }
 
@@ -762,15 +776,19 @@ pub mod service {
             "Only Tokens may call the OPLY hook",
         );
         time();
-        check(
-            oply_id() == Some(token_id) || legacy_cpl(token_id),
-            "Unknown game token",
-        );
+        let current = oply_id() == Some(token_id);
+        check(current || legacy_cpl(token_id), "Unknown game token");
         // The sender may become the trustee of a transfer waiting for acceptance.
         check(
             sender != EX && to.trustee != EX && to.beneficiary != EX,
             "OPLY cannot be sent to @ex",
         );
+        if current {
+            check(
+                from.trustee != EX && from.beneficiary != EX,
+                "OPLY cannot be sent from @ex",
+            );
+        }
         // Continue, never override the native authorization and transfer rules.
         false
     }
@@ -1089,7 +1107,7 @@ pub mod service {
     /// @param commitments Independent salted seed commitments.
     /// @param nonce Fresh table nonce.
     /// @param rounds Scheduled turns per player, 1 through 32.
-    /// @auth Each account authorizes its seat before anyone may seek a reward.
+    /// @auth Each player must accept OPLY in Tokens before authorizing a ranked seat.
     #[action]
     fn enroll(
         network: String,
@@ -1234,7 +1252,7 @@ pub mod service {
         );
         check(room.joined & bit == 0, "Already funded");
         if token == 0 {
-            create_oply();
+            accepted_oply();
             let table = AwardTable::read_write();
             let mut award = table
                 .get_index_pk()
