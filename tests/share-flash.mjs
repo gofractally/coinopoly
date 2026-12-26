@@ -15,10 +15,11 @@ window.startMarket = async me => {
   const names = ['Rhea', 'Orion']
   const {copyPrices} = await import('./share-prices.js')
   let state = createIpoGame(names, 12, {openingRoll:true})
-  for (const dice of [[5,6],[1,2]]) state = applyAction(state, {type:'roll', dice})
+  for (const dice of [[5,6],[1,2],[4,6]]) state = applyAction(state, {type:'roll', dice})
   session = {...session, local:false, connected:true, names, me, pieces:[0,1], state,
     auctionRemaining:()=>7, offerRemaining:()=>30}
   view = state
+  tab = 'holdings'
   draw()
   window.move = async action => {
     session.lastAction = action
@@ -36,19 +37,19 @@ window.startMarket = async me => {
 `
 
 // Compare the overlay to a point projected independently of the renderer.
-// Space 1 is immediately above Block Reward on the left edge of the board.
+// BitShares keeps ID 1 but occupies physical slot six on this circuit.
 function measure(marker, webgl) {
   const host = document.querySelector('#board')
   const bounds = host.getBoundingClientRect()
   const width = parseFloat(host.style.getPropertyValue('--field'))
   const height = parseFloat(host.style.getPropertyValue('--field-h'))
   let x = -5 * width / 9
-  let y = (4 - .063) * height / 9
+  let y = (-1 - .063) * height / 9
   if (webgl) {
     const cy = 27 * Math.cos(Math.PI * .216), cz = 27 * Math.sin(Math.PI * .216)
     const tilt = Math.atan2(cz - .24, cy)
     const depth = (y, z) => (cy - y) * Math.cos(tilt) + (cz - z) * Math.sin(tilt)
-    const z = 4 * 1.14, unit = width / 12.34 * depth(.064, 0) / depth(.22, z)
+    const z = -1 * 1.14, unit = width / 12.34 * depth(.064, 0) / depth(.22, z)
     x = -5 * 1.38 * unit
     y = ((z - .24) * Math.cos(tilt) - .22 * Math.sin(tilt)) * unit
   }
@@ -87,7 +88,7 @@ for (const [webgl, width, height, seat] of [[true, 1440, 900, 0], [false, 390, 8
       const file = url.pathname.slice(1)
       if (!file) return route.fulfill({contentType:'text/html', body:
         '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-        ['fonts','style','rooms','cpl'].map(name => '<link rel="stylesheet" href="'+name+'.css">').join('') +
+        ['fonts','style','rooms','portfolio','chat','property-card','cpl'].map(name => '<link rel="stylesheet" href="'+name+'.css">').join('') +
         '<div id="root"></div>'})
       if (!/^[a-z-]+\.(js|css)$/.test(file)) return route.abort()
       const src = await readFile(new URL('../src/' + file, import.meta.url), 'utf8')
@@ -124,19 +125,21 @@ for (const [webgl, width, height, seat] of [[true, 1440, 900, 0], [false, 390, 8
       const elapsed = Date.now() - start
       assert(elapsed > 1500 && elapsed < 5000, 'Unexpected flash duration ' + elapsed + 'ms')
       assert.equal(await markers.count(), 0)
-      const listed = await page.locator('#feed .tile-link[data-id="1"]').innerText()
-      assert(listed.includes(balances[seat] + '% held') && listed.includes(unitPrice + '/sh'), listed)
+      const listed = page.locator('#feed .tile-link[data-id="1"]')
+      assert.equal(await listed.locator('.ownership').innerText(),balances[seat]+'%')
+      // Player trades report the fill on the board, but leave the automated pool intact.
+      assert.match(await listed.innerText(),/1\.4 spot.*20 pooled/s)
       console.log(width, step, side, result.text, elapsed + 'ms')
     }
     await noFlash({type:'ipo', id:1, shares:40, price:30})
-    await fill({type:'raise', bidder:1, price:30}, 1, 40, '0.75', [60,40], 'ipo')
+    await fill({type:'raise', bidder:1, price:30}, 1, 40, '0.75', [40,40], 'ico')
     const buy = {type:'buyShares', id:1, to:1, shares:12, price:15}
     await noFlash(buy)
     await noFlash({type:'decline'})
     await noFlash(buy)
-    await fill({type:'accept'}, 0, 12, '1.25', [72,28], 'purchase')
+    await fill({type:'accept'}, 0, 12, '1.25', [52,28], 'purchase')
     await noFlash({type:'sellShares', id:1, to:1, shares:8, price:14})
-    await fill({type:'accept'}, 1, 8, '1.75', [64,36], 'sale')
+    await fill({type:'accept'}, 1, 8, '1.75', [44,36], 'sale')
     assert.deepEqual(faults, [])
   } finally {
     await browser.close()

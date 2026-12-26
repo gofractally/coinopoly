@@ -1,4 +1,4 @@
-// Exercise an IPO and secondary trades against a computer buyer in the standalone edition.
+// Exercise the two-way network pool and building rules in the standalone edition.
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
@@ -91,20 +91,18 @@ try {
           .waitFor()
         for (;;) {
           const action = await page.waitForFunction(() => {
-            if (document.querySelector('#decision [data-do=readyIPOs]')) return 'done'
+            if (document.querySelector('dialog[open] .signal-card')) return 'card'
+            if (document.querySelector('#decision [data-do=end]:enabled, #decision [data-do=auction]:enabled')) return 'done'
             // A bot starting with doubles can trigger several consecutive
             // real-time auctions before the human gets to manage their set.
             if (document.querySelector('#decision [data-auction-clock]')) return 'auction'
             if (document.querySelector('#decision [data-do=decline]')) return 'decline'
-            if (
-              /Opening/.test(document.querySelector('#round').textContent) &&
-              document.querySelector('#decision [data-do=roll]:enabled')
-            )
-              return 'roll'
+            if (document.querySelector('#decision [data-do=roll]:enabled')) return 'roll'
           })
           const type = await action.jsonValue()
           await action.dispose()
           if (type === 'done') return
+          if (type === 'card') { await close(); continue }
           const before = await view('#receipt code').textContent()
           if (type !== 'auction') await click(type, '#decision')
           await page.waitForFunction(
@@ -120,11 +118,15 @@ try {
       const balance = async () =>
         Number((await view('.seat .amount .money').first().innerText()).replace(/[^0-9]/g, ''))
       assert.equal(await balance(), 595)
+      await click('holdings', '.tabs')
+      await view('#feed [data-do="tile"][data-id="2"]').click()
+      assert.equal(await view('dialog [data-do=stake],dialog [data-do=trade],dialog [data-do=marketLot],dialog [data-do=cashoutLot]').count(),0)
+      await close()
       await opening()
       const initial = await balance()
       await snap('practice')
       const tile = async () => {
-        await click('shares', '.tabs')
+        await click('holdings', '.tabs')
         await view('#feed [data-do="tile"][data-id="2"]').click()
       }
       const level = (n) =>
@@ -133,6 +135,10 @@ try {
           .waitFor()
       await tile()
       await level(1)
+      const shares = () => view('.dividend > b').allTextContents()
+      const reserve = async () => Number((await view('dialog [data-market-reserve]').innerText()).replace(/[^0-9.]/g,''))
+      assert.deepEqual(await shares(),['80','20'])
+      assert.equal(await reserve(),31.5)
       const currentTier = () => view('dialog .rate-table [aria-current] dt').innerText()
       assert.equal(await currentTier(), '1 node')
       for (let i = 2; i <= 5; i++) {
@@ -140,67 +146,63 @@ try {
         await level(i)
         assert.equal(await currentTier(), i===5?'Hub':i+' nodes')
         assert.equal(await balance(), initial - (i - 1) * 45)
+        assert.equal(await reserve(),31.5 + (i - 1) * 9)
       }
       assert.equal(await view('dialog [data-do="stake"]').count(), 0)
       await snap('hub')
       await close()
       await snap('staked-board')
-      await click('readyIPOs', '#decision')
-      await view('[data-do="prepareIPO"][data-id="2"]').click()
+      await tile()
+      assert.equal(await view('dialog [data-do=prepareIPO]').count(),1)
+      assert.match(await view('dialog [data-market-unit]').innerText(),/3\.375/)
+      await click('cashoutLot', 'dialog')
       await view('#quantity').fill('100')
-      assert(await view('button[data-do="ipo"]').isDisabled())
-      await view('#quantity').fill('30')
-      await view('#lotPrice').fill('75')
+      assert(await view('button[data-do="sellMarket"]').isDisabled())
+      await view('#quantity').fill('5')
+      assert.match(await view('#lotOutput').innerText(), /80 → 75.*Price impact.*Below 80 shares/s)
+      assert.match(await view('[data-do=sellMarket]').innerText(), /Confirm sell.*13/)
       await snap('lot')
-      await click('ipo', 'dialog')
-      await view('#decision .auction-card').waitFor()
-      assert.equal(await view('#decision [data-do=raise]').count(), 0)
-      assert.match(await view('.bid-status').innerText(), /Your share lot/)
-      await snap('live-ipo')
-      const ready = () => view('#decision [data-do="roll"]').waitFor({ timeout: 15000 })
+      await click('sellMarket', 'dialog')
+      const ready = () => view('dialog').waitFor({state:'hidden'})
       await ready()
       const after = await balance()
-      assert.equal(after, initial - 4 * 45 + 75)
+      assert.equal(after, initial - 4 * 45 + 13)
       await tile()
-      const shares = () => view('.dividend > b').allTextContents()
-      assert.deepEqual(await shares(), ['70', '30'])
-      assert.equal(
-        await view('[data-do="unstake"],[data-do="sell"],[data-do="prepareIPO"]').count(),
-        0,
-      )
+      assert.deepEqual(await shares(), ['75','25'])
+      assert.equal(await reserve(),54.5)
+      assert.equal(await view('dialog [data-do=unstake],dialog [data-do=sell],dialog [data-do=mortgage]').count(),0)
       assert.equal(await view('dialog').evaluate((d) => d.scrollWidth - d.clientWidth), 0)
+      await view('dialog .pool-info').scrollIntoViewIfNeeded()
       await snap('equity')
       await view('dialog .related [data-id="1"]').click()
       await level(1)
-      assert.match(await view('.stake-lock').innerText(), /2\/3 fully owned.*100% of Hive/s)
+      assert.match(await view('.stake-lock').innerText(), /2\/3 eligible.*80%.*Hive/s)
       assert.equal(await view('dialog [data-do="stake"]').count(), 0)
       assert.equal(await view('dialog [data-do="unstake"]').count(), 1)
       await view('.stake-lock').scrollIntoViewIfNeeded()
       await snap('set-lock')
       await view('dialog .related [data-id="2"]').click()
-      await click('offerLot', 'dialog')
+      await click('marketLot', 'dialog')
+      await view('#quantity').fill('25')
+      assert(await view('[data-do=buyMarket]').isDisabled())
       await view('#quantity').fill('5')
-      await view('#lotPrice').fill('5')
-      await click('sellShares', 'dialog')
+      assert.match(await view('#lotOutput').innerText(), /75 → 80.*Price impact.*You pay/s)
+      assert.match(await view('[data-do=buyMarket]').innerText(), /Confirm buy.*14/)
+      await snap('buyback')
+      await click('buyMarket', 'dialog')
       await ready()
-      assert.equal(await balance(), after + 5)
+      assert.equal(await balance(), after - 14)
       await tile()
-      assert.deepEqual(await shares(), ['65', '35'])
-      await click('requestLot', 'dialog')
-      await view('#quantity').fill('35')
-      await view('#lotPrice').fill('300')
-      await click('buyShares', 'dialog')
-      await ready()
-      assert.equal(await balance(), after + 5 - 300)
-      await tile()
-      assert.deepEqual(await shares(), ['100'])
+      assert.deepEqual(await shares(), ['80','20'])
+      assert.equal(await reserve(),68.5)
       await view('dialog .related [data-id="1"]').click()
       assert.equal(await view('.stake-lock').count(), 0)
       assert.equal(await view('dialog [data-do="stake"]').count(), 1)
       await view('dialog .related [data-id="2"]').click()
       await click('unstake', 'dialog')
       await level(4)
-      assert.equal(await balance(), after + 5 - 300 + 36)
+      assert.equal(await balance(), after - 14 + 36)
+      assert.equal(await reserve(),68.5)
       await close()
       await click('proof', '#receipt')
       await click('verify', 'dialog')
@@ -216,18 +218,55 @@ try {
       await ready()
       await tile()
       await view('dialog .related [data-id="3"]').click()
+      const beforeSale = await balance()
+      const paid = Number((await view('dialog [data-do=sell]').innerText()).replace(/[^0-9]/g,''))
       await click('sell', 'dialog')
       await ready()
+      await page.waitForFunction(expected=>Number(document.querySelector('.seat .amount .money').innerText.replace(/[^0-9]/g,''))===expected,beforeSale+paid)
       await tile()
       await level(1)
-      assert.match(await view('.stake-lock').innerText(), /2\/3 fully owned.*100% of EOS/s)
+      assert.match(await view('.stake-lock').innerText(), /2\/3 eligible.*80%.*EOS/s)
       assert.equal(await view('dialog [data-do="stake"]').count(), 0)
       assert.equal(await view('dialog [data-do="unstake"]').count(), 1)
+      // With an incomplete set the operator can still sell to the pool,
+      // then auction a lot of the remaining shares without diluting anyone.
+      const beforePool = await balance()
+      await click('cashoutLot','dialog')
+      await view('#quantity').fill('5')
+      await click('sellMarket','dialog')
+      await ready()
+      assert.equal(await balance(),beforePool+6)
+      await tile()
+      assert.deepEqual(await shares(),['75','25'])
+      assert.equal(await reserve(),25.5)
+      await click('prepareIPO','dialog')
+      assert.equal(await view('#quantity').getAttribute('max'),'75')
+      await view('#quantity').fill('76')
+      assert(await view('[data-do=ipo]').isDisabled())
+      await view('#quantity').fill('25')
+      assert.equal(await view('#lotPrice').inputValue(),'13')
+      assert.match(await view('#lotOutput').innerText(),/Sell to pool now.*12.*ICO opening bid.*13.*75 → 50/s)
+      await snap('ico')
+      await click('ipo','dialog')
+      await view('#decision .auction-card').waitFor()
+      assert.match(await view('.auction-card').innerText(),/ICO · 25 of 100 shares.*Pool spot.*25% of rent/is)
+      assert.equal(await view('#decision [data-do=raise]').count(),0)
+      await snap('live-ico')
+      await view('#decision .auction-card').waitFor({state:'hidden'})
+      assert.equal(await balance(),beforePool+19)
+      await tile()
+      assert.deepEqual(await shares(),['50','25','25'])
+      assert.equal(await reserve(),25.5)
+      assert.equal(await view('dialog [data-do=prepareIPO]').count(),0)
+      await close()
+      await click('proof','#receipt')
+      await click('verify','dialog')
+      await page.getByText('Proof verified',{exact:true}).waitFor()
       assert.deepEqual(errors, [])
       console.log(
         width,
         webgl ? 'WebGL' : 'Canvas',
-        'verified Whale, nodes, hub, IPO, share sale, buyback, stake lock, refund and signed history',
+        'verified Whale, nodes, hub, pool sale, buyback, ICO, stake lock, refund and signed history',
       )
     } catch (e) {
       await snap('error')

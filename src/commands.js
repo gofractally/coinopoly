@@ -3,23 +3,24 @@
 import { boardFor, boardSlot, isAsset, legalActions, auctionAsk, auctionCanBid } from './engine.js'
 
 export const commandHelp = [
-  ['/roll · /bail · /end', 'Roll for order or movement (/r), unlock Cold Storage or end your turn (/e).'],
+  ['/roll · /bail · /end', 'Roll for order or movement (/r) or end your turn (/e). Bail applies only to earlier boards.'],
   ['/buy · /auction', 'Buy the space you landed on at list price (/b) or put it up for auction (/a).'],
   ['/bid [amount] · /raise · /pass', 'Raise your hand at the current ask. A typed price must match in live auctions.'],
-  ['/inspect BTC · /tiles · /markets', 'Use a name, ticker or board number, e.g. Bitcoin Cash, BCH or #38.'],
+  ['/inspect BTC · /tiles · /markets', 'Use a name, ticker or board number, e.g. Bitcoin Cash, BCH or #37.'],
   ['/stake Hive · /unstake Hive', 'Build or remove a node. Shortcuts include /st Hive and /u Hive.'],
   ['/mortgage Hive · /redeem Hive', 'Borrow against a property (/m Hive) or repay the mortgage.'],
-  ['/sell Hive bank · /sell Hive for 80 to @bob', 'Sell the entire holding to the bank or offer it to a player.'],
-  ['/buy EOS 100', 'For an unlisted property, offer 100 credits to its owner. On landing, the price must match the bank.'],
-  ['/ipo Hive 20 50', 'Auction 20 shares with an opening bid of 50. Omit the price to review.'],
+  ['/sell Hive bank · /sell BTC 5 for 15 to @bob', 'Sell an eligible holding to the bank or offer shares to a player.'],
+  ['/buy BTC 5 for 15 from @bob', 'Offer credits for another player’s shares. On an unowned network, /buy purchases the first 80 shares.'],
+  ['/market Hive 4 · /cashout Hive 4', 'Review the total price to buy or sell four shares in the automated market.'],
+  ['/ico Hive 20 50', 'Auction 20 of your existing shares to players. The opening price is 50 credits for the lot. Omit the price to review.'],
   ['/sell BTC 3 · /buy ETH 5', 'Review a share sale (/s BTC 3) or purchase. You can also type sell Bitcoin 3 without a slash.'],
   ['/sell BTC 3 for 15 to @bob', 'Offer three shares for 15 credits in total. Use “from” when buying.'],
-  ['/offer @bob Hive 20 for EOS BTC:3', 'Give Hive and 20 credits for EOS and 3 BTC shares. Use /o for short and @2 for seat two.'],
+  ['/offer @bob Hive:5 20 for EOS:4 BTC:3', 'Give 5 Hive shares and 20 credits for 4 EOS and 3 BTC shares. Use /o for short and @2 for seat two.'],
   ['/trade · /ask · /offers', 'Open the trade editor, invite offers from the table or see pending offers.'],
   ['/yes · /no · /cancel', 'Accept (/y), decline (/n) or withdraw. Add the offer number, e.g. /yes 2.'],
-  ['/counter 40 for EOS', 'Give 40 for EOS in response to the current trade. Use /c for the editor.'],
+  ['/counter 40 for EOS:10', 'Give 40 for ten EOS shares in response to the current trade. Use /c for the editor.'],
   ['/portfolio · /who @bob', 'See your holdings (/p) or inspect another player.'],
-  ['/bank · /shares · /activity · /card', 'See the bank, listed shares, recent moves or the latest card.'],
+  ['/bank · /shares · /activity · /card', 'See the bank, Portfolio, recent moves or the latest card.'],
   ['/pause · /agree · /deny · /resume', 'Request, approve or decline a pause, or resume play.'],
   ['/camera · /reset · /fast · /sound', 'Change view, reset the camera, toggle bot speed or toggle audio.'],
   ['/rules · /proof · /settings', 'Read the rules, see the signed game or open settings.'],
@@ -150,6 +151,7 @@ function market(cmd, words, state, me, names) {
   const listed = ipo || !!asset.shares
   const move = {type: ipo ? 'ipo' : buy ? 'buyShares' : 'sellShares', id}
   if (listed && words.length) move.shares = number(words.shift(),'share count',ipo ? 99 : 100)
+  if (ipo && state.route && move.shares) check(move.shares<=asset.shares?.[me],'You can only auction shares you hold.')
   const priced = words[0]==='for'
   if (priced) {
     words.shift()
@@ -167,6 +169,8 @@ function market(cmd, words, state, me, names) {
       'No listed shares. Use /sell NAME bank or /offer PLAYER NAME for PRICE.')
     return {action:{type:'trade',to:asset.owner,give:[],giveCash:move.price,take:[id],takeCash:0}}
   }
+  if (asset.pool && !move.price && move.to==null && move.shares)
+    return {ui:buy?'marketBuy':'marketSell',id,shares:move.shares}
   if (!ipo && !buy && move.shares) check(move.shares<=asset.shares[me], 'You do not hold that many shares.')
   if (!ipo && move.to==null) {
     const peers = state.players.flatMap((p,i)=> i!==me && !p.out && (!buy || asset.shares[i]) ? [i] : [])
@@ -189,8 +193,15 @@ export function parseCommand(text, state, me, names = []) {
   check(!words.includes('"'), 'Use complete, nonempty quoted names.')
   for (let i=0; i<words.length; i++) words[i] = words[i].replace(/"/g,'')
   const verb = words.shift() || 'help'
-  const cmd = aliases.get(verb) ?? verb
+  const cmd = verb==='ico' ? 'ipo' : aliases.get(verb) ?? verb
   if (!slash && !tileNames(state).some(([key])=>key && key.toLowerCase()===words.slice(0,-1).join(' '))) return null
+  if (cmd==='market' || cmd==='cashout') {
+    const id=tile(words,state)
+    check(state.tiles[id].pool, 'This property has no active share market.')
+    const shares=words.length ? number(words.shift(),'share count',99) : undefined
+    done(words)
+    return {ui:cmd==='market'?'marketBuy':'marketSell',id,shares}
+  }
   if (['buy','sell','ipo'].includes(cmd)) {
     const result = market(cmd,words,state,me,names)
     check(slash || !result.action,'Use /buy to confirm the price or include a slash to send an offer.')

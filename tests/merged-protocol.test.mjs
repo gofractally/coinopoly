@@ -410,6 +410,9 @@ for(const [n,lan] of [[3,true],[4,false]]) test('clock, invitation and unanimous
   assert.equal(host.state.phase,'order')
   assert.deepEqual(host.pieces,[6,0,1,2].slice(0,n))
   while(host.state.phase==='order') await move({type:'roll'})
+  await assert.rejects(move({type:'openTrade'}),/unavailable/)
+  await move({type:'roll'})
+  const returnPhase=host.state.phase
   await move({type:'openTrade'})
   const actor=players[host.state.actor]
   actor.chat('A question')
@@ -429,6 +432,7 @@ for(const [n,lan] of [[3,true],[4,false]]) test('clock, invitation and unanimous
   await wait(p=>p.lastAction.type==='decline')
   assert.equal(host.offerRemaining(),30)
   while(host.state.phase==='offer') await move({type:'decline'})
+  assert.equal(host.state.phase,returnPhase)
   while(host.state.phase!=='over') await move({type:'resign'})
   assert.deepEqual(await verifyProof(host.export()),players.at(-1).evidence)
 })

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyAction, createGame, BOARD, legalActions } from '../src/engine.js'
+import { applyAction, createGame, BOARD, boardFor, legalActions, marketCost, marketProceeds } from '../src/engine.js'
 import { homeModels, homeOpponent } from '../src/home-ai.js'
 import { selectBot } from '../src/strategy.js'
 
@@ -216,4 +216,34 @@ test('Apple keeps a large public share menu complete and ordered on the enhanced
     return {type,...Object.fromEntries(keys.map((key,i)=>[key,row[i+1]]))}
   }
   assert.deepEqual(req.moves.map(decode),moves)
+})
+
+test('on-device compaction keeps both sides of all 22 live pools and complete legal quote indexes',async()=>{
+  const apple={...status,provider:'apple',model:'apple-on-device'}
+  const {opponent,calls}=setup('{"index":0}',{ai_status:()=>encode(apple)},apple)
+  let state=createGame(['A','B','C','D'],0,{openingRoll:true})
+  for(const dice of [[6,5],[6,4],[6,3],[6,2],[4,6]]) state=applyAction(state,{type:'roll',dice})
+  for(const tile of boardFor(state).filter(t=>t.kind==='property')) {
+    Object.assign(state.tiles[tile.id],{owner:0,basis:tile.price/2,pool:tile.price/2,shares:[20,20,20,20]})
+    state.bank+=tile.price/2
+  }
+  const cash=4000-state.bank
+  state.players.forEach((p,i)=>{p.balance=Math.floor(cash/4)+Number(i<cash%4)})
+  const moves=legalActions(state)
+  const history='1/0:roll12 buy9 end;'.repeat(50)
+  assert.equal(await opponent.choose({state,moves,history},new AbortController().signal),0)
+  const board=calls.find(c=>c.method==='ai_move').args.board
+  assert(board.length<=10800)
+  const req=JSON.parse(board)
+  assert.equal(req.history,history)
+  assert.equal(req.moves.length,moves.length)
+  assert.equal(Object.keys(req.pools).length,22)
+  assert.equal(req.quotes.length,44)
+  for(const [index,quote] of req.quotes) {
+    const {type,id,shares}=moves[index]
+    const [code,...values]=req.moves[index]
+    assert.deepEqual(req.moveTypes[code],[type,'id','shares'])
+    assert.deepEqual(values,[id,shares])
+    assert.equal(quote,(type==='buyMarket'?marketCost:marketProceeds)(state,id,shares))
+  }
 })

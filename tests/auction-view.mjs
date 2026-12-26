@@ -14,7 +14,8 @@ window.inspectAuction = async function(dice, ipo, spectator, live=false, pair) {
   watch = spectator === "watch" ? {moves:0} : undefined
   const e = await import('./engine.js')
   const names = ['Rhea','Orion','Skye']
-  let state = e.createGame(names,12,{openingRoll:live})
+  // Retain the old IPO-auction fixture for existing signed games.
+  let state = e.createGame(names,12,{openingRoll:live,historical:ipo})
   let target
   if(live)for(const dice of [[5,6],[3,5],[1,2]])state=e.applyAction(state,{type:'roll',dice})
   if(ipo) for (const id of [1,2,3]) {
@@ -28,19 +29,24 @@ window.inspectAuction = async function(dice, ipo, spectator, live=false, pair) {
     target=places.find(t=>t.kind==='property'&&e.groupSize(state,t.id)===2)
     const other=places.find(t=>t.group===target.group && t.id!==target.id)
     const basis=other.price
-    Object.assign(state.tiles[other.id],{owner:0,basis})
+    Object.assign(state.tiles[other.id],{owner:0,basis,shares:[80,0,0],pool:basis,ipoPrice:basis})
     state.players[0].balance-=basis
     state.bank+=basis
     state.players[0].position=e.tileAtSlot(state,(e.boardSlot(state,target.id)+places.length-5)%places.length)
     state=e.applyAction(state,{type:'roll',dice:[2,3]})
     if(pair==='auction')state=e.applyAction(state,{type:'auction'})
-    if(pair==='options'){
+    if(pair==='options'||pair==='low'||pair==='pre-roll'){
       state=e.applyAction(state,{type:'buy'})
       for(const id of [target.id,other.id]) state=e.applyAction(state,{type:'stake',id})
       const held=e.boardFor(state).find(t=>t.kind==='exchange')
       Object.assign(state.tiles[held.id],{owner:1,basis:held.price})
       state.bank+=held.price
       state.players[1].balance-=held.price
+      if(pair==='low'){
+        state.bank+=state.players[0].balance-5
+        state.players[0].balance=5
+      }
+      if(pair==='pre-roll')state.phase='roll'
     }
     if(pair==='stake')state=e.applyAction(e.applyAction(state,{type:'buy'}),{type:'stake',id:target.id})
   } else if (ipo) state = e.applyAction(state, {type:'ipo',id:1,price:20,shares:35})
@@ -58,7 +64,7 @@ window.inspectAuction = async function(dice, ipo, spectator, live=false, pair) {
   }
   window.expireAsk=()=>session.play({type:'closeAuction'})
   render()
-  if(pair==='stake')tilePage(target.id)
+  if(['stake','low','pre-roll'].includes(pair))tilePage(target.id)
   if(pair)return e.rentSchedule(state,target.id)
 }
 window.inspectSpecial = async function(id,drawn) {
@@ -157,7 +163,12 @@ try {
       if(detail) {
         assert.ok((await page.locator('.stake-income').innerText()).includes(String(schedule[2])))
         assert.equal(await page.locator('dialog [data-do=stake]').count(),1)
+        assert.deepEqual(await page.locator('dialog .dividend > b').allTextContents(),['80','20'])
+        assert.match(await page.locator('dialog .equity').innerText(),/IPO · 80 shares/)
+        assert.match(await page.locator('dialog [data-market-reserve]').innerText(),/21/)
+        assert.match(await page.locator('dialog [data-market-unit]').innerText(),/1\.05/)
       } else {
+        assert.match(await panel.locator('.ipo-split').innerText(),/80 shares to buyer · 20 to pool.*\/share/s)
         assert.ok((await panel.locator('.lot-stats div:nth-child(2) dd').innerText()).includes(String(schedule[0])))
         const area=await panel.boundingBox()
         assert(area.y>=0 && area.y+area.height<=page.viewportSize().height)
@@ -166,9 +177,22 @@ try {
     const dialog=page.locator('dialog[open]')
     const close=()=>dialog.locator('[data-do=close]').first().click()
     await close()
+    await page.evaluate(()=>window.inspectAuction(null,false,false,true,'pre-roll'))
+    assert.equal(await dialog.locator('[data-do=marketLot],[data-do=cashoutLot],[data-do=trade],[data-do=stake],[data-do=sell],[data-do=offerLot],[data-do=prepareIPO]').count(),0)
+    assert.match(await dialog.innerText(),/Roll the dice before trading/)
+    await close()
+    await page.evaluate(()=>window.inspectAuction(null,false,false,true,'low'))
+    await dialog.locator('[data-do=marketLot]').click()
+    await dialog.locator('#quantity').fill('10')
+    assert.match(await dialog.locator('#lotOutput').innerText(),/Short by/)
+    assert.ok(await dialog.locator('[data-do=buyMarket]').isDisabled())
+    await dialog.locator('#marketMax').click()
+    assert.equal(await dialog.locator('#quantity').inputValue(),'3')
+    assert.ok(await dialog.locator('[data-do=buyMarket]').isEnabled())
+    await close()
     await page.evaluate(()=>window.inspectAuction(null,false,false,true,'options'))
     const choices=page.locator('#decision .turn-choices')
-    assert.deepEqual((await choices.locator('button').allTextContents()).map(x=>x.trim()),['Trade','Buy / sell','Stake','IPO'])
+    assert.deepEqual((await choices.locator('button').allTextContents()).map(x=>x.trim()),['Trade','Buy / sell','Stake','ICO'])
     assert.ok(await choices.evaluate(el=>[...el.querySelectorAll('button')].every(button=>{
       const r=button.getBoundingClientRect()
       return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
@@ -180,12 +204,34 @@ try {
       ['turnMarket','turnSale','[data-do=sell]'],
       ['turnMarket','turnBank','[data-do=mortgage]'],
       ['turnMarket','turnBid','.trade-editor [data-side=take] input:checked'],
+      ['turnMarket','marketLot','[data-do=buyMarket]'],
+      ['turnMarket','cashoutLot','[data-do=sellMarket]'],
       ['readyIPOs','prepareIPO','[data-do=ipo]'],
     ]){
       await choices.locator('[data-do='+key+']').click()
       if(process.argv[2] && key==='turnStake')await page.screenshot({path:process.argv[2]+'/end-stakes-'+width+'.png'})
       await dialog.locator('[data-do='+action+']').first().click()
       assert.ok(await dialog.locator(result).isVisible(),action)
+      if(action==='marketLot'||action==='cashoutLot') {
+        await dialog.locator('#quantity').fill('3')
+        assert.ok(await dialog.locator(result).isEnabled())
+        const preview=await dialog.locator('#lotOutput').innerText()
+        assert.match(preview,/Price impact/)
+        assert.match(preview,action==='marketLot'?/80 → 83/:/80 → 77.*Below 80 shares/s)
+        assert.equal(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth),0)
+        if(process.argv[2])await page.screenshot({path:process.argv[2]+'/'+action+'-'+width+'.png'})
+      }
+      if(action==='prepareIPO') {
+        assert.equal(await dialog.locator('#quantity').getAttribute('max'),'80')
+        await dialog.locator('#quantity').fill('81')
+        assert.ok(await dialog.locator(result).isDisabled())
+        await dialog.locator('#quantity').fill('80')
+        assert.ok(await dialog.locator(result).isEnabled())
+        assert.match(await dialog.locator('#lotOutput').innerText(),/No quote for this lot.*80 → 0.*Largest holder/s)
+        await dialog.locator('#quantity').fill('5')
+        assert.match(await dialog.locator('#lotOutput').innerText(),/Sell to pool now.*ICO opening bid.*\+1.*80 → 75.*Below 80/s)
+        if (process.argv[2]) await page.screenshot({path:process.argv[2]+'/ico-'+width+'.png'})
+      }
       await close()
     }
     for(const id of [12,23]){

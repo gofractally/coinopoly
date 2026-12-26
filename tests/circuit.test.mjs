@@ -26,6 +26,7 @@ function hold(state, id) {
 // Only the engine applies the consequences of landing on it.
 function land(state, id, dice = [1, 2]) {
   const before = structuredClone(state)
+  before.phase='roll'
   before.turn = before.actor = 1
   const from = boardSlot(before, id) - dice[0] - dice[1]
   assert.ok(from >= 0)
@@ -115,6 +116,7 @@ for (const { name, id, others, price, normal, hot } of [
 ]) {
   test(name + ' rent schedule matches visitor payments, node costs and the hub, hot and ordinary', () => {
     const state = start()
+    state.phase='end'
     const group = boardFor(state)[id].group
     state.hotGroup = (group + 1) % setsFor(state).length
     hold(state, id)
@@ -150,25 +152,17 @@ for (const { name, id, others, price, normal, hot } of [
     }
   })
 
-  test(name + ' IPO needs one node on every active member, including the final network', () => {
-    let state = start()
-    for (const member of [id, ...others]) hold(state, member)
-    for (const member of [id, ...others]) {
-      assert.equal(canIPO(state, id), false)
-      assert.ok(!legalActions(state).some(a => a.type === 'ipo' && a.id === id))
-      state = move(state, 'stake', { id: member })
-    }
-    assert.equal(canIPO(state, id), true)
-    const encumbered = move(state, 'mortgage', { id: others[0] })
-    assert.equal(canIPO(encumbered, id), false)
-    assert.equal(stakeCost(encumbered, id), 0)
-    assert.throws(() => move(encumbered, 'ipo', { id, shares: 25, price: 30 }), /unavailable/)
-    state = move(state, 'ipo', { id, shares: 25, price: 30 })
-    state = move(state, 'raise', { bidder: 1, price: 30 })
-    state = move(state, 'closeAuction')
-    assert.deepEqual(state.tiles[id].shares, [75, 25, 0])
-    assert.equal(canIPO(state, id), false)
-    assert.equal(stakeCost(state, others[0]), 0)
+  test(name + ' does not create shares by building a node or taking a mortgage', () => {
+    const state=start()
+    state.phase='end'
+    for (const member of [id, ...others]) hold(state,member)
+    let built=state
+    for (const member of [id, ...others]) built=move(built,'stake',{id:member})
+    assert.equal(canIPO(built,id),false)
+    assert.throws(()=>move(built,'ipo',{id,shares:25,price:30}),/unavailable/)
+    const encumbered=move(built,'mortgage',{id:others[0]})
+    assert.equal(stakeCost(encumbered,id),0)
+    assert.throws(()=>move(encumbered,'stake',{id}),/unavailable/)
   })
 }
 
@@ -187,6 +181,7 @@ test('active exchange counts and mining-pool roll multipliers pay out on every e
     checkPayment(pools, 6, 32, [1, 3])
     checkPayment(pools, 34, 88, [5, 6])
     if (options.openingRoll !== false) {
+      pools.phase=exchanges.phase='end'
       exchanges = move(exchanges, 'mortgage', { id: 19 })
       checkPayment(exchanges, 19, 0)
       checkPayment(exchanges, 5, 80)

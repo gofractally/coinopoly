@@ -1,6 +1,6 @@
 // Numbers are local display handles, never trusted wire IDs. A button on a
 // replaced quote must not authorize the replacement, even for the same peer.
-import { BOARD } from './engine.js'
+import { BOARD, awaitingRoll } from './engine.js'
 import { legs } from './trade.js'
 
 export function tableOffers({html, money, btn}) {
@@ -19,7 +19,7 @@ export function tableOffers({html, money, btn}) {
     for (const key of numbers.keys()) if (!live.some(row=>row.key===key)) numbers.delete(key)
     return live.sort((a,b)=>Number(b.incoming)-Number(a.incoming)||a.number-b.number)
   }
-  const allowed = s => ['roll','buy','end'].includes(s.state.phase)
+  const allowed = s => !awaitingRoll(s.state) && ['roll','buy','end'].includes(s.state.phase)
   function pick(s,number,receivedOnly=false) {
     const choices = list(s).filter(o => (!receivedOnly || o.incoming) && (number==null || number===o.number))
     if (!choices.length) throw Error('No matching offer is open. Type /offers to review.')

@@ -1741,6 +1741,33 @@ summary {
   gap: 2px;
   margin: 12px 0;
 }
+.market-swatch { background:repeating-linear-gradient(120deg,#acabc7 0 3px,#726f92 3px 6px) }
+.equity .pool-row { border-top:1px solid #85a7c338; margin-top:4px; padding-top:8px }
+.pool-info { display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;padding:9px 11px;background:#142733;border-radius:10px }
+.pool-info div { display:flex;flex-direction:column;gap:2px }
+.pool-info div:last-child { text-align:right }
+.pool-info strong { font:700 15px Space,sans-serif;color:#88eeda;overflow-wrap:anywhere }
+.pool-info .money { display:inline-flex;color:inherit;font-size:inherit }
+.pool-buttons button { background:#1c5557;color:#b8ffef;border-color:#4fa99b }
+.tile-link span:has(.market-stock) { flex-direction:column;align-items:flex-end;gap:2px;font-size:11px }
+.market-stock { color:#8af0d9;font-size:12px;font-variant-numeric:tabular-nums }
+.market-size { display:flex;align-items:flex-end;gap:10px }
+.market-size label { flex:1;min-width:0;margin:0 }
+.market-size button { white-space:nowrap }
+.market-output { min-height:46px;line-height:1.4;font-variant-numeric:tabular-nums }
+.market-output .pair { gap:8px;padding-block:5px }
+.market-output .pair strong { text-align:right;overflow-wrap:anywhere }
+.market-output .pair:nth-child(5) { border-top:1px solid #8fcee4;color:#9effe4 }
+.market-output .warning { margin-bottom:5px }
+.modal-body:has(.market-output) .feature { padding-bottom:12px }
+.modal-body:has(.market-output) .market-size input { margin-bottom:0 }
+.modal-body:has(.market-output) .market-size button { margin-bottom:0 }
+.pool-explain { display:block;color:#ccc6df;margin:10px 0;line-height:1.45 }
+.property-card .ipo-split > b { display:inline;max-width:none;white-space:normal;color:#9df9e4 }
+.property-card .ipo-split .money { white-space:nowrap;font-size:inherit }
+@media(max-width:670px) {
+  .stage:has(.purchase-card .ipo-split) { --card-space:344px }
+}
 .dividend {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 59px 82px;
@@ -2197,8 +2224,8 @@ label.chat-permission input {width:18px;height:18px;margin:0;min-height:0;accent
 }
 
 /* A shrinking inset line doubles as a progress indicator on extra turns. */
-#decision [data-do="end"] { position: relative; }
-#decision [data-do="end"]::after {
+#decision [data-do="end"], #decision .roll[style*="--turn-left"] { position: relative; }
+#decision [data-do="end"]::after, #decision .roll[style*="--turn-left"]::after {
   content: '';
   position: absolute;
   inset: auto 10% 4px;
@@ -2211,7 +2238,7 @@ label.chat-permission input {width:18px;height:18px;margin:0;min-height:0;accent
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  #decision [data-do="end"]::after { transition: none; }
+  #decision [data-do="end"]::after, #decision .roll::after { transition: none; }
 }
 
 /* Show direction and unit price even when color is hard to distinguish. */

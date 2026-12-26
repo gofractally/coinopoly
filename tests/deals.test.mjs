@@ -140,10 +140,15 @@ test('the third seat sequences a private agreement without losing its turn',asyn
   assert.throws(()=>seats[0].answerDeal(early,true),/opening rolls/)
   while(seats[0].state.phase==='order') await play({type:'roll'})
   assert.equal(seats[0].deals[0].id,early)
+  assert.throws(()=>seats[0].answerDeal(early,true),/roll/i)
   seats[0].answerDeal(early,false)
   await wait(p=>!p.deals.length)
   const actor=seats[seats[0].state.actor]
   const [sender,recipient]=seats.filter(p=>p!==actor)
+  await play({type:'roll'})
+  const {phase}=actor.state
+  assert.ok(['buy','end'].includes(phase))
+  const balances=actor.state.players.map(p=>p.balance)
   const seq=actor.evidence.sequence
   const id=sender.sendDeal(trade(recipient.me))
   await until(()=>recipient.deals[0]?.id===id)
@@ -163,11 +168,11 @@ test('the third seat sequences a private agreement without losing its turn',asyn
   await wait(p=>p.evidence.sequence===seq+1)
   assert.equal(actor.state.turn,actor.me)
   assert.equal(actor.state.actor,actor.me)
-  assert.equal(actor.state.phase,'roll')
+  assert.equal(actor.state.phase,phase)
   assert.equal(actor.idleRemaining(),idle)
-  assert.equal(actor.state.players[sender.me].balance,980)
-  assert.equal(actor.state.players[recipient.me].balance,1020)
-  assert.equal(actor.state.players[actor.me].balance,1000)
+  assert.equal(actor.state.players[sender.me].balance,balances[sender.me]-20)
+  assert.equal(actor.state.players[recipient.me].balance,balances[recipient.me]+20)
+  assert.equal(actor.state.players[actor.me].balance,balances[actor.me])
   for (const p of seats) {
     assert.equal(p.deals.length,0)
     assert.deepEqual(await verifyProof(p.export()),actor.evidence)
@@ -175,7 +180,8 @@ test('the third seat sequences a private agreement without losing its turn',asyn
   for (const m of [...wire].filter(m=>m.item.type==='deal-ready')) inject(m.from,m.to,m.item)
   await delay()
   assert.equal(actor.evidence.sequence,seq+1)
-  await play({type:'roll'})
+  if(phase==='buy') await play({type:'buy'})
+  await play({type:'end'})
 })
 
 // Simulate selected authoritative checkpoints for phase, expiry and fraud

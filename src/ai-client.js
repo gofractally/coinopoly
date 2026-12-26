@@ -1,4 +1,4 @@
-import { boardFor, tileAtSlot } from './engine.js'
+import { boardFor, tileAtSlot, marketShares, marketCost, marketProceeds, poolCash } from './engine.js'
 import { circuitRules, rulesFor } from './bot-rules.js'
 import { botHistory } from './bot-history.js'
 
@@ -56,11 +56,13 @@ export function queryClient(port) {
 // Encode field names once per action type and preserve the legal move order.
 const fields = {
   roll: [], bail: [], end: [], buy: [], auction: [], bid: ['amount'], pass: [],
+  raise:['bidder','price'], closeAuction:[],
   mortgage:['id'], redeem:['id'], openTrade:[], resign:[],
   trade:['to','giveCash','takeCash','give','take','giveShares','takeShares'],
   counter:['to','giveCash','takeCash','give','take','giveShares','takeShares'],
   accept: [], decline: [], sell: ['id'], stake: ['id'], unstake: ['id'],
   offer: ['id','to','price'], ipo: ['id','shares','price'],
+  buyMarket: ['id','shares'], sellMarket: ['id','shares'],
   sellShares: ['id','to','shares','price'], buyShares: ['id','to','shares','price'],
 }
 
@@ -123,7 +125,21 @@ export function strategyFromClient(client, {home = false} = {}) {
         ...(state.order ? {order:state.order,openingRolls:state.openingRolls,doubles:state.doubles} : {}),
         // Reconstruct the public route from the engine. Never copy arbitrary
         // extra fields or a participant's name from the supplied state.
-        ...(state.route ? {route:board.map((_,slot)=>tileAtSlot(state,slot))} : {}),
+        ...(state.route ? {
+          route:board.map((_,slot)=>tileAtSlot(state,slot)),
+          ipoUsed:!!state.ipoUsed,
+          // Quotes are total credits for each legal lot, separate from the
+          // action so a model can never substitute its own price.
+          pools:Object.fromEntries(board.flatMap(({id,kind})=>{
+            if (kind!=='property' || tiles[id].owner<0) return []
+            return [[id,[marketShares(state,id),poolCash(state,id)]]]
+          })),
+          quotes:moves.flatMap(({type,id,shares},i)=>{
+            if (type==='buyMarket') return [[i,marketCost(state,id,shares)]]
+            if (type==='sellMarket') return [[i,marketProceeds(state,id,shares)]]
+            return []
+          }),
+        } : {}),
         seats: players.map(({balance,position,locked,out})=>({balance,position,locked,...(out?{out:true}:{})})),
       }
       let request
@@ -131,7 +147,7 @@ export function strategyFromClient(client, {home = false} = {}) {
         request = {
           ...shared, rules: rulesFor(state),
           shares:Object.fromEntries(tiles.flatMap((t,i)=>t.shares?[[i,t.shares]]:[])),
-          ipoUsed:!!state.ipoUsed,inviteQueue:state.tradeQueue || [],
+          ...(!state.route ? {ipoUsed:!!state.ipoUsed} : {}),inviteQueue:state.tradeQueue || [],
           history,turn:state.turn,managed:state.managed,dice:state.dice,bank:state.bank,
           assetFields:['square','price','baseRent','group'],assets,
           tileFields:['owner','level','mortgaged','basis'],

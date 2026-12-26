@@ -77,3 +77,106 @@
   .my-portfolio .portfolio-open { width: 30px; }
   .my-portfolio .portfolio-stat { margin-left: 4px; }
 }
+
+/* The strip and the full portfolio use the same ownership wedges. */
+.ownership {
+  --slice: #b89aff;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #e2dbff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ownership i {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #12342f;
+  background: conic-gradient(var(--slice) var(--held), #454260 0);
+  box-shadow: inset 0 0 0 1px #fff3;
+}
+.ownership.majority { --slice: #59e3bf; color: #87f3d9; }
+.ownership i svg { stroke-width: 3.5px; }
+.my-portfolio .ownership { gap: 4px; font-size: 12px; }
+.my-portfolio .ownership i { width: 14px; height: 14px; }
+.my-portfolio .ownership svg { width: 11px; height: 11px; }
+
+.position-list { container-type: inline-size; }
+.position-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #d4c9f3;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 0;
+}
+.position-row + .position-heading { margin-top: 10px; }
+.position-heading small {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #83ecd4;
+}
+.position-row.tile-link {
+  display: grid;
+  grid-template-columns: 28px minmax(0,1fr) max-content 14px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  padding: 8px 2px;
+  gap: 4px 6px;
+  text-align: left;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+.position-row.tile-link:hover { background: #aa97ff13; }
+.position-row > img { grid-row: 1/3; }
+.position-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.position-row > svg { color: #bcb5db; }
+.position-row small {
+  grid-column: 2/-1;
+  display: flex;
+  gap: 2px 7px;
+  flex-wrap: wrap;
+}
+.position-row.tile-link small span {
+  margin: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  color: #c4bfdb;
+  white-space: nowrap;
+}
+.position-row small span + span::before { content: ''; width: 1px; height: 10px; background: #625c86; }
+.position-stake {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 11px;
+  background: #39335c;
+  color: #ddd1ff;
+}
+.position-list > .wide { margin: 2px 0 8px; }
+@container (max-width: 260px) {
+  .position-row.tile-link { grid-template-columns: 24px minmax(0,1fr) max-content; }
+  .position-row > img { width: 24px; height: 24px; grid-row: 1; }
+  .position-row > svg { display: none; }
+  .position-row small { grid-column: 1/-1; gap: 2px 5px; }
+  .position-row .set-dot { display: none; }
+}

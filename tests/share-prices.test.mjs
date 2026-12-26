@@ -4,7 +4,7 @@ import {createIpoGame, applyAction} from '../src/engine.js'
 import {fills, lastPrice, copyPrices, priceText} from '../src/share-prices.js'
 
 function listing() {
-  const start = createIpoGame(['Alice','Bob'],12,{openingRoll:true})
+  const start = createIpoGame(['Alice','Bob'],12,{openingRoll:true,historical:true})
   return [
     {type:'roll',dice:[6,5]}, {type:'roll',dice:[1,2]},
     {type:'ipo',id:1,shares:40,price:30}, {type:'raise',bidder:1,price:30}

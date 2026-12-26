@@ -56,15 +56,18 @@ test('banter reflects rolled order, enhanced dividends, and real mortgage amount
   s=applyAction(s,{type:'roll',dice:[3,4]})
   s=applyAction(s,{type:'roll',dice:[6,5]})
   assert.match(ask('Who won the opening roll?',s),/I won the opening roll/)
+  assert.match(ask('Can I trade before I roll?',s),/Roll first/)
+  assert.match(ask('When do dice roll on idle?',s),/seven seconds/)
+  assert.match(ask('Can I pay bail?',s),/even roll.*odd roll/i)
   assert.match(ask('How do Chance cards work?',s),/first.*last/)
   assert.match(ask('How do doubles work?',s),/Cold Storage.*Double Spend Attack|Double Spend Attack.*Cold Storage/)
   assert.match(ask('What does Lose Keys do?',s),/Cold Storage/)
-  s.tiles[1]={owner:0,basis:BOARD[1].price,level:0,shares:null}
+  s.tiles[1]={owner:0,basis:BOARD[1].price,level:0,shares:[80,0],pool:80}
   assert.match(ask('Can I mortgage BitShares?',s),/42 credits.*47/)
   s.tiles[1].mortgaged=true
   assert.match(ask('What is rent on BitShares?',s),/mortgaged|redeems/)
-  s.tiles[1]={owner:1,basis:80,level:0,shares:[25,75]}
-  assert.match(ask('Can I mortgage BitShares?',s),/listed.*can’t be mortgaged/)
+  s.tiles[1]={owner:1,basis:80,level:0,shares:[5,80],pool:108}
+  assert.match(ask('Can I mortgage BitShares?',s),/can’t be mortgaged.*80 shares.*no other player/)
   assert.match(ask('What is rent on BitShares?',s),/dividend/)
 })
 
@@ -84,7 +87,7 @@ test('answers use the active route, pairs, featured color, taxes and legacy grou
   assert.match(ask('Which assets are in the Cobalt group?',s),/Cobalt.*pair.*Bitcoin Cash.*Bitcoin/)
   assert.match(ask('How do I stake Hive?',s),/Light blue.*trio.*BitShares.*Hive.*EOS/)
   assert.match(ask('What is the featured color?',s),/Copper.*50%/)
-  assert.match(ask('How do I list a network?',s),/pair or a trio/)
+  assert.match(ask('How do I list a network?',s),/one IPO.*80 shares.*20.*pool/)
   assert.match(ask('How much does gas cost?',s),/75 credits/)
   s.players[0].balance=357
   assert.match(ask('What is my income tax?',s),/10%.*100.*36/)
@@ -96,4 +99,18 @@ test('answers use the active route, pairs, featured color, taxes and legacy grou
   assert.match(ask('Which set is Peercoin in?',s),/all three unencumbered/)
   assert.match(ask('What is the next space?',s),/BitShares/)
   assert.match(ask('How much is the gas fee?',s),/earlier board/)
+})
+
+test('market banter distinguishes the spot price, lot quotes and the last pooled share',()=>{
+  const s=createIpoGame(['You','Bot'],0,{openingRoll:true})
+  assert.match(ask('How do I build on Hive?',s),/80 shares in each network/)
+  assert.match(ask('What if I unstake?',s),/recover 80%.*pool keeps.*20%/)
+  assert.match(ask('Can I buy 5 shares of Hive?',s),/80 shares.*inventory is 20.*1\.575.*Buying 5 costs 11/)
+  assert.match(ask('Can I sell 5 shares of Hive?',s),/Selling 5 returns 6 credits/)
+  assert.match(ask('Can I buy 20 shares of Hive?',s),/up to 19/)
+  assert.match(ask('What about Bullish shares?',s),/sold as a whole/)
+  assert.match(ask('How does an AMM work?',s),/Buying.*up.*selling lowers.*20%/)
+  assert.match(ask('Can I host an ICO without a node?',s),/one ICO per turn.*No nodes required/)
+  assert.match(ask('Do I earn dividends?',s),/bank.*unsold shares/)
+  assert.match(ask('Can I buy shares?',game()),/player IPOs/)
 })
