@@ -7,21 +7,21 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { sdkImport, fixture } from '../tools/lab.mjs'
 
 const [sdk, release] = process.argv.slice(2)
-assert(sdk && release, 'Pass a local PsiDE SDK and a Cryptopoly test build')
+assert(sdk && release, 'Pass a local PsiDE SDK and a Coinopoly test build')
 const { createLab } = await sdkImport(sdk, 'live.mjs')
 const { loadSchema, compileQuery, readAnswer } = await sdkImport(sdk, 'sdk/pql/pql.js')
 const read = path => readFile(join(release, path))
 const schema = loadSchema(await read('client-plugin/api/schema.bin'))
 const query = compileQuery(schema, await read('source/ui/queries/lobby.graphql').then(b => b.toString()))
 const services = {
-  cryptopoly: await read('server/cryptopoly.wasm'),
-  'cryptopoly+1': await read('server/cryptopoly+1.wasm'),
+  oply: await read('server/oply.wasm'),
+  'oply+1': await read('server/oply+1.wasm'),
 }
 const messages = []
 const clock = Date.now
 let now = Math.floor(clock()/1000)
 Date.now = () => now*1000
-const lab = await createLab(m => messages.push(m), await read('client/client-plugin.wasm'), false, services, 'cryptopoly')
+const lab = await createLab(m => messages.push(m), await read('client/client-plugin.wasm'), false, services, 'oply')
 const initial = lab.snapshot()
 let session = 0, id = 0
 const enter = who => lab.start(who, ++session)

@@ -23,7 +23,7 @@ const { MessageEnvelope, MessageSchema, schemaCodec, generateSchema, bytes } = a
 const file = new URL('../ui/message-schema', import.meta.url)
 const types = ['invite', 'accept', 'decline', 'cancel', 'verify', 'verified', 'signal']
 const schema = MessageSchema.encode({
-  app: 'cryptopoly',
+  app: 'oply',
   version: 1,
   messages: types.map((name) => ({
     name,
@@ -35,7 +35,7 @@ const schema = MessageSchema.encode({
 })
 if (process.argv.includes('--write')) await writeFile(file, schema)
 assert.deepEqual(new Uint8Array(await readFile(file)), schema)
-assert.equal(schemaCodec.published(schema)?.app, 'cryptopoly')
+assert.equal(schemaCodec.published(schema)?.app, 'oply')
 console.log('Home accepted the published /message-schema.')
 const { encodeEnvelope, decodeEnvelope } = await import('../src/invitation-codec.js')
 for (const type of types)
@@ -44,7 +44,7 @@ for (const type of types)
     const body = new Uint8Array(n).fill(223)
     const frame = encodeEnvelope(type, body, id)
     const fromHome = MessageEnvelope.encode({
-      app: 'cryptopoly',
+      app: 'oply',
       type,
       version: 1,
       sealed: type === 'signal',

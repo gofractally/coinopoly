@@ -1,13 +1,13 @@
 # Play in Home
 
-[Open the local Home preview](http://home.oply.localhost:4916/@cryptopoly/) in Chrome. When the server is stopped, put **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** and run the command on a Mac with Node.js 22.13 or newer. The preview uses disposable accounts and a test ledger. Nothing here transfers real tokens or mines real PSI.
+[Open the local Home preview](http://home.alice.localhost:4918/@oply/) in Chrome. When the server is stopped, put **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** and run the command on a Mac with Node.js 22.13 or newer. The preview uses disposable accounts and a test ledger. Nothing here transfers real tokens or mines real PSI.
 
 ## Set up this device
 
 1. Install **Home** from the browser’s app menu. Open Coinopoly inside the installed Home window once while connected. Keep the same browser profile and network address.
 2. Click the checkmark beside the full-screen control. Wait for **Offline ready**. Each player who plans to use the device should open the game once in Home with their own account.
 3. For a larger board, use the four-corners button and choose **Allow once** in Home. The account button at the upper right restores the toolbar. Escape also works when the board has focus and no dialog is open.
-4. When the network is unavailable, reopen Home. The game link resumes the last signed solo position. From the offline Home screen, choose a saved profile and **Play Coinopoly**. To switch profiles, first choose **Back to Home**.
+4. When the network is unavailable, reopen Home. Choose a saved profile and **Play Coinopoly**. Select **Resume solo game** for your last signed position. You can also set up a new game or use **Local network**. To switch profiles, first choose **Back to Home**.
 
 Home remembers successful sign-ins and confirmed acting paths. It shows who is acting for whom in its own selector. Only the effective name goes to the game. A cached name is a label. Signing in again, sending funds, issuing invitations by name, earning rewards and changing roles require the connected services. Signing out clears automatic selection. **Forget** removes a saved path. A confirmed key removal also drops dependent paths. An unavailable key check preserves the last known profile until the next successful check.
 

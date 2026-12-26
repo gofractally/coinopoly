@@ -22,7 +22,7 @@ try {
     model: 'fixture',
   })
   const grant = provider.grant({
-    app: 'cryptopoly',
+    app: 'oply',
     purpose: 'Return {index: integer} for your preferred move.',
     limit: 2,
   })

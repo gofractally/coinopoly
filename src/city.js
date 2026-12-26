@@ -107,7 +107,7 @@ export function court() {
   }
   return c.canvas
 }
-function sign(scene) {
+export function boardTitle(scene) {
   const all = []
   for (const letter of letters) {
     const path = new T.ShapePath()
@@ -116,7 +116,7 @@ function sign(scene) {
       else
         path[command](
           ...args.map((x, i) =>
-            i % 2 ? x * 0.00127 : (x - 4440) * 0.00102 + args[i + 1] * 0.00016,
+            i % 2 ? x * 0.00127 : x * 0.00102 + args[i + 1] * 0.00016,
           ),
         )
     }
@@ -140,8 +140,15 @@ function sign(scene) {
     bevelThickness: 0.048,
     bevelSize: 0.041,
   })
-  obj(title, edge, mat('#391357', 0.28), 0, 0, -0.014)
-  obj(title, cap, [lit('#fff9ff'), mat('#b76aff', 0.18)], 0, 0, 0)
+  // Slant and bevels extend past the font's advance. Move both layers by
+  // the same distance so the face stays registered with its dark rim.
+  edge.computeBoundingBox()
+  cap.computeBoundingBox()
+  const bounds = edge.boundingBox.clone().union(cap.boundingBox)
+  const x = -(bounds.min.x + bounds.max.x) / 2
+  obj(title, edge, mat('#391357', 0.28), x, 0, -0.014)
+  obj(title, cap, [lit('#fff9ff'), mat('#b76aff', 0.18)], x, 0, 0)
+  return title
 }
 export function district(scene) {
   let seed = 47
@@ -206,7 +213,7 @@ export function district(scene) {
   moon.rotation.x = 0
   const position = moon.geometry.attributes.position
   for(let i=0; i<position.count; i++) position.setY(i, Math.max(-.08,position.getY(i)))
-  sign(scene)
+  boardTitle(scene)
   const ship = makePiece(3).children[0]
   city.add(ship)
   const burner = group(ship,0,-.44,0)

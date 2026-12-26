@@ -73,7 +73,7 @@ try {
   const read = (actor, decision) =>
     call(actor, 'read_wallet', {}, (row) => {
       assert.equal(row.what, 'balances')
-      assert.equal(row.asker, 'cryptopoly')
+      assert.equal(row.asker, 'oply')
       assert.equal(row.user, actor)
       return decision
     })
@@ -107,7 +107,7 @@ try {
       assert.equal(row.token, 2)
       assert.equal(row.amount, '2.50')
       assert.equal(row.units, '250')
-      assert.equal(row.memo, 'Cryptopoly ' + session)
+      assert.equal(row.memo, 'Coinopoly ' + session)
       return true
     })
   assert.equal((await token('alice', 2)).balance, '997.50')

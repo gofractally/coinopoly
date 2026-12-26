@@ -1,6 +1,7 @@
 // node tests/pwa.mjs PATH_TO_STATIC_PWA [SCREENSHOT_DIRECTORY]
 // Runs a real Chrome profile on loopback, then destroys the browser and
 // shuts off the server before opening the same profile offline. No install.
+import { landing, openSolo, resumeSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises'
@@ -99,7 +100,7 @@ async function launch(offline) {
   const response = await page.goto(url)
   assert(response?.ok(), 'The PWA did not open')
   if (offline) assert(response.fromServiceWorker(), 'Cold navigation bypassed the service worker')
-  await page.locator('#loading').waitFor({ state: 'detached' })
+  await landing(page)
   await page.waitForSelector('#offlineButton[data-ready="true"]', { state: 'attached' })
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const app = await page.evaluate(async () => ({
@@ -249,7 +250,7 @@ async function receipt() {
   return { hash, sequence: Number(match[1]) }
 }
 async function prepare() {
-  await button('new', 'header').click()
+  await openSolo(page)
   await page.selectOption('#preset', 'ipo')
   await page.selectOption('#count', '2')
   await page.selectOption('#finish', 'limit')
@@ -332,6 +333,7 @@ async function downloadProof(checkpoint) {
   return proof
 }
 async function checkProgress({ evidence: before, prefix }) {
+  await resumeSolo(page)
   // A chance card in the signed checkpoint is also reopened on resume.
   await page.locator('#decision[data-phase=end]').waitFor()
   const card = page.locator('dialog[open] [data-do=close].primary')

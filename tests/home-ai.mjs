@@ -1,4 +1,4 @@
-// node tests/home-ai.mjs <prepared PsiDE SDK> <Cryptopoly release> <ai client-plugin.wasm>
+// node tests/home-ai.mjs <prepared PsiDE SDK> <Coinopoly release> <ai client-plugin.wasm>
 // Real Supervisor and compiled plugins in a fresh SDK session without Vault keys.
 // No provider key, chain writes or network traffic are required.
 import assert from 'node:assert/strict'
@@ -21,7 +21,7 @@ const catalog = await apiCatalog()
 const info = projectInfo(files)
 const rows = dependencyPicker({ files, ...catalog, parts: info.parts }).rows
 const listed = rows.find((r) => r.name === 'ai')
-assert(listed?.explicit && listed.sources.includes('client/cryptopoly_plugin.rs'))
+assert(listed?.explicit && listed.sources.includes('client/oply_plugin.rs'))
 const group = new Map(applicationGroups(files, new Map(), info, catalog.index)).get('Dependencies')
 assert.equal(group.find((r) => r.name === 'ai')?.reason, listed.reason)
 const app = JSON.parse(await readFile(resolve(release, 'psibase.json'), 'utf8'))
@@ -38,7 +38,7 @@ console.log('PsiDE and release list @ipfs for optional encrypted settings sync.'
 const compile = async (file) => WebAssembly.compile(await readFile(file))
 const supervisor = await compile(resolve(sdk, 'sdk/supervisor.wasm'))
 const plugins = new Map([
-  ['cryptopoly', await compile(resolve(release, 'client/client-plugin.wasm'))],
+  ['oply', await compile(resolve(release, 'client/client-plugin.wasm'))],
   ['ai', await compile(aiFile)],
 ])
 const user = 'alice'
@@ -84,7 +84,7 @@ function page(app) {
 }
 
 try {
-  const game = page('cryptopoly')
+  const game = page('oply')
   // The Files plugin is deliberately absent. Account and envelope checks
   // must reject these calls locally, without consulting Files or the Vault.
   for (const method of ['settings_allowed', 'settings_request', 'settings_read', 'settings_write']) {

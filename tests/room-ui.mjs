@@ -128,7 +128,7 @@ try {
         i === 0 &&
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
-        msg.includes('@alice pays 1.25 of test token #3 to @bob (held by @cryptopoly)') &&
+        msg.includes('@alice pays 1.25 of test token #3 to @bob (held by @oply)') &&
         msg.includes('Approve this one-time transfer?')
       )
         return d.accept()
@@ -138,7 +138,7 @@ try {
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
         msg.includes(
-          '@' + users[i] + ' pays 2.50 of test token #' + (oply ? 3 : 2) + ' to @cryptopoly',
+          '@' + users[i] + ' pays 2.50 of test token #' + (oply ? 3 : 2) + ' to @oply',
         ) &&
         msg.includes('Approve this one-time ante?')
       ) {
@@ -183,7 +183,7 @@ try {
     await a.fill('#ante', '2.50')
     await a
       .locator('#assetHint')
-      .filter({ hasText: oply ? 'Issuer @cryptopoly' : '2 decimal places' })
+      .filter({ hasText: oply ? 'Issuer @oply' : '2 decimal places' })
       .waitFor()
   } else {
     await a.selectOption('#payment', 'practice')

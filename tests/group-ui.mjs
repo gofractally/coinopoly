@@ -68,7 +68,7 @@ try {
           return d.accept()
         if (
           payment === 'sandbox' &&
-          msg.includes('@' + users[i] + ' pays 1.0000 of test token #1 to @cryptopoly') &&
+          msg.includes('@' + users[i] + ' pays 1.0000 of test token #1 to @oply') &&
           msg.includes('Approve this one-time ante?')
         ) {
           approvals.push(users[i])

@@ -1,13 +1,13 @@
 //! Public read-only lookup, keyed by a committed session. A settlement
 //! claim, its confirmation bitmap and the block time come from one snapshot.
-#[psibase::service(name = "cryptopoly+1", query = "Query")]
+#[psibase::service(name = "oply+1", query = "Query")]
 #[allow(non_snake_case)]
 mod service {
-    use cryptopoly::tables::{
+    use oply::tables::{
         AwardTable, ScoreTable, ListingTable, LobbyMessageTable, PaidTable, RoomTable,
         SeatIndexTable, SeatTable, ShareTable,
     };
-    use cryptopoly_core::{
+    use oply_core::{
         block,
         query::{Query, Read},
         Lobby, LobbyPost, OpenGame, Stake, ALLOWED_NETWORK, APP, LOBBY_CAPACITY,
@@ -85,11 +85,11 @@ mod service {
         }
         fn work(&self, window: u32) -> String {
             if let Some((window, seed, difficulty, program, token)) =
-                cryptopoly_core::active_round(window)
+                oply_core::active_round(window)
             {
-                json!({"window":window,"seed":cryptopoly_core::hex(&seed),"difficulty":difficulty,
-                    "program":cryptopoly_core::hex(&program),"token":token,"app":APP.value.to_string(),
-                    "target":cryptopoly_core::GAME_BITS}).to_string()
+                json!({"window":window,"seed":oply_core::hex(&seed),"difficulty":difficulty,
+                    "program":oply_core::hex(&program),"token":token,"app":APP.value.to_string(),
+                    "target":oply_core::GAME_BITS}).to_string()
             } else {
                 "null".into()
             }

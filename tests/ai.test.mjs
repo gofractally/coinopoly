@@ -44,7 +44,7 @@ test('advisory seat sends no names or logs', async () => {
     data = JSON.parse(text)
     return '{"index":1}'
   })
-  const grant = host.grant({ app: 'cryptopoly', purpose: 'choose a move' })
+  const grant = host.grant({ app: 'oply', purpose: 'choose a move' })
   const client = queryClient(grant.client)
   try {
     // Position three completes the first market-cap group. Chance is at four.
@@ -102,7 +102,7 @@ test('private and public assets fit the same 8,192-character host grant', async 
     request=text
     return '{"index":0}'
   })
-  const grant=host.grant({app:'cryptopoly',purpose:'choose a move',limit:2})
+  const grant=host.grant({app:'oply',purpose:'choose a move',limit:2})
   const client=queryClient(grant.client)
   try {
     for (const listed of [false,true]) {

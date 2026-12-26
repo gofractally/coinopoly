@@ -1,5 +1,5 @@
 use psibase_client_plugin::interface;
-pub const SERVICE: &str = "cryptopoly";
+pub const SERVICE: &str = "oply";
 pub const SCHEMA: &[u8] = include_bytes!("../client-plugin/api/schema.bin");
 
 /// The Files content ID and the Vault-sealed bytes read at that ID.
@@ -11,7 +11,7 @@ pub struct SettingsFile {
 }
 
 interface! {
-    pub trait Api = "cryptopoly" {
+    pub trait Api = "oply" {
         fn login(user: String, service: String, chain: String);
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;

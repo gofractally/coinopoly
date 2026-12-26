@@ -10,7 +10,7 @@ import { newSeat, termsId, random, signProof } from '../src/receipts.js'
 import { duel } from './cpl-vectors.mjs'
 
 const [sdk, release] = process.argv.slice(2)
-assert(sdk && release, 'Pass a local PsiDE SDK and a disposable Cryptopoly build')
+assert(sdk && release, 'Pass a local PsiDE SDK and a disposable Coinopoly build')
 const { loadSchema, compileQuery, readAnswer } = await sdkImport(sdk, 'sdk/pql/pql.js')
 const schema = loadSchema(await readFile(join(release, 'client-plugin/api/schema.bin')))
 const liveQuery = compileQuery(schema, await readFile(join(release, 'source/ui/queries/lobby.graphql'), 'utf8'))
@@ -36,11 +36,11 @@ const reserve = (who, order, allow = true) =>
     assert.equal(row.user, who)
     assert.equal(row.from.beneficiary, who)
     assert.equal(row.from.trustee, who)
-    assert.equal(row.to.beneficiary, 'cryptopoly')
-    assert.equal(row.to.trustee, 'cryptopoly')
+    assert.equal(row.to.beneficiary, 'oply')
+    assert.equal(row.to.trustee, 'oply')
     assert.equal(row.token, order.token)
     assert.equal(row.units, order.ante)
-    assert.equal(row.memo, 'Cryptopoly seat ' + order.id)
+    assert.equal(row.memo, 'Coinopoly seat ' + order.id)
     assert.equal(row.standing, null)
     if (order.token === 1 && order.ante === '10000') assert.equal(row.amount, '1.0000')
     return allow
@@ -73,11 +73,11 @@ try {
   const oply = table({ token: Number((await call('alice', 'oply'))[0]), ante: '500' })
   await reserve('alice', oply)
   const collect = allow => refund('alice', oply.id, row => {
-    assert.equal(row.memo, 'Cryptopoly seat ' + oply.id)
+    assert.equal(row.memo, 'Coinopoly seat ' + oply.id)
     assert.equal(row.units, oply.ante)
     assert.equal(row.token, oply.token)
     assert.equal(row.from.kind, 16)
-    assert.equal(row.from.trustee, 'cryptopoly')
+    assert.equal(row.from.trustee, 'oply')
     assert.equal(row.from.beneficiary, 'alice')
     assert.equal(row.to.trustee, 'alice')
     return allow
@@ -117,7 +117,7 @@ try {
   assert.deepEqual((await live(0)).stakes, [])
   assert(await reserve('alice', first))
   assert.deepEqual(lab.receipts.at(-1).methods,
-    ['cryptopoly.prepare', 'tokens.transfer', 'cryptopoly.stakeSeat'])
+    ['oply.prepare', 'tokens.transfer', 'oply.stakeSeat'])
   const listed = {
     id, seats: 2, token: 1, ante: '10000', accounts: ['alice'], remaining: 3600,
     status: 'open', session: '', confirmed: 0, claimed: 0,
@@ -159,7 +159,7 @@ try {
   await assert.rejects(activate('alice', { accounts: [...accounts].reverse() }), /roster/i)
   await assert.rejects(activate('alice', { ante: '9999' }), /ante/i)
   await activate('bob')
-  assert.deepEqual(lab.receipts.at(-1).methods, ['cryptopoly.activate'])
+  assert.deepEqual(lab.receipts.at(-1).methods, ['oply.activate'])
   assert.equal((await lookup(id)).confirmed, 2)
   assert.equal((await lookup(id)).session, session)
   assert.equal((await ledger('alice', session)).room, null)
@@ -167,7 +167,7 @@ try {
   await assert.rejects(activate('alice', { nonce: random() }), /disagree/i)
   await assert.rejects(call('alice', 'join', terms, () => true), /reserv|public/i)
   await activate('alice')
-  assert.deepEqual(lab.receipts.at(-1).methods, ['cryptopoly.activate'])
+  assert.deepEqual(lab.receipts.at(-1).methods, ['oply.activate'])
   assert.deepEqual(balance(), paid)
   assert.equal((await lookup(id)).confirmed, 3)
   assert.equal((await lookup(id)).status, 'active')
@@ -205,7 +205,7 @@ try {
   assert.equal(opening.responded, 1)
   const initial = { session: game, sequence: 0, hash: '' }
   await call('bob', 'confirm', initial)
-  assert.deepEqual(lab.receipts.at(-1).methods, ['cryptopoly.confirm'])
+  assert.deepEqual(lab.receipts.at(-1).methods, ['oply.confirm'])
   assert.deepEqual(await reviewed('alice'), { ...opening, responded: 3 })
   await assert.rejects(call('alice', 'finalize', { session: game }), /not due/i)
   now += 60
@@ -295,11 +295,11 @@ async function directTransfers() {
   const { createRuntime } = await sdkImport(sdk, 'chain-runtime.mjs')
   const { createHash } = await import('node:crypto')
   const run = await createRuntime()
-  const modules = await Promise.all(['cryptopoly', 'cryptopoly+1'].map(name =>
+  const modules = await Promise.all(['oply', 'oply+1'].map(name =>
     readFile(join(release, 'server', name + '.wasm'))))
-  run.stageServices(modules, 'cryptopoly')
+  run.stageServices(modules, 'oply')
   const rpc = data => run('chain_live', JSON.stringify({ now, ...data }))
-  const boot = rpc({ op: 'boot', app: 'cryptopoly',
+  const boot = rpc({ op: 'boot', app: 'oply',
     services: modules.map(m => createHash('sha256').update(m).digest('hex')) })
   assert.equal(boot.chainId, fixture)
   const tx = (...actions) => {
@@ -309,19 +309,19 @@ async function directTransfers() {
   const funds = () => rpc({ op: 'balances' }).balances.alice
   const start = funds()
   const id = random()
-  const memo = 'Cryptopoly seat ' + id
+  const memo = 'Coinopoly seat ' + id
   const own = user => ({ trustee: user, beneficiary: user, kind: 0, tag: '0' })
   const pay = (amount = 1, note = memo) => ({
     service: 'tokens', method: 'transfer', args: {
-      token_id: 1, from: own('alice'), to: own('cryptopoly'), amount: { value: amount },
+      token_id: 1, from: own('alice'), to: own('oply'), amount: { value: amount },
       memo: note, data: '', flags: 0, terms: 0,
     },
   })
   // Derive the 2-seat, 1-unit order from the release's generated PSSZ
   // vectors. The table ID is the only variable-length field in each tuple.
   const { actions } = JSON.parse(await readFile(join(release,
-    'interfaces/cryptopoly/vectors/pssz.json'), 'utf8'))
-  const action = (method, bytes) => ({ service: 'cryptopoly', method, bytes })
+    'interfaces/oply/vectors/pssz.json'), 'utf8'))
+  const action = (method, bytes) => ({ service: 'oply', method, bytes })
   const prepare = action('prepare', actions.prepare.params.validHex)
   const forTable = method => {
     const bytes = Buffer.from(actions[method].params.validHex, 'hex')
@@ -334,7 +334,7 @@ async function directTransfers() {
     { id: 'a', seats: 1, token: 1, ante: 1, create: true })
   bytes[8] = 2
   const create = action('stakeSeat', bytes.toString('hex'))
-  for (const before of [[], [pay(2)], [pay(1, 'Cryptopoly seat ' + random())], [pay(), prepare]]) {
+  for (const before of [[], [pay(2)], [pay(1, 'Coinopoly seat ' + random())], [pay(), prepare]]) {
     assert.throws(() => tx(prepare, ...before, create), /exact ante/i)
     assert.equal(funds(), start)
   }

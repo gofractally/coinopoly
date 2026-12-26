@@ -69,7 +69,7 @@ test("the store, game and OPLY use the same reviewed rocket artwork", async () =
   assert.ok(png.length > 0 && png.length <= 32768);
   const { createHash } = await import("node:crypto");
   const cid = Buffer.concat([Buffer.from("01551220", "hex"), createHash("sha256").update(png).digest()]);
-  const handle = bytes("services/cryptopoly.rs").toString().match(/let handle:\s*PackageHandle\s*=\s*\[([\d,\s]+)\]/);
+  const handle = bytes("services/oply.rs").toString().match(/let handle:\s*PackageHandle\s*=\s*\[([\d,\s]+)\]/);
   assert.ok(handle);
   assert.deepEqual(Buffer.from(handle[1].match(/\d+/g).map(Number)), cid);
 });

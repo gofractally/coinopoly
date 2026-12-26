@@ -14,6 +14,8 @@ Roll first or let the dice roll after seven idle seconds. Read the property card
 
 ## Choose a table
 
+Coinopoly is for **1–4 players**. Pick a piece on the opening screen. Choose **Play solo** to set up your computer rivals, **Invite friends** for a private game, **Public lobby** to find players or **Local network** to host and join over Wi-Fi. Select **Resume solo game** to continue a saved game on this device.
+
 This preview uses disposable test accounts and balances. Tokens have no cash value. A public funded listing takes deposits before WebRTC setup. A private game verifies peer connections before asking for payment.
 
 Request full screen to bring the board forward. Select the Home account button to restore the toolbar.

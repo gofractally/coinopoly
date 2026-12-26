@@ -34,7 +34,7 @@ const host = await studioService(process.env.CLPSI_PSIDE_SDK, {
 })
 
 const grant = host.grant({
-  app: 'cryptopoly',
+  app: 'oply',
   purpose: 'Play to win under the stated match rules for the acting player. Each moves row starts with its moveTypes index, followed by values in that schema. Return JSON {"index":0} with a zero-based index into moves.',
   limit: 60,
   timeoutMs: 1700

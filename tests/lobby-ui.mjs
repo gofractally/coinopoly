@@ -1,5 +1,5 @@
 // Run with tools/sandbox.mjs. The Home peer router and both accounts share
-// a disposable browser ledger with the compiled Cryptopoly service/plugin.
+// a disposable browser ledger with the compiled Coinopoly service/plugin.
 import assert from 'node:assert/strict'
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const [port,dir]=process.argv.slice(2)

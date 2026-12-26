@@ -22,8 +22,8 @@ const time=seconds=>Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0
 
 export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,accountChanged,manual,connectStake,recoverStake}) {
   const me=inbox?.account
-  const home=/^cryptopoly\./.test(location.host)
-    ? location.protocol+'//home.'+location.host.slice(11)+'/@cryptopoly/'
+  const home=/^oply\./.test(location.host)
+    ? location.protocol+'//home.'+location.host.slice(location.host.indexOf('.')+1)+'/@oply/'
     : location.origin+location.pathname
   let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0,stakes
   let offGuard,offBlocks,lines=[]
@@ -35,7 +35,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
   const publicOK=()=>current() && wallet?.lobby && navigator.onLine
   const ownRef=()=>me+'.'+table.code
   const link=()=>home+'#invite='+ownRef()
-  const pwaLink=()=> 'web+psibase://cryptopoly/invite/'+ownRef()+'?network='+encodeURIComponent(new URL(home).host)
+  const pwaLink=()=> 'web+psibase://oply/invite/'+ownRef()+'?network='+encodeURIComponent(new URL(home).host)
   const button=(action,label,disabled=false)=>'<button type="button" data-hall="'+action+'"'+(disabled?' disabled':'')+'>'+label+'</button>'
   const status=text=>{ if(active()) $('#room-notice').textContent=text }
   const copy=async text=>{

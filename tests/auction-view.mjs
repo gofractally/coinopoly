@@ -1,4 +1,5 @@
 // Browser integration test. Pass a directory to save desktop and phone screenshots.
+import { startSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
@@ -96,7 +97,7 @@ try {
     })
     await page.goto('http://localhost/')
     await page.evaluate(()=>import('./main.js'))
-    await page.locator('#loading').waitFor({state:'detached'})
+    await startSolo(page)
     for(const ipo of [false,true]){
       await page.evaluate(ipo=>window.inspectAuction([2,4],ipo,false,true),ipo)
       const lot=page.locator('.auction-card')

@@ -21,7 +21,7 @@ export async function addStore(assets, src) {
   const listing = format((await data('listing.md')).toString())
   const terms = format((await data('terms.md')).toString())
   const shots = [
-    'The 40-space circuit and opening dice in solo practice',
+    'Choose a game, your piece and the number of opponents in Home',
     'Four-player WebRTC waiting room with table chat',
     'BitShares, Hive and EOS holdings in Shares practice',
     'Buying four Hive shares with a live pool quote',
@@ -61,8 +61,8 @@ export async function addStore(assets, src) {
     'text/html',
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Coinopoly · PsiDE Games</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/store.css"></head>
   <body><main><header><strong>PsiDE &nbsp; / &nbsp; Games</strong><span><i></i> Local test ledger</span></header>
-  <article><div class="identity"><img src="/icon.svg" alt="">@cryptopoly</div><h1>Coinopoly</h1><p>${escape(summary)}</p><nav><a href="http://home.oply.localhost:4916/@cryptopoly/">Play in Home</a><a href="#table">Multiplayer</a></nav></article>
-  <section id="table"><div><h2>Start a private table</h2><p>Open a tab for each player. Choose Invite in the host’s tab and enter the other names, separated by commas. All funds here are disposable test tokens.</p></div><div class="players">${['alice', 'bob', 'carol', 'door'].map((name) => `<a target="_blank" rel="noopener" href="http://home.${name==='alice'?'oply':name}.localhost:4916/@cryptopoly/">@${name} ↗</a>`).join('')}</div></section>
+  <article><div class="identity"><img src="/icon.svg" alt="">@oply</div><h1>Coinopoly</h1><p>${escape(summary)}</p><nav><a href="http://home.alice.localhost:4918/@oply/">Play in Home</a><a href="#table">Multiplayer</a></nav></article>
+  <section id="table"><div><h2>Start a private table</h2><p>Open a tab for each player. Choose Invite in the host’s tab and enter the other names, separated by commas. All funds here are disposable test tokens.</p></div><div class="players">${['alice', 'bob', 'carol', 'door'].map((name) => `<a target="_blank" rel="noopener" href="http://home.${name}.localhost:4918/@oply/">@${name} ↗</a>`).join('')}</div></section>
   <section><h2>Inside the game</h2><div class="shots">${shots.map((alt, i) => `<a href="/screenshot-${i + 1}.webp" target="_blank" rel="noopener"><img src="/screenshot-${i + 1}.webp" alt="${alt}" width="1280" height="800"></a>`).join('')}</div></section>
   <section class="copy"><h2>How it plays</h2>${listing}</section><details><summary>Test terms and privacy</summary>${terms}</details></main></body></html>`,
   ])

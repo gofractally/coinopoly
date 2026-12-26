@@ -137,16 +137,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const {rewardSession:fixtureSession}=await import(entry+'?fixture')
   const session='ab'.repeat(32), accounts=['18446744073709551614','2']
   const rolls=['cd'.repeat(32),'01'.repeat(32)]
-  const round={window:57,app:'5507708022037610496',difficulty:14,target:13,
+  const round={window:57,app:'1091446160230449152',difficulty:14,target:13,
     seed:'c3e689ac577a1dc0eb8eb1547f22c5e893b6597c27caed90bb5e0124cff295b8',
     program:'804239daa9c9304c2e4bcdd68d46767343466bbbaed8c2ca2b5cc5eb941ef9b3'}
   // Fixed offline vectors. Both the sender and recipient verify the actual
   // WASM result, including the full decimal account above JS integer precision.
-  const ticketSeeds=['2f8b7f18d2c208fd3ff6bbb5ae60a9bb0162456903d52438b9925ca765ca9a8f',
-    '45698706366123c540f5423ec7c6a552ecb3237bd245b8a1eea5427760c48b71',
-    'db627e45e470db0cc245a1fcb532589439d5291bba0423f28e67929dfb2960ad',
-    '5b4e3144c64a64ee7df27e4bfcc21a14e32d9821a24b7e04706b8da50f027dd5']
-  const nonces=['50999432484751601','13195401649732449','113323407604450838','128452126102786063']
+  const ticketSeeds=['15b5a17edfe266fd682e89ee9110200a4ffaf7cf8eb703e1637f76804123232f',
+    'e5ff69eb35b50c5670f8cb0140fa3b8f76a65cf6db949848d1c3a8cb730b4e04',
+    '5179928f4617d6bc3241a059c2e2509b256f4e08166f25a99cf1e12102c79802',
+    'c452162d65ee87c4f5be50d979a976b4759b4f8e3f3ee16fed5c6670c0adc8af']
+  const nonces=['50999432484753327','13195401649727557','113323407604451033','128452126102785255']
   const proveFor=(i,seat=0)=>({session,index:i,window:57,nonce:nonces[2*i+seat],hash:rolls[i]})
   const proofFor=(i,seat=0)=>({index:i,window:57,hash:rolls[i],nonce:nonces[2*i+seat],account:accounts[seat],difficulty:14,target:13})
   const keys=await Promise.all(accounts.map(()=>crypto.subtle.generateKey(

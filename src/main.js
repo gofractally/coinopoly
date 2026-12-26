@@ -40,6 +40,10 @@ import './chat.css'
 import './oply.css'
 import {assetTerms, rateTable} from './property-card.js'
 import './property-card.css'
+import './landing.css'
+import { welcome, choice, gameModes } from './landing.js'
+import { portraits } from './sprites.js'
+import { openSolo } from './solo-save.js'
 import { oplyIcon, oplyCard, oplyPending, mountOply, rankingPanel } from './oply.js'
 import { mark } from './mark.js'
 import { groupInvites } from './mesh.js'
@@ -144,7 +148,9 @@ let page = '',
   working = false,
   fast = false,
   mute = false
-let piece = 0
+let piece = 0, playerCount = 4
+let saveAvailable = false, checkingSave = 0, resuming = false
+const pawnPictures = () => board?.avatars ?? portraits
 let setupMode = 'solo',
   payment = 'practice',
   signal = '',
@@ -165,7 +171,8 @@ root.innerHTML = `
   ${btn('new', '<span>New game</span>', 'plus', 'new', 'aria-label="New game"')}
  </div></header>
  <div id="idle-ticker" hidden role="timer"></div>
- <main>
+ <div id="landing" role="main"></div>
+ <main hidden>
   <section class="stage" aria-label="Coinopoly game board">
    <div id="board" aria-label="3D board. Select any space to inspect it."><div id="decision" aria-live="polite"></div></div>
    <div class="camera-tools">${btn('cameraReset', '<span>Reset view</span>', 'rotate-ccw', '', 'title="Reset view" aria-label="Reset view"')}<span>Drag to orbit · Scroll to zoom</span></div><div class="tools">${ctrl('camera', 'Toggle overhead view', 'move-3d')}${ctrl('tiles', 'Explore all spaces', 'layout-grid')}${btn('markets', '<span>Market caps</span>', 'chart-no-axes-column-increasing', 'market-open', 'title="Market caps" aria-label="Market caps"')}</div>
@@ -179,7 +186,7 @@ root.innerHTML = `
  </main>
  <dialog aria-labelledby="heading"></dialog>
  <div id="toast" role="status"></div>
- <div id="loading">${logo} Opening table…</div>
+ <div id="loading">${logo} Opening Coinopoly…</div>
 `
 const desktop = matchMedia('(min-width: 941px)')
 const chatDock = $('#deskChat')
@@ -209,6 +216,7 @@ function error(e) {
 function clearInvite() {
   if (!root.classList.contains('offer-visible')) return
   root.classList.remove('offer-visible')
+  $('#landing').inert = false
   $('main').inert = false
   $('header').inert = false
   dialog.open = false
@@ -294,6 +302,7 @@ function modal(name, title, body, activity = activities[name] || '') {
   dialog.innerHTML = `<div class="modal-head"><h2 id="heading">${title}</h2>${ctrl('close', 'Close', 'x')}</div><div class="modal-body">${body}</div>`
   if (name==='lot') marketReviews.set($('#heading'),{s:session,state:view})
   if (!dialog.open && name === 'invite' && window !== window.top) {
+    $('#landing').inert = true
     $('main').inert = true
     $('header').inert = true
     root.classList.add('offer-visible')
@@ -347,7 +356,7 @@ dialog.addEventListener('click', (e) => {
 // In every view the front layer uses the very same assigned model as the
 // board. The portrait belongs to the seat, independent of turn order.
 function playerBadge(i, id, face, size) {
-  const model = `<img class="player-piece" src="${board.avatars[id]}" alt="${pieces[id]}">`
+  const model = `<img class="player-piece" src="${pawnPictures()[id]}" alt="${pieces[id]}">`
   return `<span class="pilot${face ? ' paired' : ''}" style="--size:${size}px;--player:${colors[i]}" title="${pieces[id]}">${face}${model}</span>`
 }
 function avatar(i, size = 54) {
@@ -694,17 +703,18 @@ function offerCard(p, controls) {
 }
 
 function refreshSocial(s) {
-  if (!s || s !== session) return
+  if (s !== session) return
+  if (!s) paintWelcome()
   const user = s?.social
   const badge = $('#peerHome')
-  const unavailable = practiceOnly() || (s.lan && !s.finished)
+  const unavailable = practiceOnly() || (s?.lan && !s.finished)
   $('#hall-open').hidden = unavailable || !invites
   if ($('.oply-open')) $('.oply-open').hidden = unavailable
   if (unavailable) {
     badge.hidden = true
     badge.replaceChildren()
   } else if (invites) {
-    const inGame = !s.local && !s.finished
+    const inGame = s && !s.local && !s.finished
     const active =
       inGame &&
       s.introduction &&
@@ -740,7 +750,7 @@ function refreshSocial(s) {
       )
     : ''
   const b = $('.tabs [data-do=chat]')
-  if (b) {
+  if (b && s) {
     const pending=s.deals?.filter(q=>q.to===s.me).length || 0
     b.textContent = pending ? 'Chat · '+pending+' offer'+(pending===1?'':'s') : user?.unread ? 'Chat (' + user.unread + ')' : 'Chat'
   }
@@ -964,7 +974,7 @@ function marketOpen() {
   return !watch && dialog.open && (page==='tile' || page==='profile' || (page==='lot' && !!$('#poolSide')))
 }
 function marketUnavailable(s) {
-  return s!==session || watch || s.paused || s.finished || s.recovery || s.deadline ||
+  return !s || s!==session || watch || s.paused || s.finished || s.recovery || s.deadline ||
     s.exitVotes?.some(Boolean) || (!s.local && s.connected===false) ||
     s.state?.phase==='over' || s.state?.players[s.me]?.out || oplyPending()
 }
@@ -1645,6 +1655,13 @@ function closeOpponents() {
   botTask = undefined
 }
 function replace(s, models, strategy = s.tournament ? 'learned' : 'offline', localReplies=false) {
+  if (!board) {
+    $('#landing').hidden = true
+    $('main').hidden = false
+    board = createBoard($('#board'), (i) => { if (view && session) tilePage(i) })
+    $('#landing').replaceChildren()
+    window.scrollTo(0,0)
+  }
   clearTimeout(bidTimer)
   scheduledLot=undefined
   closeOpponents()
@@ -1919,7 +1936,7 @@ function offlineInfo() {
           ? warn(html(saveProblem))
           : '<p>Home can reopen your last solo match on this device. Starting another solo game replaces it. Settling clears it.</p>') +
         '<p>Play solo or choose New game → Host LAN or Join LAN for 2–4 people on your network. Offline tables use simulated credits. Wallets, account invitations and rewards require a connection.</p>' +
-        btn('close', 'Back to game', 'arrow-right', 'primary wide'),
+        btn('close', session ? 'Back to game' : 'Back to menu', 'arrow-right', 'primary wide'),
     )
     return
   }
@@ -1961,36 +1978,68 @@ function offlineInfo() {
       '<h4>Saved on this device</h4>' +
       (saveProblem
         ? warn(html(saveProblem))
-        : '<p>Your current solo match saves after each signed move. Reopen here to resume. Starting a new game replaces it. Finishing or settling clears the save.</p>') +
+        : '<p>Your current solo match saves after each signed move. Choose Resume solo game here to continue. Starting a new game replaces it. Finishing or settling clears the save.</p>') +
       '<p>Practice uses simulated tokens. Account invitations, voice, Wallet and PoWeR Play require the connected table.</p>' +
-      btn('close', 'Back to game', 'arrow-right', 'wide'),
+      btn('close', session ? 'Back to game' : 'Back to menu', 'arrow-right', 'wide'),
   )
 }
-async function resumeOrStart() {
-  if (!offline) return solo()
-  let restored
+function paintWelcome() {
+  const modes = $('#launch-modes')
+  if (!modes || session) return
+  const online = !practiceOnly()
+  modes.innerHTML = gameModes({
+    connected:online && !!invites && !!hall,
+    ranked:powerAvailable,
+    local:homeFrame,
+    manual:online && (!homeFrame || !invites),
+  })
+  const user = profile || invites?.account
+  $('#mode').textContent = user ? '@'+user : offlineApp ? 'Offline play' : ''
+}
+
+// Only inspect the slot on launch. Replaying a signed game, enabling timers,
+// creating keys and replacing a save all require an explicit player action.
+async function findSave() {
+  const ticket = ++checkingSave
+  const target = $('#launch-save')
+  if (!offline || session || !target) return
+  saveAvailable = false
+  target.replaceChildren()
+  let store
   try {
-    restored = await protocol.restorePractice({ onChange: changed, onSaveError: saveFailed })
+    store = await openSolo()
+    const record = await store.read()
+    if (ticket !== checkingSave || session || !record) return
+    saveAvailable = true
+    const players = record.bundle?.meta?.names?.length
+    target.innerHTML = choice('resumeSolo','history','Resume solo game',
+      [2,3,4].includes(players) ? players+' players · Saved on this device' : 'Saved on this device')
   } catch {
-    // Preserve a blocked or incompatible save. Only an explicit New game
-    // should overwrite a checkpoint that the current rules cannot verify.
-    await solo(4, 0, 1000, 'OPLY', undefined, false)
-    saveFailed('Could not open your saved game. Autosave is paused. Choose New game to replace it.')
-    return
-  }
-  if (!restored) return solo()
-  if (!restored.state?.route) {
-    // Never map balances or tile IDs from an older game to the new circuit.
-    restored.close()
-    await solo(4, 0, 1000, 'OPLY', undefined, false)
-    saveFailed('Your older save is untouched. Choose New game to replace it and enable autosave.')
-    return
-  }
-  piece = restored.pieces[0]
-  replace(restored)
-  if (view.phase === 'over') await restored.exit()
-  else if (view.card && mine()) showCard()
-  else if (restored.evidence.sequence) toast('Resumed your saved game · Round ' + view.round)
+    if (ticket === checkingSave && !session) saveFailed('Local storage is unavailable. Solo play may not be saved.')
+  } finally { store?.close() }
+}
+async function resumeSolo() {
+  if (!offline || session || resuming || page || !saveAvailable) return
+  resuming = true
+  const ticket = checkingSave
+  try {
+    const restored = await protocol.restorePractice({ onChange: changed, onSaveError: saveFailed })
+    if (ticket !== checkingSave || session || page) { restored?.close(); return }
+    if (!restored) { await findSave(); toast('This saved game is no longer available.'); return }
+    if (!restored.state?.route) {
+      restored.close()
+      saveFailed('This save uses an older board. Open it in the earlier version or start a new game.')
+      return
+    }
+    piece = restored.pieces[0]
+    replace(restored)
+    if (view.phase === 'over') await restored.exit()
+    else if (view.card && mine()) showCard()
+    else toast('Resumed your saved game · Round ' + view.round)
+  } catch {
+    if (ticket === checkingSave && !session)
+      saveFailed('Could not verify this game. Your save is untouched. Starting a new solo game will replace it.')
+  } finally { resuming = false }
 }
 async function solo(
   count = 4,
@@ -2124,7 +2173,7 @@ function tilePage(id, activity = 'review') {
     }
   } else {
     content += '<p>' + html(t.description) + '</p>'
-    if (t.kind==='tax') content += row(watch?'Current player would pay':'You would pay now',money(feeDue(p,id,watch?p.turn:s.me)))
+    if (t.kind==='tax') content += row(watch?'Current player would pay':'You would pay now',money(feeDue(p,id,watch?p.turn:(s?.me ?? 0))))
   }
   if (t.cards) content += deckButton(t, 'See all ' + t.cards.length + ' ' + t.name + ' cards')
   modal('tile', 'Board space', content, activity)
@@ -2151,11 +2200,11 @@ function cardArt(card) {
   if (card.effect === 'moon')
     return (
       '<div class="flight-art"><i></i><img src="' +
-      board.avatars[3] +
+      pawnPictures()[3] +
       '" width="106" height="106" alt="Rocket"></div>'
     )
   const figure = { crash: 6, 'chart-no-axes-column-increasing': 5 }[card.icon]
-  if (figure != null) return '<img class="event-figure" src="' + board.avatars[figure] + '" alt="">'
+  if (figure != null) return '<img class="event-figure" src="' + pawnPictures()[figure] + '" alt="">'
   const pizza =
     '<svg width="43" height="43" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11Q24 -1 41 11L24 43ZM11 17Q24 8 37 17"/><circle cx="20" cy="21" r="2"/><circle cx="27" cy="27" r="2"/></svg>'
   return '<div class="event-badge">' + (card.icon === 'pizza' ? pizza : I(card.icon, 42)) + '</div>'
@@ -2220,6 +2269,8 @@ function historyCards(id) {
 }
 
 function help() {
+  // Read-only sample for rent tables and the card library before the first game.
+  if (!view) view = createGame(['You','Guest'],0,{history:false,openingRoll:true,liveMarket:true})
   const networks=boardFor(view).filter(t=>t.kind==='property')
   modal(
     'help',
@@ -2228,7 +2279,7 @@ function help() {
  ${satoshi('“I wrote the white paper. You roll the dice.”')}
  <p class="intro">${view.maxRounds?'Finish with the most credits. The bank buys back all assets after round '+view.maxRounds+'.':'Last player standing wins. Bankrupt players and players who resign leave the game.'} Each player starts with ◈ 1,000.</p>
  ${view.ranked ? '<h4>Ranked turns</h4><p>Play in seat order, one roll per seat each round. Doubles do not grant another turn. Every seat mines each signed roll.</p>' : view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
- ${session.idleSeconds && !session.funded && !session.earn ? '<p>After a minute without a move, chat or proposal, the turn clock appears. Idle limit · '+idleLabel(session.idleSeconds)+'.</p>' : ''}
+ ${session?.idleSeconds && !session.funded && !session.earn ? '<p>After a minute without a move, chat or proposal, the turn clock appears. Idle limit · '+idleLabel(session.idleSeconds)+'.</p>' : ''}
  <h4>Table commands</h4>
  <p>Press / or type /help in chat to see shortcuts. Your portfolio above chat shows cash and the value of your holdings at bank sale prices.</p>
  <p>Send a private offer with /offer @name Hive:5 20 for EOS:4 BTC:3. This offers five Hive shares and 20 credits for four EOS shares and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
@@ -2270,7 +2321,7 @@ function help() {
    practiceOnly()
      ? `<h4>Offline practice</h4>
  ${homeFrame ? '<p>Use New game → Host LAN or Join LAN to play with two to four people on your network. Share the connection files privately. LAN tables use nicknames and earn no rewards.</p>' : ''}
- <p>Play against up to three local computer players with simulated balances. Reopen the game on this device to continue a saved match.</p>
+ <p>Play against up to three local computer players with simulated balances. Choose Resume solo game on this device to continue a saved match.</p>
  ${btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide')}`
      : `<h4>Private tables</h4>
  <p>In Home, use Invite up to three other accounts by name or open Contacts. Practice is unlimited. For a wallet game, choose any eligible token and set the ante. The assigned pieces, round count and token terms lock when you enter the waiting room. To change them, leave and invite again.</p>
@@ -2281,7 +2332,7 @@ function help() {
  <p>In a dispute, confirm the submitted balances or submit a newer checkpoint. Every replacement resets confirmations and starts a new five-minute window. Unconfirmed seats at expiry are abandoned and lose their shares.</p>
  <p>Solo and WebRTC practice use simulated tokens. ${TEST_NETWORK ? 'The PsiDE sandbox uses disposable test tokens.' : 'A live wallet table uses real funds and spending requires wallet approval.'}</p>`
  }
- ${btn('tiles', 'Explore all 40 spaces', 'layout-grid', 'wide')}${btn('close', 'Back to game', 'arrow-right', 'primary wide')}`,
+ ${btn('tiles', 'Explore all 40 spaces', 'layout-grid', 'wide')}${btn('close', session ? 'Back to game' : 'Back to menu', 'arrow-right', 'primary wide')}`,
   )
 }
 let saveChatPreferences
@@ -2295,11 +2346,11 @@ function settings() {
  <label class="check"><input type="checkbox" id="fast" ${fast ? 'checked' : ''}>Quick computer turns</label>
  <label class="check"><input type="checkbox" id="sounds" ${!mute ? 'checked' : ''}>Sound effects</label>
  <section id="chat-safety"></section>
- ${btn('mining', session.earn ? 'Your mining details' : 'How mining works', 'cpu', 'wide')}
+ ${btn('mining', session?.earn ? 'Your mining details' : 'How mining works', 'cpu', 'wide')}
  ${offline ? btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide') : globalThis.psiPreview && self === top && /^\/(alice|bob|carol|door)$/.test(location.pathname) ? '<p><a class="offline-link" target="_blank" rel="noopener" href="/play/">Open offline solo play</a> to install Coinopoly. This table stays here.</p>' : ''}
  <p>Space rolls the dice or ends your turn. Escape closes an open panel.</p>
  ${mine() && !session.paused && !view.maxRounds && !['over','order'].includes(view.phase) ? btn('resign','Resign game','flag','wide') : ''}
- ${btn('saveSettings', 'Save settings', 'check', 'primary wide')}${btn('proof', 'Inspect signed game', 'shield-check', 'wide')}${btn('exit', 'Exit and settle', 'log-out', 'wide')}`,
+ ${btn('saveSettings', 'Save settings', 'check', 'primary wide')}${session ? btn('proof', 'Inspect signed game', 'shield-check', 'wide')+btn('exit', 'Exit and settle', 'log-out', 'wide') : ''}`,
   )
   saveChatPreferences=chatPreferences($('#chat-safety'))
 }
@@ -2358,7 +2409,7 @@ function failIntroduction(reason) {
 }
 function rewardPending(s) {
   return (
-    s.earn &&
+    s?.earn &&
     s.work.status !== 'ineligible' &&
     !(s.room?.claimed & (1 << s.me)) &&
     !(s.room?.status === 'settled' && Number(s.payoutUnits?.[s.me]) === 0)
@@ -2386,14 +2437,14 @@ async function startDock() {
         (!offer.earn && !offer.openingRoll) ||
         (offer.earn && !powerAvailable) ||
         connecting ||
-        !session ||
+        resuming ||
         moving ||
         working ||
         oplyPending() ||
         (page && page !== 'new' && !(page==='hall' && !hall?.stakeBusy?.() && (offer.stakeId || hall?.expects(offer.from)))) ||
-        (!session.local && !session.finished) ||
+        (session && !session.local && !session.finished) ||
         rewardPending(session) ||
-        (session.funded &&
+        (session?.funded &&
           !(session.room?.claimed & (1 << session.me)) &&
           Number(session.room?.payouts?.[session.me]) !== 0)
       )
@@ -2439,8 +2490,8 @@ async function startDock() {
   invites = await invitations(callbacks)
   if(!chatSync.managed && invites?.account)chatBlocks.scope(invites.account)
   groups = await groupInvites(callbacks)
-  const canPlay=()=>session && !lobby && !incoming && !connecting && !localLink && !moving && !working && !oplyPending() &&
-    (session.local || session.finished) && !rewardPending(session) && (!session.funded ||
+  const canPlay=()=>!resuming && !lobby && !incoming && !connecting && !localLink && !moving && !working && !oplyPending() &&
+    (!session || session.local || session.finished) && !rewardPending(session) && (!session?.funded ||
       (['settled','cancelled'].includes(session.room?.status) && (session.room.claimed & (1 << session.me) || Number(session.room.payouts?.[session.me])===0)))
   hall=publicLobby({
     inbox:invites, wallet, html, modal, notify:toast, canPlay,
@@ -2493,7 +2544,7 @@ async function startDock() {
   route(location.hash)
 }
 function piecesMarkup() {
-  return `<div class="piece-picker"><strong>Choose your piece</strong><div class="piece-row" role="group" aria-label="Game piece">${pieces.map((name, i) => btn('piece', `<img src="${board.avatars[i]}" width="65" height="65" alt="">${name}`, '', 'piece-choice' + (i === piece ? ' selected' : ''), `data-id="${i}" aria-pressed="${i === piece}"`)).join('')}</div></div>`
+  return `<div class="piece-picker"><strong>Choose your piece</strong><div class="piece-row" role="group" aria-label="Game piece">${pieces.map((name, i) => btn('piece', `<img src="${pawnPictures()[i]}" width="65" height="65" alt="">${name}`, '', 'piece-choice' + (i === piece ? ' selected' : ''), `data-id="${i}" aria-pressed="${i === piece}"`)).join('')}</div></div>`
 }
 function powerNotice() {
   return `<section class="power-notice"><div>${oplyIcon}<strong>PoWeR Play · Ranked OPLY</strong></div>
@@ -2502,17 +2553,17 @@ function powerNotice() {
 }
 function updateMining() {
   const target = $('#minerReceipt')
-  if (target && page === 'mining')
+  if (target && session && page === 'mining')
     target.innerHTML = miningView({ ...session, paused: session.powerPaused }, TEST_NETWORK, { html, row, num, short })
 }
 async function showMining() {
   const s = session
   modal('mining', 'Mining & game security',
     '<div id="minerReceipt"></div>' + miningGuide +
-    (s.earn && !TEST_NETWORK ? btn('mining', 'Refresh credited work', 'refresh-cw', 'wide') : '') +
-    btn('close', 'Return to table', 'arrow-right', 'wide'))
+    (s?.earn && !TEST_NETWORK ? btn('mining', 'Refresh credited work', 'refresh-cw', 'wide') : '') +
+    btn('close', session ? 'Return to table' : 'Back to menu', 'arrow-right', 'wide'))
   updateMining()
-  if (s.earn && !TEST_NETWORK && !s.finished) {
+  if (s?.earn && !TEST_NETWORK && !s.finished) {
     try {
       await s.refresh(true)
       if (session === s) updateMining()
@@ -2641,7 +2692,7 @@ function showInvitation() {
     <p id="offerDetails">Only join if you recognize the host. Joining starts a direct connection and may share network details.</p>
     ${piecesMarkup()}
     <p>${offer.stakeId ? 'Your deposit is in escrow. Confirming this roster uses the same ante. No further payment is required.' : 'Joining reserves your seat. All players review the terms before the game starts.'+(funding ? ' You approve your transfer separately.' : '')}</p>
-    ${session.evidence?.sequence && !session.finished ? warn('Joining replaces your local practice match.') : ''}
+    ${session?.evidence?.sequence && !session.finished ? warn('Joining replaces your local practice match.') : ''}
     <div class="join-actions">${btn('declineInvite', 'Decline', 'x')}${btn('joinInvite', 'Join room', 'arrow-right', 'primary', funding ? 'disabled' : '')}</div>
   `,
   )
@@ -2916,7 +2967,7 @@ document.addEventListener('change', async (e) => {
 function newTable(mode = 'solo') {
   if (localSetup(mode) ? !homeFrame : practiceOnly() && mode !== 'solo') return
   if (
-    session.funded &&
+    session?.funded &&
     (!session.finished ||
       !['settled', 'cancelled'].includes(session.room?.status) ||
       (!(session.room?.claimed & (1 << session.me)) &&
@@ -2936,7 +2987,7 @@ function newTable(mode = 'solo') {
     return
   }
   if (
-    !session.local &&
+    session && !session.local &&
     !session.finished &&
     !session.recovery &&
     !(session.earn && session.work.status === 'ineligible' && !session.connected)
@@ -3024,7 +3075,8 @@ function newTable(mode = 'solo') {
       ${funded ? `<label id="idField" hidden>Wallet token ID<input id="assetId" type="number" min="1" max="4294967295" step="1" placeholder="Token number"></label><div class="asset-details"><small id="assetHint"></small>${btn('balances', 'Show balances', 'wallet', 'quiet')}</div>` : ''}`
     }
     ${earn ? '' : funded ? (TEST_NETWORK ? '<div class="test-note">Test tokens only · Use the same ledger for all seats.</div>' : warn('Verify the issuer and amount. Playing risks your entire ante.')) : online ? '<p>Free practice uses simulated tokens and no CPU mining.</p>' : '<p>Solo uses simulated tokens. Shares practice starts with 80 shares and one node in each light-blue network, plus 595 credits.</p>'}
-    ${session.evidence?.sequence && !session.finished ? warn('A new game replaces this practice match. Export your proof first if you want a record.') : ''}
+    ${session?.evidence?.sequence && !session.finished ? warn('A new game replaces this practice match. Export your proof first if you want a record.') : ''}
+    ${!online && !session && saveAvailable ? warn('Starting a new solo game replaces the game saved on this device.') : ''}
     <div class="setup-buttons">${btn('start', named ? 'Send invitation' : online ? (guest ? 'Create answer' : 'Create invite') : 'Start game', named ? 'send-horizontal' : online ? 'link-2' : 'play', 'primary wide')}
     ${escrow ? btn('recover', 'Recover ' + testLabel + 'escrow', 'history', 'wide') : ''}</div>`,
   )
@@ -3039,9 +3091,15 @@ function newTable(mode = 'solo') {
       if (!$('#ai-picker').hidden && !$('#ai-refresh').disabled) renderChoices()
     }
     const renderCast = () => lineup(updateModels, castBadge)
+    $('#count').value=String(playerCount)
     renderCast()
     strategy.onchange = () => { renderCast(); refreshModels(false) }
-    $('#count').onchange = () => { renderCast(); updateModels() }
+    $('#count').onchange = () => {
+      playerCount = Number($('#count').value)
+      syncSelection()
+      renderCast()
+      updateModels()
+    }
     $('#ai-refresh').onclick = () => refreshModels(true)
   }
 }
@@ -3159,7 +3217,10 @@ onHomeAccountChange((user) => {
     chatBlocks.scope(user)
   }
   if(page==='settings')closeDialog()
-  if (homeFrame && !inOfflineFrame && user !== profile) showProfile(user)
+  if (homeFrame && !inOfflineFrame && user !== profile) {
+    showProfile(user)
+    if (!session) { paintWelcome(); void findSave() }
+  }
   ++discovery
   tableModels = []
   if ($('select#opponent') && $('select#opponent').value !== 'learned') {
@@ -3744,7 +3805,14 @@ async function executeInput(s,parsed) {
   return command(dispatch[ui] || ui,id)
 }
 
+function syncSelection() {
+  for (const b of document.querySelectorAll('#landing [data-id]')) {
+    const selected = b.dataset.do==='pickPawn' ? piece : playerCount-1
+    b.setAttribute('aria-pressed',String(Number(b.dataset.id)===selected))
+  }
+}
 async function command(type, id) {
+  if (resuming && !session) return
   if (
     practiceOnly() &&
     ([
@@ -3876,8 +3944,27 @@ async function command(type, id) {
     case 'help':
       help()
       return
+    case 'pickCount':
+      playerCount = id+1
+      syncSelection()
+      return
+    case 'resumeSolo':
+      return resumeSolo()
+    case 'playLocal':
+      return newTable('lanHost')
+    case 'playHost':
+      return newTable('host')
+    case 'playGuest':
+      return newTable('join')
+    case 'playFriends':
+      return newTable('account')
+    case 'findGame':
+      if (!practiceOnly()) hall?.open()
+      return
+    case 'pickPawn':
     case 'piece':
       piece = id
+      syncSelection()
       refreshLineupPieces(castBadge)
       for (const b of document.querySelectorAll('.piece-choice')) {
         const selected = Number(b.dataset.id) === piece
@@ -4077,7 +4164,7 @@ async function command(type, id) {
           (view.route?'<p>Clockwise from Block Reward. Taxes show what you would pay now.</p>':'')+
           boardFor(view).map((_,slot)=>{
             const t=boardFor(view)[tileAtSlot(view,slot)]
-            const fee=t.kind==='tax'?money(feeDue(view,t.id,watch?view.turn:session.me)):'Special'
+            const fee=t.kind==='tax'?money(feeDue(view,t.id,watch?view.turn:(session?.me ?? 0))):'Special'
             return tileButton(t,isAsset(t)?money(t.price):fee,slot)
           }).join(''),
       )
@@ -4328,11 +4415,10 @@ document.addEventListener('keydown', (e) => {
 })
 if (homeFrame && !inOfflineFrame) {
   const connectionChange = () => {
-    if (!session) return
     if (practiceOnly()) {
       if (page === 'new' && !localSetup(setupMode)) newTable('solo')
       if (['leaders', 'invite', 'connect', 'hall'].includes(page) && !oplyPending()) closeDialog()
-      if (session.power && !session.powerPaused) {
+      if (session?.power && !session.powerPaused) {
         session.powerPaused = true
         session.power.pause()
         powerStatus()
@@ -4352,14 +4438,13 @@ async function boot() {
       document.fonts.load(x).catch(() => {}),
     ),
   )
-  board = createBoard($('#board'), (i) => {
-    if (view) tilePage(i)
-  })
+  welcome($('#landing'),piece)
   if (homeFrame) {
     const user = await homePlayer()
     showProfile(user || profile)
   }
-  await resumeOrStart()
+  refreshSocial(session)
+  await findSave()
   $('#loading').remove()
   if (inOfflineFrame) {
     paintOffline()

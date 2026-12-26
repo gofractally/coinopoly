@@ -6,12 +6,12 @@ serde = { workspace = true }
 
 [lib]
 crate-type = ["rlib"]
-path = "../shared/cryptopoly_types.rs"
+path = "../shared/oply_types.rs"
 
 [package]
-description = "cryptopoly-core"
+description = "oply-core"
 edition = { workspace = true }
-name = "cryptopoly-core"
+name = "oply-core"
 publish = { workspace = true }
 rust-version = { workspace = true }
 version = { workspace = true }

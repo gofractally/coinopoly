@@ -1,4 +1,5 @@
 // Real game code and rules with a simulated Home client. No provider or wallet.
+import { appStyles, openSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
@@ -21,7 +22,7 @@ try {
     const file = new URL(route.request().url()).pathname.slice(1)
     if (!file) return route.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><div id="root"></div>',
+      body: '<!doctype html>' + await appStyles() + '<div id="root"></div>',
     })
     if (!/^[a-z-]+\.(?:css|js)$/.test(file)) return route.abort()
     const contents = await readFile(new URL('../src/' + file, import.meta.url), 'utf8')
@@ -31,8 +32,7 @@ try {
     })
   })
   const practice = async inHome => {
-    await find('#loading').waitFor({ state: 'detached' })
-    await click('new')
+    await openSolo(page)
     assert.equal(await find('#opponent').inputValue(), 'offline')
     assert.equal(await find('#opponent option[value=ai]').count(), Number(inHome))
     await find('#count').selectOption('2')
@@ -81,7 +81,6 @@ try {
     })
     await import('./main.js')
   }, [first, second])
-  await find('#loading').waitFor({ state: 'detached' })
   await practice(true)
   const setup = async (count, mode) => {
     await click('new')

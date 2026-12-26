@@ -470,13 +470,13 @@ pub mod tables {
 }
 
 #[psibase::service(
-    name = "cryptopoly",
+    name = "oply",
     tables = "tables",
-    ui_events = "cryptopoly_core::Ui"
+    ui_events = "oply_core::Ui"
 )]
 pub mod service {
     use crate::tables::*;
-    use cryptopoly_core::{
+    use oply_core::{
         active_round, block, memo, native_installed, seat_memo, session_id, Ui, ALLOWED_NETWORK, APP,
         OPLY_INBOX, OPLY_UNITS, EX, GAME_BITS, NATIVE_POWER, PSIDE_FIXTURE, PWP, START_CREDITS,
         LOBBY_CAPACITY, LOBBY_POST_BYTES, LOBBY_SECONDS, MAX_PENDING_SEATS, SEAT_WINDOW, WINDOW,
@@ -1539,7 +1539,7 @@ pub mod service {
             nonces.join(",")
         );
         let digest = sha256(message.as_bytes());
-        let id = cryptopoly_core::hex(&digest);
+        let id = oply_core::hex(&digest);
         if room.status == "settled" {
             check(
                 award.completed == id,

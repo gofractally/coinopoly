@@ -24,10 +24,10 @@ test('ranked invites require the complete OPLY proof schedule', () => {
 })
 
 test('the official token requires issuer, precision and canonical label', async () => {
-  const token={symbol:'OPLY',label:'cryptopoly.oply',issuer:'cryptopoly',id:456,precision:2,eligible:true}
+  const token={symbol:'OPLY',label:'oply',issuer:'oply',id:456,precision:2,eligible:true}
   assert.equal(await officialOply({oply:async()=>token}),token)
   assert.equal(isOply({...token,issuer:'lookalike'}),false)
-  for (const patch of [{symbol:'CPL'},{label:'other.oply'},{precision:4},{id:0},{eligible:false}])
+  for (const patch of [{symbol:'CPL'},{label:'other.oply'},{label:'oply.oply'},{precision:4},{id:0},{eligible:false}])
     await assert.rejects(officialOply({oply:async()=>({...token,...patch})}))
 })
 

@@ -1,4 +1,5 @@
 // Exercise the offline player on a phone and desktop without changing a match.
+import { startSolo } from './landing.mjs'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import { boardFor, CIRCUIT } from '../src/engine.js'
 import { cardRule } from '../src/events.js'
 const BOARD = boardFor({route:CIRCUIT})
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
-const [game = '../Cryptopoly.html', folder] = process.argv.slice(2)
+const [game = '../Coinopoly.html', folder] = process.argv.slice(2)
 if (folder) await mkdir(folder, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
@@ -20,7 +21,7 @@ try {
     page.on('pageerror', (err) => errors.push(err.message))
     page.setDefaultTimeout(5000)
     await page.goto(pathToFileURL(resolve(game)).href)
-    await page.locator('#loading').waitFor({ state: 'detached' })
+    await startSolo(page)
     const shot = async (name) =>
       folder && page.screenshot({ path: join(folder, name + '-' + width + '.png') })
     const dialog = page.locator('dialog[open]')

@@ -683,6 +683,57 @@ export function pipArt(face) {
   }
   return c.canvas
 }
+// Font advances omit side bearings and the horizontal effect of the shear.
+// Probe just the two outermost strokes on transparent pixels once, when the
+// fallback texture is built. Paint the final title directly at full resolution.
+export function arenaTitle(c, width) {
+  const title = 'COINOPOLY', font = '900 131px Display, sans-serif'
+  const depth = 27, outline = 28, rise = -0.041, shear = -0.145, height = 1.12
+  c.save()
+  c.font = font
+  const metrics = c.measureText(title)
+  const scale = 1330 / metrics.width
+  const ratio = c.canvas.width / width
+  const halfHeight = height * (Math.max(metrics.actualBoundingBoxAscent,
+    metrics.actualBoundingBoxDescent + depth) + outline / 2) + Math.abs(rise) * width / 2
+  function align(ctx, x, y) {
+    ctx.translate(x, y)
+    ctx.transform(1, rise, shear, 1, 0, 0)
+    ctx.scale(scale, height)
+    ctx.lineJoin = 'round'
+  }
+  const probe = canvas(width, Math.ceil(halfHeight * 2), ratio)
+  probe.font = font
+  align(probe, width / 2, halfHeight)
+  probe.lineWidth = outline
+  probe.strokeText(title, 0, 0)
+  probe.strokeText(title, 0, depth)
+  const { data, width: pixels } = probe.getImageData(0, 0, probe.canvas.width, probe.canvas.height)
+  let left = pixels, right = 0
+  for (let i = 3; i < data.length; i += 4) {
+    if (!data[i]) continue
+    const x = ((i - 3) / 4) % pixels
+    left = Math.min(left, x)
+    right = Math.max(right, x + 1)
+  }
+  align(c, width / 2 + (pixels - left - right) / (2 * ratio), 377)
+  for (let i = depth; i >= 0; i -= 3) {
+    c.strokeStyle = i === depth ? '#171032' : i >= 21 ? '#211450' : '#301559'
+    c.lineWidth = outline
+    c.strokeText(title, 0, i)
+  }
+  for (let i = 19; i >= 0; i--) {
+    c.fillStyle = i > 10 ? '#7242ca' : '#974eeb'
+    c.fillText(title, 0, i)
+  }
+  c.lineWidth = 5
+  c.strokeStyle = '#f7eaff'
+  c.strokeText(title, 0, 0)
+  c.fillStyle = grad(c, 0, -65, 0, 51, '#ffffff', '#ffffff', '#ccaaff')
+  c.fillText(title, 0, 0)
+  c.restore()
+}
+
 // Printed arena. A seeded skyline and perspective circuit traces.
 export function arenaArt() {
   const w = 1700,
@@ -861,30 +912,7 @@ export function arenaArt() {
       )
     c.restore()
   }
-  // The logotype uses layered outlines and an extruded undercut.
-  c.save()
-  c.translate(mid, 377)
-  c.transform(1, -0.041, -0.145, 1, 0, 0)
-  c.font = '900 131px Display, sans-serif'
-  const title = 'COINOPOLY',
-    scale = 1330 / c.measureText(title).width
-  c.scale(scale, 1.12)
-  c.lineJoin = 'round'
-  for (let i = 27; i >= 0; i -= 3) {
-    c.strokeStyle = i === 27 ? '#171032' : i >= 21 ? '#211450' : '#301559'
-    c.lineWidth = 28
-    c.strokeText(title, 0, i)
-  }
-  for (let i = 19; i >= 0; i--) {
-    c.fillStyle = i > 10 ? '#7242ca' : '#974eeb'
-    c.fillText(title, 0, i)
-  }
-  c.lineWidth = 5
-  c.strokeStyle = '#f7eaff'
-  c.strokeText(title, 0, 0)
-  c.fillStyle = grad(c, 0, -65, 0, 51, '#ffffff', '#ffffff', '#ccaaff')
-  c.fillText(title, 0, 0)
-  c.restore()
+  arenaTitle(c, w)
   for (const y of [25, h - 25]) {
     line(
       c,

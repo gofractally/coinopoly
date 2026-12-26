@@ -1,4 +1,5 @@
 // Real Chromium pages connected by WebRTC. Module requests are served from src/.
+import { landing, openSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
@@ -24,7 +25,7 @@ window.tableTest = {
     draw()
   },
   restore: () => { view = session.state; draw() },
-  view: () => ({
+  view: () => session && ({
     round: session.state.round,
     maxRounds: session.state.maxRounds,
     idleSeconds: session.idleSeconds,
@@ -52,7 +53,7 @@ const control=(page,id)=>find(page,'[data-do="'+id+'"]').first()
 const click=(page,id)=>control(page,id).click()
 const snapshot=page=>page.evaluate(()=>tableTest.view())
 const advance=(page,seconds)=>page.evaluate(seconds=>{window.clockOffset+=seconds*1000},seconds)
-const waitView=(page,key,value)=>page.waitForFunction(([key,value])=>tableTest.view()[key]===value,[key,value])
+const waitView=(page,key,value)=>page.waitForFunction(([key,value])=>tableTest.view()?.[key]===value,[key,value])
 
 async function open() {
   const page=await browser.newPage({viewport:{width:1350,height:920},reducedMotion:'reduce'})
@@ -78,7 +79,7 @@ async function open() {
   })
   await page.goto('http://localhost/')
   await page.evaluate(()=>import('./main.js'))
-  await find(page,'#loading').waitFor({state:'detached'})
+  await landing(page)
   return page
 }
 
@@ -118,7 +119,7 @@ async function finishPeerOrder(pages) {
   }
 }
 async function solo(page,idle) {
-  await click(page,'new')
+  await openSolo(page)
   assert.equal(await find(page,'#rounds').isVisible(),false)
   const timer=find(page,'#idleSeconds')
   assert.equal(await timer.inputValue(),'120')
@@ -288,7 +289,7 @@ try {
   const host=await open()
   const guest=await open()
   await click(host,'new')
-  await click(host,'mode-host')
+  await host.locator('dialog[open] [data-do=mode-host]').click()
   await find(host,'#name').fill('Host')
   await find(host,'#idleSeconds').selectOption('75')
   await click(host,'start')
@@ -296,7 +297,7 @@ try {
   const invitation=await find(host,'#signal').inputValue()
   assert.match(invitation,/^CP2\./)
   await click(guest,'new')
-  await click(guest,'mode-join')
+  await guest.locator('dialog[open] [data-do=mode-join]').click()
   await find(guest,'#name').fill('Guest')
   await find(guest,'#invite').fill(invitation)
   await click(guest,'start')

@@ -1,5 +1,6 @@
 // Run against the disposable localhost server from tools/sandbox.mjs.
 // This test drives only visible controls on two independent browser pages.
+import { landing } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -32,7 +33,7 @@ const displayed = async (p) => [
 async function table() {
   for (const [i, p] of pages.entries()) {
     await click(p, 'new', 'header')
-    await click(p, i ? 'mode-join' : 'mode-host')
+    await click(p, i ? 'mode-join' : 'mode-host', 'dialog[open]')
     await p.locator('#payment').selectOption('sandbox')
     await p.locator('#name').fill(i ? 'Bob' : 'Alice')
   }
@@ -115,11 +116,11 @@ try {
         d.type() === 'confirm' &&
         msg.startsWith('PsiDE test wallet') &&
         msg.includes('no real funds') &&
-        msg.includes('@' + user + ' pays 1.0000 of test token #1 to @cryptopoly') &&
+        msg.includes('@' + user + ' pays 1.0000 of test token #1 to @oply') &&
         msg.includes('Approve this one-time ante?') &&
-        /Cryptopoly [0-9a-f]{64}/.test(msg)
+        /Coinopoly [0-9a-f]{64}/.test(msg)
       ) {
-        approvals.push(msg.match(/Cryptopoly ([0-9a-f]{64})/)[1])
+        approvals.push(msg.match(/Coinopoly ([0-9a-f]{64})/)[1])
         await d.accept()
       } else {
         errors.push('Unexpected wallet approval')
@@ -127,7 +128,7 @@ try {
       }
     })
     await p.goto(base + '/' + user)
-    await button(p, 'roll', '#decision').waitFor()
+    await landing(p)
   })
   await table()
   if (process.argv.includes('--disconnect')) {
@@ -178,7 +179,7 @@ try {
       await advanceTable()
       await shot(guest, 'before-dispute')
       await host.reload()
-      await button(host, 'roll', '#decision').waitFor()
+      await landing(host)
       await click(host, 'new', 'header')
       await click(host, 'recover')
       const choose = host.waitForEvent('filechooser')
@@ -235,7 +236,7 @@ try {
       )
       await shot(host, 'settled')
       await guest.reload()
-      await button(guest, 'roll', '#decision').waitFor()
+      await landing(guest)
       await click(guest, 'new', 'header')
       await click(guest, 'recover')
       await click(guest, 'restore')

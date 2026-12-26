@@ -1,7 +1,7 @@
 // PSSZ MessageEnvelope as published by Home. The fields after the record
 // width use record-relative offsets. Body is the schema's opaque byte list.
 // tests/invitation-schema.mjs compares every type with Home's actual codec.
-const app = 'cryptopoly'
+const app = 'oply'
 const writer = new TextEncoder()
 const reader = new TextDecoder('utf-8', { fatal: true })
 const types = ['invite', 'accept', 'decline', 'cancel', 'verify', 'verified', 'signal']
@@ -33,7 +33,7 @@ export function encodeEnvelope(type, body, id) {
   return bytes
 }
 export function decodeEnvelope(bytes) {
-  requireWire(bytes instanceof Uint8Array && bytes.length >= 36 && bytes.length <= 4096)
+  requireWire(bytes instanceof Uint8Array && bytes.length >= 4 + 17 + app.length + 6 + 1 && bytes.length <= 4096)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const width = view.getUint32(0, true)
   const start = view.getUint32(17, true) + 4

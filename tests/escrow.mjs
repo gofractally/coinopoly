@@ -51,8 +51,8 @@ const join = (actor, accept = true) =>
     assert.equal(row.amount, '1.0000')
     assert.equal(row.units, '10000')
     assert.equal(row.token, 1)
-    assert.equal(row.to.beneficiary, 'cryptopoly')
-    assert.equal(row.memo, 'Cryptopoly ' + session)
+    assert.equal(row.to.beneficiary, 'oply')
+    assert.equal(row.memo, 'Coinopoly ' + session)
     return accept
   })
 const cert = async (sequence, balances, final = false) => {

@@ -1,4 +1,5 @@
 // Exercise the two-way network pool and building rules in the standalone edition.
+import { openSolo, startSolo } from './landing.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
@@ -37,7 +38,7 @@ try {
       )
     try {
       await page.goto(pathToFileURL(resolve(file)).href)
-      await view('#loading').waitFor({ state: 'detached' })
+      await startSolo(page)
       await snap('board')
       assert.deepEqual(await labels(), [['You', 'Lambo'], ['Bytemaster', 'Anon'], ['Vitalik', 'Doge'], ['Adam', 'Rocket']])
       assert.equal(await view('.seat .portrait').count(), 3)
@@ -239,8 +240,7 @@ try {
       await page.getByText('Proof verified', { exact: true }).waitFor()
       // Start a fresh turn budget to test a whole-network sale independently.
       await page.reload()
-      await view('#loading').waitFor({ state: 'detached' })
-      await click('new', 'header')
+      await openSolo(page)
       await view('#preset').selectOption('ipo')
       // A short horizon keeps automated valuation from accumulating a
       // position before we can inspect the precise opening pool quotes.

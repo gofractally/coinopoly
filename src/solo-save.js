@@ -2,7 +2,7 @@
 // nonextractable CryptoKeys across reloads without serializing them to JSON.
 export async function openSolo() {
   const slot =
-    window.parent !== window && location.hostname.startsWith('cryptopoly.')
+    window.parent !== window && location.hostname.startsWith('oply.')
       ? '/__offline__/' + (document.documentElement.dataset.homeProfile || '')
       : new URL('.', location.href).pathname
   const db = await new Promise((resolve, reject) => {

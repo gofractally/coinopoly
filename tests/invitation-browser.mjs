@@ -252,7 +252,7 @@ try {
       offer = null
       const { createPeerRouter, createPreviewPeer } = await import('/peer-preview.mjs')
       const schema = new Uint8Array(await (await fetch('/message-schema')).arrayBuffer())
-      const router = createPeerRouter('cryptopoly', schema)
+      const router = createPeerRouter('oply', schema)
       const controllers = []
       for (const [i, account] of users.entries()) {
         let receive
