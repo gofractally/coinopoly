@@ -17,7 +17,12 @@ const { nativeView } = await sdkImport(sdk, 'preview-build.mjs')
 const { build } = await sdkImport(sdk, 'engine.mjs')
 const project = await readTree(source)
 const { createPeerRouter, createPreviewPeer } = await sdkImport(sdk, 'peer-preview.mjs')
-const schema = await readFile(join(release, 'site/message-schema'))
+const schema = await readFile(join(release, 'site/message-schema')).catch(error => {
+  if (error.code !== 'ENOENT') throw error
+  return readFile(join(release, 'source/ui/message-schema'))
+})
+if (!schema.equals(Buffer.from(project.get('ui/message-schema'))))
+  throw Error('Rebuild after editing the peer message schema')
 const router = createPeerRouter('cryptopoly', schema)
 const endpoints = new Map(),
   contacts = new Map()

@@ -1,22 +1,13 @@
-// The only identity used here is Home's own seat. Names, invitations and
-// replay data are never used as an address or sent to Profiles.
+// Only Home's current identity and verified, named table introductions may
+// address Profiles. Nicknames, LAN packets and saved logs are display text.
 import { validAccount } from './invitations.js'
 import { icon } from './icons.js'
+import { personCoin, ROBOT_PARTS } from './account-robots.js'
 
-// Same 5x5 mirrored account mark as Contacts and Forum.
-export function accountMark(user) {
-  if (!validAccount(user)) return icon('user-round', 32)
-  let h = 2166136261
-  for (const c of user) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0
-  const cells = []
-  for (let y = 0; y < 5; y++) {
-    for (let x = 0; x < 5; x++) {
-      if ((h >>> (3 * y + Math.min(x, 4 - x))) & 1)
-        cells.push('<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="1.02" height="1.02"/>')
-    }
-  }
-  if (!cells.length) return icon('user-round', 32)
-  return '<svg viewBox="0 0 7 7" aria-hidden="true" fill="hsl(' + h % 360 + ' 65% 62%)">' + cells.join('') + '</svg>'
+export function accountMark(user, size = 48) {
+  return validAccount(user)
+    ? personCoin(user, { size, robots: ROBOT_PARTS }).svg
+    : icon('user-round', 32)
 }
 
 // Ask for the public picture only. An empty path means the photo has been
@@ -55,35 +46,67 @@ async function thumbnail(path) {
   }
 }
 
-let generation = 0
-let face = accountMark('')
-export const myIcon = () => '<span class="profile-icon" aria-hidden="true">' + face + '</span>'
+const tables = new WeakMap()
+let nextId = 0
+function badge(user, picture) {
+  return { user, id: ++nextId, face: image(user, picture) }
+}
+function image(user, picture) {
+  return picture && picture.length <= 80000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(picture)
+    ? '<img alt="" src="' + picture + '">'
+    : accountMark(user)
+}
+let self = badge('')
+const guest = badge('')
+function markup(item, own = false) {
+  return '<span class="profile-icon" aria-hidden="true" data-account="' + item.user +
+    '" data-badge="' + item.id + '"' + (own ? ' data-self' : '') + '>' + item.face + '</span>'
+}
+
+// One lookup per introduced account at this table. A late result patches
+// only this badge, including any open dialog, never the board or another seat.
+async function refresh(item, cacheKey) {
+  try {
+    const path = await picturePath(item.user)
+    if (path === undefined || (cacheKey && item !== self)) return
+    const picture = path ? await thumbnail(path) : ''
+    if (picture === undefined || (cacheKey && item !== self)) return
+    item.face = image(item.user, picture)
+    for (const node of document.querySelectorAll('.profile-icon[data-badge="' + item.id + '"]'))
+      node.innerHTML = item.face
+    if (cacheKey) {
+      if (picture) localStorage.setItem(cacheKey, picture)
+      else localStorage.removeItem(cacheKey)
+    }
+  } catch {
+    // Missing Profiles or a full disk cannot prevent play.
+  }
+}
+
+export function seatIcon(table, seat, online) {
+  const user = table.ready && !table.recovery && table.introduction?.accounts?.[seat]
+  if (!validAccount(user)) return seat === table.me ? markup(self, true) : markup(guest)
+  if (user === self.user) return markup(self)
+  let accounts = tables.get(table)
+  if (!accounts) tables.set(table, accounts = new Map())
+  let item = accounts.get(user)
+  if (!item) accounts.set(user, item = badge(user))
+  if (online && !item.requested) {
+    item.requested = true
+    void refresh(item)
+  }
+  return markup(item)
+}
 
 export async function setPlayerIcon(user, online) {
-  const request = ++generation
+  user = validAccount(user) ? user : ''
   const key = 'cryptopoly.profile.v1.' + user
-  const render = (picture) => {
-    face = picture && picture.length <= 80000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(picture)
-      ? '<img alt="" src="' + picture + '">'
-      : accountMark(user)
-    // Never redraw the game or interrupt an open dialog for a late picture.
-    for (const node of document.querySelectorAll('.profile-icon')) node.innerHTML = face
-  }
   let saved
-  if (validAccount(user)) {
+  if (user) {
     try { saved = localStorage.getItem(key) } catch { /* Private browsing */ }
   }
-  render(saved)
-  if (!validAccount(user) || !online) return
-  try {
-    const path = await picturePath(user)
-    if (request !== generation || path === undefined) return
-    const picture = path ? await thumbnail(path) : ''
-    if (request !== generation || picture === undefined) return
-    render(picture)
-    if (picture) localStorage.setItem(key, picture)
-    else localStorage.removeItem(key)
-  } catch {
-    // A missing profile service or full disk cannot prevent local play.
-  }
+  self = badge(user, saved)
+  for (const node of document.querySelectorAll('.profile-icon[data-self]'))
+    node.outerHTML = markup(self, true)
+  if (user && online) await refresh(self, key)
 }

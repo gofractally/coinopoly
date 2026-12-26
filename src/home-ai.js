@@ -1,5 +1,6 @@
 // The standalone build never registers a Home plugin. Registration alone
 // opens no connection and spends no calls.
+import { founders } from './founders.js'
 import { encodeMoves, strategyFromClient } from './ai-client.js'
 
 // The Mac model has a small context. Empty holdings can be represented by
@@ -189,7 +190,7 @@ export async function liveBanter(selected, { consent, text, state, seat, profile
   const position = state?.players?.[seat]?.position
   if (consent !== true || !plugin || !selected || !Number.isInteger(seat) || seat < 0 || seat >= 4 ||
       !Number.isInteger(position) || position < 0 || position >= 40 ||
-      !['Bytemaster','Vitalik','CZ','Toly','coblee','Satoshi'].includes(nickname) ||
+      !founders.some(f => f.nick === nickname) ||
       typeof text !== 'string' || !text.trim() || text.length > 1024 ||
       new TextEncoder().encode(text).length > 1024 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text))
     throw Error('Live table chat unavailable')

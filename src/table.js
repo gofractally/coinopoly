@@ -1,3 +1,4 @@
+import { copyPrices } from './share-prices.js'
 // Full-mesh tables. Every seat observes the same proposal and verifies
 // every signature independently. No host can sign on another player's behalf.
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
@@ -456,6 +457,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     history.push({action:next.action,reveals:next.reveals,signatures:p.signatures})
     Object.assign(s,{state:copy(next.data.state),lastAction:copy(next.action),stateHash:p.hash,
       evidence:copy(p),finished:p.final,busy:false,error:'',exitVotes:Array(n).fill(p.final)})
+    copyPrices(next.data.state,s.state)
     clocks.commit()
     payout(p.balances)
     if (p.final) { s.deadline=null; s.social?.stop() }

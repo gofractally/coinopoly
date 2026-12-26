@@ -17,7 +17,7 @@ function rate() {
     return true
   }
 }
-export function createSocial(pc, s, send, { notice, changed }) {
+export function createSocial(pc, s, send, { notice, changed, badge }) {
   const connections = Array.isArray(pc) ? pc : s.me === 0 ? [null, pc] : [pc, null]
   const peers = connections.map((connection, id) => {
     if (!connection || id === s.me) return null
@@ -230,6 +230,7 @@ export function createSocial(pc, s, send, { notice, changed }) {
     stamp.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     who.textContent = from === s.me ? 'You' : s.names[from]
     text.textContent = body
+    if (badge) el.insertAdjacentHTML('afterbegin', badge(from))
     el.append(who, stamp, text)
     lines.append(el)
     while (lines.children.length > 101) lines.children[1].remove()

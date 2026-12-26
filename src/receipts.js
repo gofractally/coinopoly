@@ -1,6 +1,6 @@
 // Wire format shared with the PsiDE service. The browser verifies the full
 // transcript. Only the final compact receipt has to go to the chain.
-import { createGame, createIpoGame, applyAction, BOARD, HISTORICAL_BOARD, LEGACY_BOARD, GROUPS } from './engine.js'
+import { createGame, createIpoGame, applyAction, BOARD, HISTORICAL_BOARD, LEGACY_BOARD, GROUPS, PIECES, RETIRED_PIECE } from './engine.js'
 import { BOARD_VERSION } from './market.js'
 import { startBotHistory } from './bot-history.js'
 
@@ -18,7 +18,7 @@ const legacyRecords = new WeakSet()
 export function check(value, message) {
   if (!value) throw new Error(message)
 }
-export const validPiece = value => Number.isInteger(value) && value>=0 && value<8
+export const validPiece = value => Number.isInteger(value) && value>=0 && value<PIECES.length
 export const hex = arr => Array.from(new Uint8Array(arr), x => x.toString(16).padStart(2,'0')).join('')
 export const hex32 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const unhex = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16))
@@ -198,7 +198,7 @@ export async function initial(meta) {
   const session = await termsId(terms)
   check(Array.isArray(names) && names.length===terms.accounts.length, 'Invalid seat names')
   check(Array.isArray(pieces) && pieces.length===names.length &&
-    Array.from(pieces).every(validPiece) && new Set(pieces).size===pieces.length,
+    Array.from(pieces).every(id=>validPiece(id) || id===RETIRED_PIECE) && new Set(pieces).size===pieces.length,
     'Each seat must have a distinct game piece')
   check(typeof token === 'string' && /^[a-zA-Z0-9.-]{1,16}$/.test(token) && Number.isSafeInteger(ante) && ante>0 && Number.isSafeInteger(ante*names.length), 'Invalid ante')
   // Presets are deterministic solo tutorials. Never accept a supplied board

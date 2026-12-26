@@ -12,7 +12,7 @@ let offset=0
 Date.now=()=>actualNow()+offset*1000
 const lab=sdk&&release ? await createSandbox(sdk,release) : null
 const server=http.createServer(async(req,res)=>{
-  const allowed=['/protocol.js','/receipts.js','/engine.js','/bot-history.js','/events.js','/network.js','/market.js']
+  const allowed=['/protocol.js','/receipts.js','/engine.js','/bot-history.js','/share-prices.js','/events.js','/network.js','/market.js']
   const fixture=req.url.match(/^\/other-(board|exchange|pool)\//)?.[1]
   const file=fixture ? req.url.slice(('/other-'+fixture).length) : req.url
   if (!allowed.includes(file)) return res.end('<!doctype html><title>WebRTC test</title>')
@@ -86,7 +86,7 @@ async function start(mismatch=false,choices=[4,4]) {
   if (mismatch==='piece') {
     const altered=JSON.parse(Buffer.from(answer.slice(4),'base64').toString())
     const encode=()=> 'CP1.'+Buffer.from(JSON.stringify(altered)).toString('base64')
-    altered.seat.piece=9
+    altered.seat.piece=7
     await assert.rejects(a.evaluate(o=>s.connect(o),encode()),/piece/)
     altered.seat.piece=1
     answer=encode()

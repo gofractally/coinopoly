@@ -1,8 +1,13 @@
+import { recordPrices } from './share-prices.js'
 // Cryptopoly consensus rules. No wall clock, ambient random generator or I/O.
 // An authenticated caller supplies the actor and the dice via the match protocol.
 import { chance, historicalChance, community, cardRule, adjustEventIndex } from './events.js'
 import { startBotHistory, rememberBotMove } from './bot-history.js'
 import { MARKETS } from './market.js'
+
+// Indices are part of signed match records. Never reorder or reuse retired IDs.
+export const PIECES = Object.freeze(['Lambo', 'Anon', 'Doge', 'Rocket', 'Whale', 'Bull', 'Bear'])
+export const RETIRED_PIECE = 7
 
 export const GROUPS = Object.freeze([
   { name: 'Light blue', color: '#63dbff' },
@@ -1087,6 +1092,7 @@ export function applyAction(state, action, logBoard = BOARD) {
   }
   if (s.maxRounds === 0 && (action.type === 'resign' || action.type === 'roll' || s.players[s.actor].out))
     resolveElimination(s)
+  recordPrices(state,action,s)
   rememberBotMove(state,action,s)
   return s
 }

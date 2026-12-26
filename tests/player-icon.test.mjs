@@ -1,12 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {accountMark, picturePath} from '../src/player-icon.js'
+import {createHash} from 'node:crypto'
+import {accountMark, picturePath, seatIcon} from '../src/player-icon.js'
 
 test('the player icon is stable per account and guests get a neutral silhouette', () => {
   assert.equal(accountMark('alice'), accountMark('alice'))
   assert.notEqual(accountMark('bob'), accountMark('alice'))
-  assert.match(accountMark('alice'), /<rect/)
+  // These byte fixtures come from CommonApi's own person-coin tests.
+  const hash = size => createHash('sha256').update(accountMark('alice7',size)).digest('hex')
+  assert.equal(hash(24),'3bcbc98778dc59f6db2c7ecd73033126690f2b8b105f229f358e116abd966ecb')
+  assert.equal(hash(64),'75a33a1a029cbe0277391990f495a4b7b803a95aba52bddd82963585a6b91ff1')
   assert.equal(accountMark(''), accountMark('not a login'))
+})
+
+test('only a verified named table binds remote seats to Profiles', () => {
+  const table = {ready:true, me:0, names:['You','@alice'], terms:{accounts:['bob','alice']}}
+  const guest = seatIcon(table,1,false)
+  assert.match(guest,/data-account=""/)
+  table.introduction = {accounts:['bob','charlie']}
+  assert.match(seatIcon(table,1,false),/data-account="charlie"/)
+  assert.match(seatIcon(table,0,false),/data-account="bob"/)
+  table.ready = false
+  assert.equal(seatIcon(table,1,false),guest)
+  table.ready = table.recovery = true
+  assert.equal(seatIcon(table,1,false),guest)
 })
 
 test('the public avatar proxy accepts only a profile picture path for this account', async () => {

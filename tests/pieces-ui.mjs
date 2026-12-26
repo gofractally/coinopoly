@@ -39,7 +39,7 @@ try {
       await page.goto(pathToFileURL(resolve(file)).href)
       await view('#loading').waitFor({ state: 'detached' })
       await snap('board')
-      assert.deepEqual(await labels(), [['You', 'Lambo'], ['Bytemaster', 'Anon'], ['Vitalik', 'Doge'], ['CZ', 'Rocket']])
+      assert.deepEqual(await labels(), [['You', 'Lambo'], ['Bytemaster', 'Anon'], ['Vitalik', 'Doge'], ['Adam', 'Rocket']])
       assert.equal(await view('.seat .portrait').count(), 3)
       assert.equal(await view('.seat .profile-icon').count(), 1)
       for (const seat of await view('.seat').all()) {
@@ -63,20 +63,24 @@ try {
       await snap('hive')
       await close()
       await click('new', 'header')
-      assert.equal(await view('.piece-choice').count(), 8)
-      const pizza = view('button[data-do="piece"][data-id="7"]')
-      assert.match(
-        (await pizza.innerText()) +
-          ((await pizza.getAttribute('title')) || '') +
-          (await pizza.innerHTML()),
-        /Pizza/i,
-      )
+      await view('.piece-choice img').evaluateAll(images => Promise.all(images.map(img => img.decode())))
+      const choices = await view('.piece-choice').evaluateAll(buttons => buttons.map(b => {
+        const {left, right, top} = b.getBoundingClientRect()
+        return {name:b.textContent.trim(), id:Number(b.dataset.id), left, right, top, image:b.querySelector('img').naturalWidth}
+      }))
+      assert.deepEqual(choices.map(b => b.name), ['Lambo', 'Anon', 'Doge', 'Rocket', 'Whale', 'Bull', 'Bear'])
+      assert(choices.every((b, i) => b.id === i && b.image > 0))
+      assert.equal(new Set(choices.map(b => b.top)).size, width < 540 ? 2 : 1)
+      if (width < 540) {
+        const center = (first, last) => (choices[first].left + choices[last].right) / 2
+        assert(Math.abs(center(0, 3) - center(4, 6)) < 1, 'Second row is centered')
+      }
       await view('button[data-do="piece"][data-id="4"]').click()
       assert.equal(await view('#lineup .player-piece').first().getAttribute('alt'), 'Lambo')
       await view('#preset').selectOption('ipo')
       await view('#count').selectOption('2')
       assert.equal(await view('#lineup .portrait').count(), 1)
-      assert.equal(await view('#cast-1 option').count(), 6)
+      assert.equal(await view('#cast-1 option').count(), 17)
       const opening = async () => {
         // Ties need another opening roll. The other seat may start first.
         await view('#round')

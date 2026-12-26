@@ -36,7 +36,7 @@ window.tableTest = {
     paused: session.paused,
     votes: session.pauseVotes,
     last: session.lastAction?.type,
-    messages: session.social ? Array.from(document.querySelectorAll('.chat-entry span'),x=>({text:x.textContent})) : session.messages,
+    messages: session.social ? Array.from(document.querySelectorAll('.chat-entry > span:not(.pilot)'),x=>({text:x.textContent})) : session.messages,
   }),
 }
 `

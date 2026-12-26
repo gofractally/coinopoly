@@ -1,6 +1,6 @@
 import { founders } from './founders.js'
 import sheet from './portraits.js'
-import { replyToChat } from './banter.js'
+import { addressesCharacter, replyToChat } from './banter.js'
 import { liveBanter } from './home-ai.js'
 
 document.documentElement.style.setProperty('--founders', 'url("' + sheet + '")')
@@ -9,9 +9,10 @@ let picks = defaults.slice()
 export const castNames = () => picks.map(idx => founders[idx].nick)
 export const character = (s, i) => s.local && founders.find(f => f.nick === s.names[i])
 export function portrait(f, size = 48, classes = '') {
-  const id = founders.indexOf(f)
-  return '<span aria-hidden="true" class="portrait ' + classes + '" style="--size:' + size + 'px;background-position:' +
-    (id % 3)*50 + '% ' + (id < 3 ? 0 : 100) + '%"></span>'
+  const index = founders.indexOf(f)
+  const x = (index % 4) * 100 / 3, y = Math.floor(index / 4) * 100 / 4
+  return '<span aria-hidden="true" class="portrait ' + classes + '" style="--size:' + size +
+    'px;background-position:' + x + '% ' + y + '%"></span>'
 }
 function biography(f) {
   const sources = f.sources.map(s=>'<a href="'+s.url+'" rel="noopener noreferrer" target="_blank">'+s.label+' ↗</a>').join('')
@@ -37,10 +38,35 @@ export function lineup(onSwap, badge) {
   host.innerHTML = picks.slice(0,count).map((idx,i)=>{
     if (!watch && i===0) return ''
     const f=founders[idx]
-    return '<div class="casting">'+badge(f,i)+'<div><select id="cast-'+i+'" aria-label="Character for seat '+(i+1)+'">'+
+    return '<div class="casting"><button type="button" class="cast-browse" aria-expanded="false" aria-label="Browse portraits for seat '+(i+1)+'">'+badge(f,i)+'</button><div><select id="cast-'+i+'" aria-label="Character for seat '+(i+1)+'">'+
       founders.map((p,j)=>'<option value="'+j+'" '+(idx===j?'selected':'')+'>'+p.nick+' · '+p.coin+'</option>').join('')+
       '</select><details><summary>'+f.full+' · Bio</summary>'+biography(f)+'</details></div></div>'
   }).join('')
+  host.onclick = event => {
+    const choice = event.target.closest('[data-rival]')
+    if (choice) {
+      const select = choice.closest('.cast-grid').previousElementSibling.querySelector('select')
+      select.value = choice.dataset.rival
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      document.getElementById(select.id).scrollIntoView({block:'nearest'})
+      return
+    }
+    const button = event.target.closest('.cast-browse')
+    if (!button) return
+    const open = button.getAttribute('aria-expanded') === 'true'
+    host.querySelector('.cast-grid')?.remove()
+    host.querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded','false')
+    if (open) return
+    const row = button.closest('.casting')
+    const current = Number(row.querySelector('select').value)
+    const grid = document.createElement('div')
+    grid.className = 'cast-grid'
+    grid.innerHTML = founders.map((p,j) => '<button type="button" title="'+p.full+
+      '" aria-pressed="'+(j===current)+'" data-rival="'+j+'">'+portrait(p,48)+p.nick+'</button>').join('')
+    row.after(grid)
+    button.setAttribute('aria-expanded','true')
+    grid.scrollIntoView({block:'nearest'})
+  }
   host.onchange = event=>{
     const select = event.target.closest('select')
     if(!select) return
@@ -66,8 +92,7 @@ export function tableBanter(s, models, enabled, active) {
     async answer(text) {
       const candidates=s.names.map((_,i)=>i).filter(i=>i!==s.me && character(s,i) && !s.state.players[i].out)
       if (!candidates.length || s.finished) return
-      const addresses=text.toLowerCase().split(/[^a-z]+/)
-      const named=candidates.find(i=>[character(s,i).nick,...character(s,i).full.split(' ')].some(n=>addresses.includes(n.toLowerCase())))
+      const named=candidates.find(i=>addressesCharacter(text, character(s,i)))
       const seat=named ?? candidates[next % candidates.length]
       next=candidates.indexOf(seat)+1
       const state=s.state, profile=character(s,seat)

@@ -1,8 +1,10 @@
+import { lastPrice } from './share-prices.js'
+import { shareFlashes } from './share-flash.js'
 import { court, district, development, corners } from './city.js'
 import { makePiece } from './pieces.js'
 import { canvasBoard } from './fallback.js'
 import * as T from './geometry.js'
-import { BOARD } from './engine.js'
+import { BOARD, PIECES } from './engine.js'
 import { tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
 import { sound } from './audio.js'
 
@@ -252,7 +254,7 @@ export function createBoard(host, onPick) {
     return b
   })
   // The model belongs to the chosen piece. Its base always belongs to the seat.
-  const models = Array.from({ length: 8 }, (_, i) => {
+  const models = PIECES.map((_, i) => {
       const model = makePiece(i)
       model.userData.piece = i
       return model
@@ -328,7 +330,17 @@ export function createBoard(host, onPick) {
     panX = 0,
     panZ = 0,
     rolling = false
-  const render = () => renderer.render(scene, camera)
+  const flashes = shareFlashes(host, id => BOARD[id].name, id => {
+    const {x,z} = tiles[id].position
+    return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => {
+      const p = vector(x+a*(X-.044)/2, tiles[id].position.y+.08,z+b*(Z-.044)/2).project(camera)
+      return {x:(p.x+1)*w/2,y:(1-p.y)*h/2}
+    })
+  })
+  const render = () => {
+    renderer.render(scene, camera)
+    flashes.position()
+  }
   function drawDice(i, n, t = 1, start = null) {
     const d = dice[i],
       k = i ? 1 : -1,
@@ -421,11 +433,12 @@ export function createBoard(host, onPick) {
     tiles.forEach((tile, i) => {
       const d = tile.userData,
         t = s.tiles[i],
-        next = JSON.stringify([t, s.players[t.owner]?.name])
+        price = lastPrice(s,i),
+        next = JSON.stringify([t, s.players[t.owner]?.name, price])
       if (next !== d.prev) {
         d.prev = next
         d.top.map?.dispose()
-        d.top.map = texture(tileArt(i, t, s.players, 260, 212, false))
+        d.top.map = texture(tileArt(i, t, s.players, 260, 212, false, price))
         if (stakes[i] && d.level !== t.level) {
           development(stakes[i], t.level)
           d.level = t.level
@@ -668,6 +681,8 @@ export function createBoard(host, onPick) {
   }
   return {
     avatars,
+    trades: flashes.trades,
+    clearTrades: flashes.clearTrades,
     refresh,
     roll,
     reset,

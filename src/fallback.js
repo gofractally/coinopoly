@@ -1,3 +1,5 @@
+import { lastPrice } from './share-prices.js'
+import { shareFlashes } from './share-flash.js'
 import { portraits as avatars } from './sprites.js'
 // Canvas fallback for machines without a usable WebGL2 context. The table
 // surface is cached separately from the projected dice and moving pieces.
@@ -194,6 +196,10 @@ export function canvasBoard(host, onPick) {
     previous = faces,
     flight = 1
   const limits = []
+  const flashes = shareFlashes(host, id => BOARD[id].name, id => {
+    const { x, y, w, h } = limits[id]
+    return [{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]
+  })
   function tileAt(x, y) {
     return { x: left + x * dx, y: top + y * dy }
   }
@@ -239,6 +245,7 @@ export function canvasBoard(host, onPick) {
         table.restore()
       }
     }
+    flashes.position()
   }
   function draw() {
     if (!width || !height) return
@@ -385,10 +392,11 @@ export function canvasBoard(host, onPick) {
     let changed = false
     tiles.forEach((tile, id) => {
       const t = s.tiles[id]
-      const key = JSON.stringify([t, s.players[t.owner]?.name])
+      const price = lastPrice(s,id)
+      const key = JSON.stringify([t, s.players[t.owner]?.name, price])
       if (key === tile.key) return
       tile.key = key
-      tile.art = tileArt(id, t, s.players)
+      tile.art = tileArt(id, t, s.players, 260, 212, true, price)
       tile.edge = t.mortgaged ? '#716c78' : colors[t.owner] || '#524d73'
       changed = true
     })
@@ -483,6 +491,8 @@ export function canvasBoard(host, onPick) {
   resize()
   return {
     avatars,
+    trades: flashes.trades,
+    clearTrades: flashes.clearTrades,
     refresh,
     roll,
     resize,

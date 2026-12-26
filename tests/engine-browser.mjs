@@ -38,7 +38,7 @@ for (const webgl of [false, true]) {
       return [board.avatars.length,surface.dataset.faces,!!surface.getContext('webgl2'),
         BOARD.length,BOARD.filter(t => t.kind === 'property').length]
     })
-    assert.deepEqual(init,[8,'5,3',webgl,40,27])
+    assert.deepEqual(init,[7,'5,3',webgl,40,27])
     // Sample the projected 3 x 3 pip grid directly from the canvas pixels.
     // An incorrect face texture must fail even if its data-faces value is right.
     const failures = await page.evaluate(webgl => {

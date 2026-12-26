@@ -428,7 +428,9 @@
   color: #9691ba;
   font-weight: 500;
 }
-.chat-entry span {
+.chat-entry > .pilot { float:left; margin:2px 12px 2px 0 }
+.chat-entry { display:flow-root }
+.chat-entry > span:not(.pilot) {
   display: block;
   font-weight: 500;
   white-space: pre-wrap;

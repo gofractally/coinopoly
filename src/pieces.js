@@ -1022,75 +1022,6 @@ function rings(parent, m, rows, point, start = 0, span = 2 * pi, steps = 36) {
 const upright = ([y, x, z, w, d], s, c) => [x + s * w, y, z + c * d]
 // A reclining Shiba. The muzzle, stop, brow and cheek ruff all belong to
 // one curved surface, so the markings follow the coat as the piece turns.
-// A reclining Shiba. The muzzle, stop, brow and cheek ruff all belong to
-// one curved surface, so the markings follow the coat as the piece turns.
-// A reclining Shiba. The muzzle, stop, brow and cheek ruff all belong to
-// one curved surface, so the markings follow the coat as the piece turns.
-function pizza(root) {
-  const p = child(root, -0.04, 0.615)
-  p.rotation.set(-0.2, 0.15, -0.32)
-  const crust = material('#e6812d'),
-    cheese = material('#ffcf39'),
-    red = material('#d12729'),
-    sauce = material('#e85219'),
-    toast = material('#a2491a'),
-    cream = material('#fff084')
-  const outline = [
-    [-0.523, 0.322],
-    [-0.298, 0.403],
-    [0, 0.447],
-    [0.298, 0.403],
-    [0.523, 0.322],
-    [0.016, -0.492],
-    [-0.025, -0.492],
-  ]
-  slab(p, crust, outline, 0, 0.18)
-  slab(
-    p,
-    sauce,
-    outline.map(([x, y]) => [x * 0.97, y * 0.937]),
-    0.098,
-    0.025,
-  )
-  slab(
-    p,
-    cheese,
-    outline.map(([x, y]) => [x * 0.91, y * 0.91]),
-    0.12,
-    0.04,
-  )
-  for (let i = -5; i <= 5; i++) {
-    const x = i * 0.091
-    oval(p, crust, x, 0.438 - x * x * 0.505, 0.075, 0.102, 0.103, 0.136).rotation.z = -x
-    if (i % 2 === 0)
-      oval(p, toast, x, 0.484 - x * x * 0.505, 0.191, 0.036, 0.014, 0.012).rotation.z = -x
-  }
-  for (let [x, y, r] of [
-    [-0.229, 0.164, 0.103],
-    [0.173, 0.192, 0.119],
-    [0.015, -0.108, 0.106],
-  ]) {
-    oval(p, red, x, y, 0.148, r, r * 1.04, 0.035)
-    for (const k of [-1, 1])
-      oval(p, sauce, x + k * r * 0.39, y + k * 0.023, 0.18, 0.018, 0.013, 0.006)
-  }
-  for (let [x, y] of [
-    [0.007, 0.282],
-    [-0.133, -0.034],
-    [0.211, 0.011],
-    [-0.355, 0.233],
-    [0.049, -0.251],
-  ]) {
-    oval(p, cream, x, y, 0.147, 0.032, 0.025, 0.01)
-  }
-  for (const [x, y, h] of [
-    [-0.212, -0.062, 0.122],
-    [0.089, -0.295, 0.087],
-    [0.009, -0.427, 0.075],
-  ]) {
-    oval(p, cheese, x, y, 0.119, 0.033, h, 0.044)
-  }
-}
 function doge(root) {
   const p = child(root, 0, 0, -0.035)
   const biscuit = material('#cf8945', 0.025, 0.78),
@@ -1479,7 +1410,7 @@ function studioReflections(shader) {
 
 export function makePiece(id) {
   const p = new T.Group()
-  ;[lambo, anon, doge, rocket, whale, bull, bear, pizza][id](p)
+  ;[lambo, anon, doge, rocket, whale, bull, bear][id](p)
   if (id === 5 || id === 6)
     p.traverse((o) => {
       if (o.material?.isMeshStandardMaterial) o.material.onBeforeCompile = studioReflections

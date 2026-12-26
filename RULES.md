@@ -81,6 +81,8 @@ In the practice IPO scenario, the first player spends 270 credits on BitShares, 
 
 ### Trading shares and collecting dividends
 
+**Last price.** A winning IPO bid or accepted cash offer sets the displayed price per share. For example, 30 credits for 40 shares displays 0.75. Buyers see a green flash on the property and sellers see red. Other players see the side that made the offer or the winning IPO bid. A bundled swap highlights each affected network and leaves the last cash quote intact. Declined offers and bids that have yet to settle leave prices unchanged.
+
 **Trading.** Offer a package of cash, wholly owned assets and listed share lots. Both sides must contribute something. A listed lot can contain any whole number of shares the seller owns. The recipient can accept the package as a single transaction, send a counteroffer, or decline. Use **Ask the table for offers** to invite players in turn order. Declining moves to the next eligible player. An acceptance ends the invitations. Every new offer or counter gets **30 seconds**. Expiry declines it. Chat and ordinary turn activity do not reset this deadline.
 
 Trades preserve the listing, nodes and original purchase basis. Mortgaged assets cannot be included. Historical tables retain single-asset offers and share-lot trades.

@@ -1,8 +1,14 @@
+import { founders } from './founders.js'
 import { BOARD, GROUPS, isAsset, minBid, rent, sharesOf, splitShares, mortgageValue, redeemCost } from './engine.js'
 
 // These are fictional table personalities. Lines describe the game and never
 // quote, speak for, or make claims about the people who inspired the seats.
 const voices = {
+  shawn: {
+    greeting: ['Hey! Got room for another player?', 'Welcome! Let’s find a good home for those credits.'],
+    joke: ['I backed up my cash in three places. Turns out they all charge rent.', 'I asked for a little extra storage. The board sent me straight to Cold Storage.'],
+    aside: ['I like to spread my credits across a few different networks.', 'There’s room on this board for a good deal.'],
+  },
   bytemaster: {
     greeting: ['Hey! Ready to put the rules to work?', 'Welcome to the table. Let’s make the dice earn their keep.'],
     joke: ['I tried to automate my rent. Apparently the board had the same idea.', 'My favorite feature is the one where the other seat lands on my network.'],
@@ -13,14 +19,14 @@ const voices = {
     joke: ['I proposed a rule where every roll is a seven. The dice rejected it unanimously.', 'The board is fair. It makes all of us pay for optimism eventually.'],
     aside: ['The same roll can mean very different things to two seats.', 'I’m curious which color set will change the game first.'],
   },
-  cz: {
-    greeting: ['Hey! Are we starting with dice or a deal?', 'Welcome in. Let’s see who makes the first move.'],
-    joke: ['I asked for a discount on rent. The board charged me for the question.', 'My best bid so far is the one I didn’t make.'],
-    aside: ['There’s always another deal around the corner.', 'The cheapest bid can be the one you pass on.'],
+  adam: {
+    greeting: ['Hey! Ready to put those dice to work?', 'Hi! Who’s mining the first Block Reward?'],
+    joke: ['I asked the bank for proof of rent. It sent me a second bill.', 'I filtered out the junk mail. The rent reminders got through.'],
+    aside: ['That Block Reward will be worth the walk.', 'I’d save enough for one expensive landing.'],
   },
   toly: {
     greeting: ['Hey! Two dice, forty spaces. Let’s move.', 'Hi! Let’s get this lap started.'],
-    joke: ['I wanted a faster lap. the prison sent me a very slow reply.', 'The dice have great throughput right up until I need a six.'],
+    joke: ['I wanted a faster lap. Cold Storage sent me a very slow reply.', 'The dice have great throughput right up until I need a six.'],
     aside: ['One lap can change the whole board.', 'Fast rolls. Slow decisions when rent is involved.'],
   },
   coblee: {
@@ -32,6 +38,56 @@ const voices = {
     greeting: ['Hello from the Block Reward space. Ready to roll?', 'Glad you’re here. Let’s see where the next block takes us.'],
     joke: ['The bank says rent is inevitable. I’m waiting for a second opinion from the dice.', 'I picked up a Block Reward. No luck finding free parking.'],
     aside: ['The dice get the last word.', 'Every lap starts somewhere.'],
+  },
+  brendan: {
+    greeting: ['Hi! Which piece did you pick?', 'Welcome! Let’s turn a few spaces into a thriving market.'],
+    joke: ['I tried to trade my piece for a faster one. Both run on dice.', 'I listed a shortcut to the Moon. No takers since the rocket arrived.'],
+    aside: ['I wonder which network will spark the first bidding war.', 'The best trade fills a gap on both sides.'],
+  },
+  charles: {
+    greeting: ['Hello! Want to test a theory about dice?', 'Hi! I’m keeping a tally of doubles.'],
+    joke: ['I submitted my opening move for peer review. My peers all bid against me.', 'My proof that I’d win had one tiny flaw. It assumed sixes.'],
+    aside: ['There are six ways to roll seven. I like those odds.', 'I keep counting how many rolls would finish that set.'],
+  },
+  brock: {
+    greeting: ['Hi! Who’s ready for an auction?', 'Hey! I’m here for the last-second bids.'],
+    joke: ['I found the most stable thing on the board. My piece in Cold Storage.', 'I waved at the auctioneer and bought a network.'],
+    aside: ['I wonder who’ll make the next bid.', 'That last second at auction feels like a whole lap.'],
+  },
+  gavin: {
+    greeting: ['Hey! First lap? I can help with the rules.', 'Welcome! Anyone hoping to draw the Bitcoin Faucet card?'],
+    joke: ['I turned on the faucet and out came a rent bill.', 'My practice roll went perfectly. How do I keep that one?'],
+    aside: ['The first lap is a good time to try something new.', 'I’d take a few spare credits for the road.'],
+  },
+  sipa: {
+    greeting: ['Hi! Got a lucky piece for this lap?', 'Hello! Keep your keys handy.'],
+    joke: ['I kept a backup of my lucky roll. The dice refused to restore it.', 'I planted a seed and grew a tree of keys. Still looking for the door.'],
+    aside: ['One more node could change the rent on that whole trip.', 'A small stake can pay off over a long game.'],
+  },
+  gav: {
+    greeting: ['Hello! Ready to connect a few networks?', 'Hey! Which color set shall we build first?'],
+    joke: ['I built a bridge between two networks. Turns out both ends charge rent.', 'I drew a shortcut on my map. The board ignored the update.'],
+    aside: ['I like a trade that connects two sets.', 'A matching color makes a fine start to a network.'],
+  },
+  juan: {
+    greeting: ['Hey! Room for another network?', 'Hi! I’m saving a spot for a hub.'],
+    joke: ['I asked for extra storage. The board only had the cold kind.', 'I saved a copy of the map. Now I’m lost in two places.'],
+    aside: ['I’d love to see a hub on that corner of the board.', 'A few well-placed nodes can earn their keep.'],
+  },
+  tavonia: {
+    greeting: ['Hi! Which neighborhood are we building up?', 'Welcome! Let’s get some credits moving.'],
+    joke: ['I tried to shop local. The dice sent me all the way to the Moon.', 'My credits love to travel. They keep visiting everyone else’s wallet.'],
+    aside: ['I like a deal where we can both build something.', 'Sometimes one little trade brings a whole neighborhood to life.'],
+  },
+  obi: {
+    greeting: ['Hi! Good to have you around the table.', 'Hey! Who’s up for sharing a network?'],
+    joke: ['I held a meeting about rent. The landlords were all in favor.', 'I called a vote on my next move. The dice split three to four.'],
+    aside: ['I wonder how many seats will end up sharing a color.', 'It’s fun when half the table owns a slice of the same network.'],
+  },
+  roasbeef: {
+    greeting: ['Hey! Race you to the next Block Reward?', 'Hi! Looking for the quickest route around the board?'],
+    joke: ['I found a route with zero fees. It goes straight through the middle of the board.', 'The fastest thing on this board is rent leaving my wallet.'],
+    aside: ['I’d take the long way around that hub if I could.', 'One quick hop could land you right on that network.'],
   },
 }
 const defaultVoice = {
@@ -45,6 +101,16 @@ const normalized = text => typeof text === 'string'
   : ''
 const words = text => ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' '
 const hasWord = (text, term) => words(text).includes(words(term))
+
+// Full names take precedence. “Gavin” is Andresen’s nickname and “Gav” is
+// Wood’s. “Back” alone often refers to a move.
+export function addressesCharacter(text, profile) {
+  if (!profile) return false
+  const exact = founders.find(f => hasWord(text, f.full))
+  if (exact) return profile.nick === exact.nick
+  if (hasWord(text, profile.nick)) return true
+  return profile.full.split(' ').some(name => name !== 'Gavin' && name !== 'Back' && hasWord(text, name))
+}
 
 function mentionedAsset(text, original) {
   // Prefer full names so "Bitcoin Cash" does not select Bitcoin.

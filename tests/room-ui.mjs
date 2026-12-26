@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const [port, dir] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
@@ -36,6 +37,54 @@ const once = async (p, text) => {
   await p.locator('form.writechat input').press('Enter')
 }
 const users = ['alice', 'bob']
+const base = 'http://127.0.0.1:' + port
+const lookups = pages.map(() => new Set())
+// Only the public Profiles routes are fixtures. Home still introduces the
+// accounts, and both clients must agree on the actual seats and pieces.
+async function installProfiles(page, i) {
+  await page.route(base + '/proxy/profiles/**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST' && req.url() === base + '/proxy/profiles/graphql') {
+      const account = users.find((name) => req.postData() === '{ avatar(account: "' + name + '") }')
+      if (account) {
+        lookups[i].add(account)
+        return route.fulfill({ json: { data: { avatar: account === 'alice' ? '/avatar/alice' : '' } } })
+      }
+    }
+    if (req.method() === 'GET' && req.url() === base + '/proxy/profiles/avatar/alice')
+      return route.fulfill({
+        path: fileURLToPath(new URL('../assets/cpl.png', import.meta.url)),
+        contentType: 'image/png',
+      })
+    errors.push('Unexpected Profiles request ' + req.url())
+    return route.abort()
+  })
+}
+async function checkProfiles(selector) {
+  await both(async (page, i) => {
+    for (const [user, kind, model] of [
+      ['alice', 'img', 'Whale'],
+      ['bob', 'svg[aria-label="bob"]', 'Rocket'],
+    ]) {
+      const seat = page.locator(selector).filter({ hasText: '@' + user })
+      const face = seat.locator('.profile-icon[data-account="' + user + '"]')
+      const icon = face.locator(kind)
+      await icon.waitFor()
+      if (user === 'alice') await icon.evaluate((img) => img.decode())
+      else assert((await icon.locator('g path').count()) > 1, 'Robot artwork is present')
+      const piece = seat.locator('.paired .player-piece[alt="' + model + '"]')
+      await piece.waitFor()
+      const overlaps = await piece.evaluate(async (img) => {
+        await img.decode()
+        const face = img.previousElementSibling.getBoundingClientRect()
+        const p = img.getBoundingClientRect()
+        return p.left < face.right && p.top < face.bottom && p.right > face.right && p.bottom > face.bottom
+      })
+      assert(overlaps, users[i] + ' sees ' + model + ' over @' + user + '’s profile')
+    }
+    assert.deepEqual([...lookups[i]].sort(), users)
+  })
+}
 const practice = process.argv.includes('--practice')
 const cpl = process.argv.includes('--earn')
 if (cpl && process.argv.includes('--store'))
@@ -120,7 +169,8 @@ try {
       }
     })
     if (small) await p.setViewportSize({ width: i ? 360 : 720, height: 800 })
-    await p.goto('http://127.0.0.1:' + port + '/' + users[i])
+    await installProfiles(p, i)
+    await p.goto(base + '/' + users[i])
     await p.locator('#peerHome button').waitFor()
   })
   await click(a, 'mode-account', 'header')
@@ -152,6 +202,7 @@ try {
   assert.deepEqual(await both((p) => p.evaluate(() => pcs.length)), [0, 0])
   await click(b, 'joinInvite')
   await both((p) => title(p, 'Waiting room'))
+  await checkProfiles('#roster .room-player')
   await both(async (p) => {
     const txt = await p.locator('dialog').innerText()
     assert(txt.includes('@alice') && txt.includes('@bob'))
@@ -202,6 +253,9 @@ try {
   await click(b, 'ante')
   await both((p) => p.locator('dialog').waitFor({ state: 'hidden' }))
   await both((p) => p.locator('.conversation:visible').waitFor())
+  await checkProfiles('#seats .seat')
+  await both((p, i) => snapshot(p, 'profiles-' + users[i]))
+  console.log('Both clients show Alice’s uploaded picture and Bob’s robot behind their chosen pieces.')
   await once(b, 'Your roll!')
   await a.getByText('Your roll!', { exact: true }).waitFor()
   await snapshot(a, 'playing')

@@ -1,0 +1,48 @@
+// Rebuild this display index during play and replay. Prices never enter
+// the signed game state, valuation rules, payouts or model transcript.
+const tape = new WeakMap()
+export const lastPrice = (state,id) => state.tiles[id].shares ? tape.get(state)?.prices[id] : undefined
+export const fills = state => tape.get(state)?.fills ?? []
+export const priceText = price => price.toFixed(2)
+export function copyPrices(source, view) {
+  if (tape.has(source)) tape.set(view, tape.get(source))
+}
+
+export function recordPrices(before, action, state) {
+  const prior = tape.get(before)?.prices
+  const trades = []
+  // Only one share lot against credits establishes a price. A package can
+  // move several lots at once without assigning a cash value to any of them.
+  function transfer(id, shares, seller, buyer, amount, initiator) {
+    if (!state.tiles[id].shares) return
+    const price = amount > 0 ? amount / shares : undefined
+    trades.push({ id, shares, buyer, seller, price, initiator })
+  }
+  const auction = before.auction
+  if (auction?.kind === 'ipo' && !state.auction && state.tiles[auction.id].shares) {
+    // The final raise can close an auction. Read the completed settlement
+    // instead of the previous high bid.
+    const { id, seller, shares } = auction
+    const buyer = state.tiles[id].shares.findIndex((n,i) => i !== seller && n > 0)
+    if (buyer >= 0) transfer(id, shares, seller, buyer,
+      before.players[buyer].balance - state.players[buyer].balance, buyer)
+  } else if (action.type === 'accept') {
+    const o = before.offer
+    if (o.give) {
+      const single = o.give.length + o.take.length + o.giveShares.length + o.takeShares.length === 1
+      const side = (assets, lots, seller, buyer, amount) => {
+        for (const id of assets) transfer(id,100,seller,buyer,single && amount,o.from)
+        for (const {id,shares} of lots) transfer(id,shares,seller,buyer,single && amount,o.from)
+      }
+      side(o.give,o.giveShares,o.from,before.actor,o.takeCash-o.giveCash)
+      side(o.take,o.takeShares,before.actor,o.from,o.giveCash-o.takeCash)
+    } else {
+      const buy = o.type === 'buyShares'
+      transfer(o.id,o.shares || 100,buy ? before.actor : o.from,buy ? o.from : before.actor,o.price,o.from)
+    }
+  }
+  if (!trades.length && !prior) return
+  let prices = prior ?? {}
+  for (const {id, price} of trades) if (price !== undefined) prices = {...prices,[id]:price}
+  tape.set(state, {prices, fills:trades})
+}

@@ -10,9 +10,9 @@ Build a network, take it public and collect your share of the rent. Cryptopoly i
 
 **Offline play.** Install Home, open Cryptopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
 
-Select **Roll dice** to decide who plays first. The default table has three computer opponents. Play to the last player standing or opt into a fixed length of 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull, Bear or Pizza.
+Select **Roll dice** to decide who plays first. The default table has three computer opponents. Play to the last player standing or opt into a fixed length of 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull or Bear.
 
-Open a founder's portrait for the biography. The six static illustrations and all banter are fictional depictions. The offline and tournament strategies run locally. You can also share models through Home for individual seats or watch a match. Replies from models require a separate opt-in. [Model details](AI.md) and [portrait references](ARTWORK.md).
+Tap a portrait to read a biography. Choose from seventeen illustrated pioneers including Bytemaster, Brendan Blumer, Charles Hoskinson, Brock Pierce and Bitcoin Core contributors. The portraits and game dialogue are fictional depictions. The offline and tournament strategies run locally. You can also share models through Home for individual seats or watch a match. Replies from models require a separate opt-in. [Model details](AI.md) and [portrait references](ARTWORK.md).
 
 **Raise hand** takes the current asking price. Anyone eligible can bid on a network, exchange, mining pool or IPO. Only one bid at each price can win. A successful raise restarts the seven-second clock. Inspect the price and yield right on the card. **Trade** lets you bundle properties, shares and cash on either side of a 30-second offer. Propose a counter or ask everyone at the table. Use **Pause** to stop a local game or ask the other players to pause together.
 
@@ -45,6 +45,12 @@ The preset is for solo practice. In a standard game, operate all three networks 
 **Own all three networks of one color outright before building.** Open a network in **Portfolio** and choose **Stake node**. Each of the first four stakes costs half the list price and adds 75% of base rent. A fifth stake at the same cost converts four nodes into a **Validator hub**, adding another 175% of base rent. Selling one share blocks new construction across that color until you own the entire set again. You can still unstake, sell to the bank or trade any individual network you own outright.
 
 **Unstake** returns 80% of the most recent stake. On Hive, each stake costs 45 credits and releases 36. Existing stakes transfer with ownership. The bank reserves the full principal until release. If you run short on a payment, only assets you own outright can be sold automatically. These decisions use game credits and never request a wallet transfer.
+
+## Players and shares
+
+Each verified seat pairs a public Profiles picture with its board piece. A missing picture uses the Psibase robot for that account, generated locally. Manual and LAN names do not trigger a profile lookup. The original signed seat numbering and pieces stay stable when turn order changes.
+
+A completed share trade lights the property green for the buyer and red for the seller. Other seats see the side that initiated the trade. The tile, Shares tab and ownership panel show the last price per share in credits. A package without a separate share price leaves that quote unchanged.
 
 ## Prices and market caps
 

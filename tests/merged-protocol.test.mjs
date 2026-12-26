@@ -264,10 +264,10 @@ test('signed rules preserve legacy openings, restrict CPL and bind the order and
   assert.equal(legacy.state.phase,'roll')
   assert.equal(legacy.export().meta.idleSeconds,undefined)
   assert.equal(legacy.export().meta.openingRoll,undefined)
-  const s=await practice({piece:7,maxRounds:0,idleSeconds:90,preset:'ipo'})
+  const s=await practice({piece:6,maxRounds:0,idleSeconds:90,preset:'ipo'})
   t.after(()=>s.close())
   assert.equal(s.state.phase,'order')
-  assert.equal(s.pieces[0],7)
+  assert.equal(s.pieces[0],6)
   s.botReply(1,'Hello',true)
   assert.deepEqual(s.messages,[{seat:1,text:'Hello',online:true}])
   while(s.state.phase==='order') await s.play({type:'roll'})
@@ -378,7 +378,7 @@ async function meshFixture(t,n,lan,cfg) {
       const packet=[me,structuredClone(m)]
       queueMicrotask(()=>listeners[to]?listeners[to](...packet):early[to].push(packet))
     }
-  },{lan,piece:7})))
+  },{lan,piece:6})))
   t.after(()=>players.forEach(p=>p.close()))
   const wait=async f=>until(()=>{
     for(const p of players)assert.equal(p.error,'')
@@ -408,7 +408,7 @@ for(const [n,lan] of [[3,true],[4,false]]) test('clock, invitation and unanimous
   const {players,move,wait}=await meshFixture(t,n,lan,tableOptions({maxRounds:0,idleSeconds:75}))
   const host=players[0]
   assert.equal(host.state.phase,'order')
-  assert.deepEqual(host.pieces,[7,0,1,2].slice(0,n))
+  assert.deepEqual(host.pieces,[6,0,1,2].slice(0,n))
   while(host.state.phase==='order') await move({type:'roll'})
   await move({type:'openTrade'})
   const actor=players[host.state.actor]

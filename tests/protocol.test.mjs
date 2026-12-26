@@ -39,9 +39,9 @@ test('signed genesis binds the market snapshot, all spaces and color groups', as
 
 test('piece preferences are unique and covered by every signature',async()=>{
   const names=['Owner','One','Two','Three']
-  for (const piece of [0,1,2,3,4,5,6,7]) {
+  for (const piece of [0,1,2,3,4,5,6]) {
     const s=await practice({names,piece})
-    const expected=[piece,...[0,1,2,3,4,5,6,7].filter(id=>id!==piece)].slice(0,names.length)
+    const expected=[piece,...[0,1,2,3,4,5,6].filter(id=>id!==piece)].slice(0,names.length)
     assert.deepEqual(s.pieces,expected)
     const genesis=s.export()
     assert.deepEqual(genesis.meta.pieces,expected)
@@ -58,7 +58,7 @@ test('piece preferences are unique and covered by every signature',async()=>{
     assert.deepEqual(s.export().meta.pieces,expected)
   }
   await assert.rejects(practice({names:[...names,'Fifth seat'],piece:4}),/four/)
-  for (const piece of [-1,8,'1',null,1.5,NaN]) {
+  for (const piece of [-1,7,8,'1',null,1.5,NaN]) {
     assert.throws(()=>peer({piece}),/piece/)
     await assert.rejects(practice({piece}),/piece/)
   }
@@ -69,6 +69,9 @@ test('piece preferences are unique and covered by every signature',async()=>{
     file.meta.pieces=ids
     await assert.rejects(verifyProof(file),/piece/)
   }
+  const forgedLegacy=ordinary.export()
+  forgedLegacy.meta.pieces[0]=7
+  await assert.rejects(verifyProof(forgedLegacy),/signature/)
   const missing=ordinary.export()
   delete missing.meta.pieces
   await assert.rejects(verifyProof(missing),/piece/)

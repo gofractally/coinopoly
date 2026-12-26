@@ -1,4 +1,5 @@
-import { legalActions, auctionCanBid, auctionAsk } from './engine.js'
+import { copyPrices } from './share-prices.js'
+import { legalActions, auctionCanBid, auctionAsk, PIECES, RETIRED_PIECE } from './engine.js'
 import { startBotHistory, copyBotHistory } from './bot-history.js'
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 // One authoritative rules engine, whether all seats are local or held by
@@ -30,12 +31,21 @@ const mask = (bits, i) => !!(bits & (1<<i))
 // Seat order decides conflicts. The host picks first, then every duplicate
 // takes the lowest remaining ID. A bot always requests the lowest ID.
 export function assignPieces(roster) {
-  const available=[0,1,2,3,4,5,6,7]
+  const available=Array.from(PIECES.keys())
   return roster.map(({piece})=>{
     check(validPiece(piece),'Invalid game piece in invitation')
     const index=available.indexOf(piece)
     return available.splice(index<0 ? 0 : index,1)[0]
   })
+}
+
+// Signed records retain their original IDs. Only the UI substitutes a retired
+// model, using the first free piece so every seat still looks distinct.
+function visiblePieces(ids) {
+  const pieces=[...ids]
+  const seat=pieces.indexOf(RETIRED_PIECE)
+  if (seat!==-1) pieces[seat]=PIECES.findIndex((_,id)=>!pieces.includes(id))
+  return Object.freeze(pieces)
 }
 
 // Omitted fields stay absent in historical fixed-round invitations and saves.
@@ -200,7 +210,7 @@ export async function restorePractice(callbacks={}) {
       !Object.hasOwn(bundle,'completion') && Array.isArray(names) && Array.isArray(seats) &&
       seats.length===names.length && terms.accounts.every((a,i)=>a===String(i+1)),
       'Invalid solo practice save')
-    const s=makeSession({names,piece:pieces[0],maxRounds,token,ante,tokenId:terms.token,preset,autoSave:true,tournament:saved.tournament===true,...tableRules(bundle.meta)},callbacks,true)
+    const s=makeSession({names,piece:visiblePieces(pieces)[0],maxRounds,token,ante,tokenId:terms.token,preset,autoSave:true,tournament:saved.tournament===true,...tableRules(bundle.meta)},callbacks,true)
     await s.startLocal({store,bundle,seats})
     return s
   } catch (e) {
@@ -631,7 +641,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   const {escrow,preset,rewards}=options
   check(preset===undefined || (preset==='ipo' && local && !escrow),'The IPO preset requires local practice')
   const preferredPiece=options.piece===undefined ? 0 : options.piece
-  check(validPiece(preferredPiece),'Choose a game piece from 0 to 7')
+  check(validPiece(preferredPiece),'Choose a valid game piece')
   let cfg=tableOptions(options)
   const ledger=cfg.earn ? rewards : escrow
   if (cfg.earn) check(!local && !recovery && (TEST_NETWORK || nativePower) && rewards?.enroll && rewards?.attest,
@@ -710,7 +720,7 @@ function makeSession(options,callbacks,local,recovery=false) {
       await initial(meta)
       await importKeys(meta.publicKeys,meta.terms)
     }
-    s.pieces=Object.freeze([...meta.pieces])
+    s.pieces=visiblePieces(meta.pieces)
     check(await refresh(),'Wallet table not found on this ledger')
     delete s.restore
   }
@@ -744,12 +754,15 @@ function makeSession(options,callbacks,local,recovery=false) {
     roster[i]=participant(privates[i],account,name,preferredPiece)
   }
 
-  async function prepare() {
+  async function prepare(resume) {
     const terms=makeTerms(cfg,roster,network,nonce)
     sessionId=await termsId(terms)
     const names=roster.map(p=>p.name)
     if (!local) check(names.every(name=>typeof name==='string' && !/[<>]/.test(name)),'Invalid player name')
     const pieces=assignPieces(roster)
+    // An old solo save can have the retired ID in the human seat. Rebuild its
+    // exact opening for the full roster and signature checks in startLocal.
+    if (resume?.bundle.meta.pieces[0]===RETIRED_PIECE) pieces[0]=RETIRED_PIECE
     meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,token:cfg.token,ante:cfg.ante}
     if (cfg.earn) meta.earn=true
     if (s.asset) meta.asset=copy(s.asset)
@@ -763,7 +776,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     genesis=await initial(meta)
     // Bind human-facing terms and rules to the transport check as well.
     challenge=await sha(canonical({sessionId,genesis:genesis.proof.hash}))
-    Object.assign(s,cfg,{idleSeconds:cfg.idleSeconds??DEFAULT_IDLE_SECONDS,openingRoll:!!cfg.openingRoll,names:[...names],pieces:Object.freeze([...pieces]),terms:copy(terms),sessionId,accepted:names.map(()=>local),
+    Object.assign(s,cfg,{idleSeconds:cfg.idleSeconds??DEFAULT_IDLE_SECONDS,openingRoll:!!cfg.openingRoll,names:[...names],pieces:visiblePieces(pieces),terms:copy(terms),sessionId,accepted:names.map(()=>local),
       exitVotes:names.map(()=>false),responded:names.map(()=>false)})
     if (cfg.earn) work=rewardSession({
       s,callbacks,rewards,terms,rounds:cfg.maxRounds,seat:me(),key:privates[me()].sign,publicKeys,
@@ -795,7 +808,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     } else privates=await Promise.all(names.map(()=>newSeat()))
     roster=privates.map((p,i)=>participant(p,String(i+1),names[i],i===0 ? preferredPiece : 0))
     if (resume) nonce=resume.bundle.meta.terms.nonce
-    await prepare()
+    await prepare(resume)
     s.ready=true
     if (resume) {
       const {bundle}=resume
@@ -856,6 +869,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     history.push(entry(next))
     s.evidence=copy(p)
     s.state=copy(next.data.state)
+    copyPrices(next.data.state,s.state)
     if (local) copyBotHistory(next.data.state,s.state)
     s.lastAction=copy(next.action)
     s.stateHash=p.hash

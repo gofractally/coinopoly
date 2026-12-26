@@ -14,9 +14,11 @@ Read the property card, then tap the asking price. Each bid restarts the seven-s
 
 Request full screen to bring the board forward. Select the Home account button to restore the toolbar.
 
-Pick Lambo, Anon, Doge, Rocket, Whale, Bull, Bear or Pizza. Satoshi deals 19 Chance and Community cards inspired by crypto history. Fly to the Moon, collect a UNI airdrop or pay for Bitcoin Pizza Day.
+Your piece appears in front of your public profile picture or your locally generated robot. Named opponents get the same treatment. A green or red flash marks a completed share trade on the board and shows the latest price per share.
 
-- **Solo.** Play up to three fictional founder rivals, including Bytemaster. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **IPO practice** with BitShares, Hive and EOS ready to list.
+Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 19 Chance and Community cards inspired by crypto history. Fly to the Moon, collect a UNI airdrop or pay for Bitcoin Pizza Day.
+
+- **Solo.** Choose up to three rivals from seventeen illustrated crypto pioneers, including Bytemaster, Brendan Blumer, Charles Hoskinson and Brock Pierce. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **IPO practice** with BitShares, Hive and EOS ready to list.
 - **Play offline.** Install Home and open Cryptopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
 - **Private game.** Invite up to three friends by Home account or choose from Contacts. Chat by text or voice while everyone gets ready. Every player signs each move.
 

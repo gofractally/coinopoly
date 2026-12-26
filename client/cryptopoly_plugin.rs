@@ -246,7 +246,9 @@ fn banter_request(
     nickname: &str, position: u8, text: &str,
 ) -> Result<String> {
     if !valid_model(provider, model, connection, actor) || position >= 40
-        || !matches!(nickname, "Bytemaster" | "Vitalik" | "CZ" | "Toly" | "coblee" | "Satoshi")
+        || !matches!(nickname, "Bytemaster" | "Vitalik" | "Adam" | "Toly" | "coblee" | "Satoshi"
+            | "Brendan" | "Charles" | "Brock" | "Gavin" | "sipa" | "Gav"
+            | "Juan" | "Tavonia" | "Obi" | "roasbeef" | "Shawn")
         || text.trim().is_empty() || text.len() > 1024 || text.chars().any(char::is_control)
     {
         return Err(Error::new("Invalid table banter"));

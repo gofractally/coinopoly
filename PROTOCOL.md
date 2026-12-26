@@ -17,7 +17,7 @@ Each pair establishes an ordered WebRTC channel and signs a challenge tied to th
 
 Check the roster, pieces, game length and amounts in the [waiting room](WAITING-ROOM.md). Named seats choose **Ready up** first. Each player then accepts practice, enables work or authorizes their own exact ante. The browser requires a fresh signed response from every other seat before accepting, enrolling or funding. All seats must confirm and sign the opening state. The ledger must also confirm every enrollment or deposit where applicable.
 
-Piece IDs in seat order are recorded in `meta.pieces`. Choices are 0 Lambo, 1 Anon, 2 Doge, 3 Rocket, 4 Whale, 5 Bull, 6 Bear and 7 Pizza. The host chooses first. Each conflicting choice takes the lowest unused ID. Pieces have no financial or dice effect.
+Piece IDs in seat order are recorded in `meta.pieces`. Choices are 0 Lambo, 1 Anon, 2 Doge, 3 Rocket, 4 Whale, 5 Bull and 6 Bear. The host chooses first. Each conflicting choice takes the lowest unused ID. Pieces have no financial or dice effect. Earlier signed games that reference retired ID 7 keep that ID for verification and use the lowest unused piece for display.
 
 ## What the signatures cover
 

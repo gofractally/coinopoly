@@ -9,7 +9,7 @@
       "reason": "Issue CPL, enforce its transfer rule and public ranking, check supported assets and approve individual Wallet transfers."
     },
     "profiles": {
-      "reason": "Show the public profile picture of the player signed in to Home behind their chosen game piece."
+      "reason": "Show public profile pictures behind the pieces of the signed-in player and verified Home opponents."
     },
     "contacts": {
       "reason": "Choose an invitee or review a request to save a player's registered account."

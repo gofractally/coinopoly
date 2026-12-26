@@ -1,10 +1,43 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BOARD, applyAction, createGame, createIpoGame } from '../src/engine.js'
-import { replyToChat } from '../src/banter.js'
+import { addressesCharacter, replyToChat } from '../src/banter.js'
+import { founders } from '../src/founders.js'
 
 const game=(rounds=12,options={})=>createGame(['You','Bot'],rounds,options)
 const ask=(text,state,options={})=>replyToChat({text,state,seat:1,profile:{nick:'Vitalik'},...options})
+
+test('each portrait has a sourced milestone and a distinct offline voice',()=>{
+  const s=game()
+  assert.equal(founders.length,17)
+  assert.equal(new Set(founders.map(f=>f.nick)).size,founders.length)
+  for(const f of founders){
+    assert.ok(Number.isInteger(f.year) && f.entry && f.bio && f.coin && f.full)
+    assert.ok(f.sources.length && f.sources.every(src=>src.label && new URL(src.url).protocol==='https:'))
+  }
+  for(const text of ['Hello!', 'Tell me a joke', 'Hmm.']){
+    const lines=founders.map(profile=>ask(text,s,{profile}))
+    assert.equal(new Set(lines).size,founders.length)
+    assert.ok(!lines.includes(ask(text,s,{profile:{nick:'Unknown'}})))
+  }
+})
+
+test('addressing a character distinguishes the two Gavins and avoids matching ordinary words',()=>{
+  const recipients=text=>founders.filter(f=>addressesCharacter(text,f)).map(f=>f.nick)
+  for(const f of founders){
+    assert.deepEqual(recipients('@'+f.nick.toLowerCase()+', hello!'),[f.nick])
+    assert.deepEqual(recipients('Hi '+f.full),[f.nick])
+  }
+  assert.deepEqual(recipients('How do I get back to the Moon?'),[])
+  assert.deepEqual(recipients('Hey Gavin, it’s your turn!'),['Gavin'])
+  assert.deepEqual(recipients('Gavin Wood, how do I make an offer?'),['Gav'])
+  assert.deepEqual(recipients('Who goes next, Andresen?'),['Gavin'])
+  assert.deepEqual(recipients('Can we trade, Wood?'),['Gav'])
+  assert.deepEqual(recipients('Your turn, Pieter.'),['sipa'])
+  assert.deepEqual(recipients('What do you think, Olaoluwa?'),['roasbeef'])
+  assert.deepEqual(recipients('Obi, any offers?'),['Obi'])
+  assert.deepEqual(recipients('Has anyone seen my mobile?'),[])
+})
 
 test('banter refers to the enhanced board, historical decks, and Rocket flight',()=>{
   const s=game()

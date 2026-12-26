@@ -1,3 +1,4 @@
+import { lastPrice, priceText } from './share-prices.js'
 import { tradeEditor, legs } from './trade.js'
 import { learnedBot } from './learned.js'
 import { hasHomeAI, homeModels, homeOpponent, modelTerms, onHomeAccountChange } from './home-ai.js'
@@ -26,7 +27,7 @@ import { groupInvites } from './mesh.js'
 import { table as groupTable } from './table.js'
 import { createPower, verifyPower } from './power.js'
 import { invitations, validAccount } from './invitations.js'
-import { myIcon, setPlayerIcon } from './player-icon.js'
+import { seatIcon, setPlayerIcon } from './player-icon.js'
 import { createSocial } from './social.js'
 import {
   anteText,
@@ -43,6 +44,7 @@ import {
   auctionAsk, auctionCanBid, botAuctionBid,
   mortgageValue, redeemCost,
   BOARD,
+  PIECES as pieces,
   GROUPS,
   isAsset,
   botAction,
@@ -113,7 +115,6 @@ let page = '',
   working = false,
   fast = false,
   mute = false
-const pieces = ['Lambo', 'Anon', 'Doge', 'Rocket', 'Whale', 'Bull', 'Bear', 'Pizza']
 let piece = 0
 let setupMode = 'solo',
   payment = 'practice',
@@ -243,7 +244,7 @@ function playerBadge(i, id, face, size) {
 }
 function avatar(i, size = 54) {
   const f = character(session, i)
-  const face = f ? portrait(f, size) : i === session.me && !watch ? myIcon() : ''
+  const face = f ? portrait(f, size) : seatIcon(session, i, !practiceOnly())
   return playerBadge(i, session.pieces?.[i] ?? i, face, size)
 }
 function castBadge(f, i) {
@@ -671,7 +672,10 @@ function sharesTab() {
       : ''
   let rows =
     section('Ready to list', ready, (t) => '<b class="eligible">Start IPO</b>') +
-    section('Public networks', listed, (t) => sharesOf(s, t.id, me) + '% held')
+    section('Public networks', listed, (t) => {
+      const price = lastPrice(s,t.id)
+      return sharesOf(s, t.id, me) + '% held' + (price != null ? ' · ◈ ' + priceText(price) + '/sh' : '')
+    })
   if (!listed.length && !ready.length)
     rows += `<div class="ipo-note">${I('chart-pie', 20)}<div><strong>Unlock an IPO</strong><p>Operate a complete color set and stake at least one node on each network.</p></div></div>`
   rows += section('Private networks', rest, (t) => `${developed(t, me)} of 3 built`)
@@ -740,6 +744,7 @@ function equityPanel(t, d, can) {
   }
   const payouts = splitShares(view, id, rent(view, id))
   return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>100 shares issued</b><small>1% per share</small></div>
+ ${lastPrice(view,id) != null ? row('Last trade per share', '◈ ' + priceText(lastPrice(view,id))) : ''}
  ${allocationBar(d.shares)}
  <div class="dividend labels"><span>Holder</span><span>Shares</span><span>Rent split</span></div>
  ${d.shares.map((q, i) => (q ? `<div class="dividend"><strong><i style="background:${colors[i]}"></i>${name(i)}</strong><b>${q}</b>${money(payouts[i])}</div>` : '')).join('')}
@@ -1111,6 +1116,7 @@ function replace(s, models, strategy = s.tournament ? 'learned' : 'offline') {
     lobby.close()
     lobby = null
   }
+  board.clearTrades()
   session = s
   if (s.local && !watch) banter = tableBanter(s,models,strategy==='ai' && !!$('#live-banter')?.checked,i=>opponents[i]?.active)
   unread=false
@@ -1223,6 +1229,7 @@ function changed(s, event) {
           tab = 'shares'
         }
         draw()
+        board.trades(view, watch ? -1 : s.me)
         if (view.phase === 'over') {
           if (s.local) await s.exit()
           else settlement()
@@ -1661,12 +1668,15 @@ function help() {
  <h4>Issue and trade shares</h4>
  <p>Operate all three networks of a color and build at least one node on each. In Shares, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The issuer cannot bid.</p>
  <p>A successful IPO creates exactly 100 shares. You keep the unsold shares and receive the winning bid. Selling even one share pauses construction across the set. Existing buildings stay. You can unstake or sell an individual network if you own it outright. Use the Shares tab to buy back shares.</p>
+ <p>Green shows shares bought and red shows shares sold. Other seats see the side that initiated the trade. The price is the last cash trade per share. A package swap leaves that price unchanged.</p>
  <p>Rent and final liquidation go to shareholders in proportion to their holdings. Whole credits left over go to the largest fractional remainders. You keep your own share of rent when you visit. If you run short, the bank can automatically buy assets you own outright.</p>
  <h4>Chance and Community</h4>
  <p>Chance holds ${view.order?'ten':'nine'} cards. Community holds nine. The year and headline come from crypto history. The result affects your game credits and position. Every player can replay the draw from the signed rolls.</p>
  ${deckButton(decks[0], 'Browse both decks')}
  <h4>Special spaces</h4>
  <p>The Moon is a safe stop. The Rocket to the Moon card flies you straight there, with no mining reward. The SEC sends you to Cold Storage. So can Exchange Freeze${view.order?" and Lose Keys":""}. Pay 25 to leave or roll an even total. An odd total costs one move. Pass or land on Block Reward to find a block and mine up to 45 credits from bank surplus.</p>
+ <h4>Player pictures</h4>
+ <p>Named seats show their public Profiles picture or their Psibase robot. Guest nicknames use a silhouette. Robots are based on <a href="https://robohash.org/" target="_blank" rel="noopener noreferrer">Robohash Classic by Zikri Kader</a>, redrawn as vectors with changes and new parts under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
  <h4>3D camera</h4>
  <p>Drag to orbit. Scroll or pinch to zoom. Shift-drag or move two fingers to pan. Reset view returns to the table. The angle button toggles overhead view. When WebGL 2 is unavailable, a 2D version of the same game opens.</p>
  ${
@@ -1995,7 +2005,10 @@ const peerCallbacks = {
   verifyPower,
   onChange: changed,
   createSocial: (pc, s, send) =>
-    createSocial(pc, s, send, { notice: toast, changed: () => refreshSocial(s) }),
+    createSocial(pc, s, send, {
+      notice: toast, changed: () => refreshSocial(s),
+      badge: i => playerBadge(i, s.pieces[i], seatIcon(s, i, !practiceOnly()), 34),
+    }),
 }
 async function joinInvite() {
   const offer = incoming
@@ -2296,7 +2309,7 @@ function newTable(mode = 'solo') {
  <p id="learned-note" hidden>Trained on 1,412 games played by three AI strategies. Runs entirely on this device.</p>
  <h4>Choose your rivals</h4>
  <div id="lineup"></div>
- <p class="clock-help">Fictional characters. Open a bio to meet the founder behind each one.</p>
+ <p class="clock-help">Tap a portrait to browse all rivals. Open a bio for the story behind each character.</p>
  <div id="ai-picker" hidden>
  <div id="seat-choices"></div>
  <button id="ai-refresh" type="button" class="quiet">Share models</button>
@@ -2583,7 +2596,7 @@ function drawRoom(l) {
         : l.checkedIn[i]
           ? 'Ready'
           : 'Connected'
-      return `<div class="room-player" style="--player:${colors[i]}">${playerBadge(i, p, i === mine ? myIcon() : '', 46)}<div><b>${html(n)}</b>${i === mine ? '<em>You</em>' : ''}<small>${i === 0 ? 'Host' : 'Guest'} · ${pieces[p]}</small></div><span class="${l.checkedIn[i] || l.accepted[i] ? 'green' : ''}">${status}</span></div>`
+      return `<div class="room-player" style="--player:${colors[i]}">${playerBadge(i, p, seatIcon(l, i, !practiceOnly()), 46)}<div><b>${html(n)}</b>${i === mine ? '<em>You</em>' : ''}<small>${i === 0 ? 'Host' : 'Guest'} · ${pieces[p]}</small></div><span class="${l.checkedIn[i] || l.accepted[i] ? 'green' : ''}">${status}</span></div>`
     })
     .join('')
   const action = agreed

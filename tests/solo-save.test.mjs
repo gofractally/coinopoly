@@ -45,7 +45,7 @@ test(
   async (t) => {
     const { chromium } = await import(process.env.PLAYWRIGHT_MODULE)
     const server = http.createServer(async (req, res) => {
-      if (!/^\/(protocol|receipts|engine|bot-history|market|events|network|solo-save)\.js$/.test(req.url))
+      if (!/^\/(protocol|receipts|engine|bot-history|share-prices|market|events|network|solo-save)\.js$/.test(req.url))
         return res.end('<!doctype html><title>Offline practice</title>')
       res.setHeader('Content-Type', 'application/javascript')
       res.end(await readFile(new URL('../src' + req.url, import.meta.url)))
@@ -131,6 +131,32 @@ test(
     })
     assert.equal((await verifyProof(final, ipo.bundle.proof.session)).final, true)
     assert.equal(await reload(), null)
+
+    // Recreate the signed opening of an old four-seat save. Display the
+    // lowest unused model but preserve ID 7 through reload and new moves.
+    await page.evaluate(async () => {
+      const { initial, signProof } = await import('/receipts.js')
+      const { openSolo } = await import('/solo-save.js')
+      const game = await api.practice({ autoSave: true, names: ['You', 'A', 'B', 'C'], piece: 6 })
+      game.close()
+      const slot = await openSolo()
+      const { bundle, seats } = await slot.read()
+      bundle.meta.pieces[0] = 7
+      const { proof } = await initial(bundle.meta)
+      proof.signatures = await Promise.all(seats.map(seat => signProof(seat.sign, proof)))
+      bundle.history[0].signatures = proof.signatures
+      bundle.proof = proof
+      await slot.write(bundle, seats)
+      slot.close()
+    })
+    const restored = await reload()
+    assert.deepEqual(restored.bundle.meta.pieces, [7, 0, 1, 2])
+    assert.deepEqual(await page.evaluate(() => s.pieces), [3, 0, 1, 2])
+    await page.evaluate(() => s.play({ type: 'roll' }))
+    const continued = await reload()
+    assert.deepEqual(continued.bundle.meta.pieces, [7, 0, 1, 2])
+    assert.deepEqual(await verifyProof(continued.bundle), continued.bundle.proof)
+    await page.evaluate(() => s.close())
 
     // Tamper directly with copies kept in this isolated browser profile.
     const rejected = await page.evaluate(async () => {

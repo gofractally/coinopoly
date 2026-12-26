@@ -1,3 +1,4 @@
+import { priceText } from './share-prices.js'
 import { lunarMap } from './lunar.js'
 // Original vector textures. Coordinates are in the local surface's design units.
 import { BOARD, GROUPS } from './engine.js'
@@ -404,7 +405,7 @@ export function coin(c, t, x, y, r) {
   }
   c.restore()
 }
-export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
+export function tileArt(id, tile, players, W = 260, H = 212, markers = true, price) {
   const t = BOARD[id],
     c = canvas(W, H, 1.6),
     center = W / 2,
@@ -461,7 +462,7 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
     coin(c, t, center, H * 0.285, 42.5 * size)
     text(c, '#' + t.rank, W * 0.17, H * 0.194, 24 * size, tint, 'Space', 700)
     text(c, t.name, center, H * 0.63, (t.name.length >= 10 ? 27 : 31) * size, '#fff', 'Body', 800)
-    const cost = owner ? players[tile.owner].name.slice(0, 8) : '◈ ' + t.price
+    const cost = price != null ? '◈ ' + priceText(price) + '/sh' : owner ? players[tile.owner].name.slice(0, 8) : '◈ ' + t.price
     text(c, cost, center, H * 0.82, 28 * size, owner || '#d7d7f4')
     if (tile.shares && owner) {
       let x = 40
