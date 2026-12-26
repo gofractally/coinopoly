@@ -1,5 +1,6 @@
 // The standalone practice bundle imports the game without this Home adapter.
 import { registerHomeAI } from '../src/home-ai.js'
+import { chatSync } from '../src/chat-sync.js'
 import { clientPlugin } from '@psibase/common-lib'
 import { lobbyQuery } from './generated/lobby.pql'
 import { checkedIdentity, tokenId, walletToken } from '../src/accounts.js'
@@ -42,6 +43,10 @@ type Methods = {
   refund_seat: Request<{ id: string }>
   post_lobby: Request<{ text: string }>
   list_game: Request<{ code: string; seats: number }>
+  settings_allowed: { args: { user: string }; result: boolean }
+  settings_request: { args: { user: string }; result: boolean }
+  settings_read: { args: { user: string }; result: { id: string; bytes: string } | null }
+  settings_write: { args: { user: string; bytes: string; was: string | null }; result: boolean }
   ai_status: Request<Record<string, never>>
   ai_models: Request<Record<string, never>>
   ai_move: Request<{ provider: string; model: string; connection: string; actor: number; board: string }>
@@ -74,6 +79,18 @@ type Methods = {
 
 const plugin = clientPlugin<Methods, Record<string, never>>()
 registerHomeAI(plugin)
+void chatSync.attach(plugin)
+// Catch up on another device's edits when returning to Home. Re-reading
+// a matching document never schedules a write or requests a new grant.
+if (chatSync.managed) {
+  const refresh = () => {
+    if (!document.hidden && navigator.onLine) void chatSync.refresh()
+  }
+  window.addEventListener('online', refresh)
+  window.addEventListener('focus', refresh)
+  document.addEventListener('visibilitychange', refresh)
+  window.setInterval(refresh, 60_000)
+}
 const bridge = {
   async lobby() {
     return JSON.parse(await plugin.call('lobby', {}))

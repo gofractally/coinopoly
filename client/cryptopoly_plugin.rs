@@ -26,6 +26,63 @@ mod contacts {
     }
 }
 
+// The pinned SDK exposes the Files plugin without its client crate.
+// Keep the field and variant order of Ipfs/client-plugin/api/src/apps.rs.
+mod files {
+    use cryptopoly_client_api::SettingsFile;
+    use psibase_client_plugin::{Remote, Result};
+    use psio::{JsonText, PsszPack, PsszUnpack, ToPsszSchema};
+
+    pub const PATH: &str = "chat-settings";
+    pub const TIER: u8 = 0;
+    pub const LIMIT: usize = 128 * 1024;
+
+    #[derive(Clone, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
+    pub struct Usage {
+        pub granted: bool,
+        pub quota: u64,
+        pub used: u64,
+    }
+    #[derive(Clone, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
+    pub enum WriteIf {
+        Written([u8; 36]),
+        Changed(Option<[u8; 36]>),
+    }
+    psibase_client_plugin::interface! {
+        pub trait Api = "ipfs.apps" {
+            fn app_usage(tier: u8) -> Usage;
+            fn app_request(tier: u8, bytes: u64) -> Usage;
+            fn app_file(path: String) -> Option<SettingsFile>;
+            fn app_write_if(path: String, bytes: Vec<u8>, was: Option<[u8; 36]>) -> WriteIf;
+        }
+    }
+    pub fn folder() -> api::Proxy<Remote> {
+        api::Proxy(Remote::new("ipfs").timeout(0))
+    }
+    pub async fn allowed(user: &str) -> Result<bool> {
+        super::unchanged(user)?;
+        let usage = folder().app_usage(TIER).await?;
+        super::unchanged(user)?;
+        Ok(usage.granted)
+    }
+
+    // Files are public. Catch accidentally unsealed writes at this boundary.
+    // Only the Vault can check authenticity and the binding to this account,
+    // network, app and name when the view opens the file.
+    pub fn sealed(bytes: &[u8]) -> bool {
+        if bytes.len() > LIMIT {
+            return false;
+        }
+        let Some((nonce, data)) = std::str::from_utf8(bytes).ok()
+            .and_then(|s| s.strip_prefix(r#"{"v":1,"alg":"A256GCM","nonce":""#))
+            .and_then(|s| s.strip_suffix(r#""}"#))
+            .and_then(|s| s.split_once(r#"","data":""#))
+        else { return false };
+        nonce.len() == 24 && data.len() >= 32 && data.len() % 2 == 0
+            && nonce.bytes().chain(data.bytes()).all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
+}
+
 psio_pql_macros::pql_query! {
     mod snapshot,
     schema = "api/node.bin",
@@ -502,6 +559,39 @@ impl ApiHandler for Game {
     async fn lobby(&self) -> Result<String> {
         own()?;
         Ok(psio::to_json(&read_lobby().await?))
+    }
+    async fn settings_allowed(&self, user: String) -> Result<bool> {
+        files::allowed(&user).await
+    }
+    async fn settings_request(&self, user: String) -> Result<bool> {
+        unchanged(&user)?;
+        let grant = files::folder().app_request(files::TIER, files::LIMIT as u64).await?;
+        unchanged(&user)?;
+        Ok(grant.granted)
+    }
+    async fn settings_read(&self, user: String) -> Result<Option<api::SettingsFile>> {
+        unchanged(&user)?;
+        let file = files::folder().app_file(files::PATH.into()).await?;
+        unchanged(&user)?;
+        if file.as_ref().is_some_and(|f| f.bytes.len() > files::LIMIT) {
+            return Err(Error::new("Chat settings exceed 128 KiB"));
+        }
+        Ok(file)
+    }
+    async fn settings_write(
+        &self, user: String, bytes: Vec<u8>, was: Option<[u8; 36]>,
+    ) -> Result<bool> {
+        unchanged(&user)?;
+        if !files::sealed(&bytes) {
+            return Err(Error::new("Expected Vault-sealed chat settings of at most 128 KiB"));
+        }
+        // Never initiate a permission prompt during an automatic save.
+        if !files::allowed(&user).await? {
+            return Err(Error::new("Enable chat settings sync in Files first"));
+        }
+        let result = files::folder().app_write_if(files::PATH.into(), bytes, was).await?;
+        unchanged(&user)?;
+        Ok(matches!(result, files::WriteIf::Written(_)))
     }
     async fn stake(&self, id: String) -> Result<String> {
         own()?;

@@ -14,6 +14,9 @@
     "contacts": {
       "reason": "Choose an invitee or review a request to save a player's registered account."
     },
+    "ipfs": {
+      "reason": "With permission, sync Vault-encrypted chat settings across devices in your Cryptopoly folder in Files."
+    },
     "transact": {
       "reason": "Check the ante against the preceding transfer in the same transaction."
     },

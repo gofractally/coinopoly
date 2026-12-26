@@ -11,7 +11,7 @@ assert(sdk && release && aiFile, 'Pass the SDK, compiled game directory and AI p
 const { ClientHost, createTableStore, memoryBackend, memoryOutside, memorySubscribed } =
   await sdkImport(sdk, 'sdk/live-host.mjs')
 // Confirm that both the application view and the package disclose the
-// optional AI dependency, even in an SDK without a provider catalog.
+// optional AI and Files dependencies, even without their plugins loaded.
 const { readTree } = await sdkImport(sdk, 'host.mjs')
 const { projectInfo, applicationGroups } = await sdkImport(sdk, 'app-view.mjs')
 const { apiCatalog } = await sdkImport(sdk, 'account-api.mjs')
@@ -28,6 +28,12 @@ const app = JSON.parse(await readFile(resolve(release, 'psibase.json'), 'utf8'))
 assert.equal(app.dependencies.ai.reason, listed.reason)
 assert.match(listed.reason, /optional/i)
 console.log('PsiDE dependencies and release list @ai for optional AI features.')
+const filesApp = rows.find((r) => r.name === 'ipfs')
+assert(filesApp?.explicit)
+assert.equal(group.find((r) => r.name === 'ipfs')?.reason, filesApp.reason)
+assert.equal(app.dependencies.ipfs.reason, filesApp.reason)
+assert.match(filesApp.reason, /Vault-encrypted chat settings/)
+console.log('PsiDE and release list @ipfs for optional encrypted settings sync.')
 
 const compile = async (file) => WebAssembly.compile(await readFile(file))
 const supervisor = await compile(resolve(sdk, 'sdk/supervisor.wasm'))
@@ -79,6 +85,23 @@ function page(app) {
 
 try {
   const game = page('cryptopoly')
+  // The Files plugin is deliberately absent. Account and envelope checks
+  // must reject these calls locally, without consulting Files or the Vault.
+  for (const method of ['settings_allowed', 'settings_request', 'settings_read', 'settings_write']) {
+    const payload = method === 'settings_write' ? {bytes:'00', was:null} : {}
+    await assert.rejects(game.call(method, {user:'bob', ...payload}), /account changed/i)
+  }
+  const envelope = {v:1, alg:'A256GCM', nonce:'aa'.repeat(12), data:'01'.repeat(16)}
+  for (const invalid of [
+    {}, {model:'local'}, {...envelope, nonce:'ff'}, {...envelope, data:'bad'},
+    {...envelope, data:'zz'.repeat(16)}, {...envelope, text:'unexpected'},
+    {...envelope, data:'01'.repeat(65536)},
+  ]) {
+    const bytes = Buffer.from(JSON.stringify(invalid)).toString('hex')
+    await assert.rejects(game.call('settings_write', {user, bytes, was:null}), /Vault-sealed/)
+  }
+  assert.equal(prompts.length, 0)
+  console.log('Settings methods reject other accounts, plaintext, malformed envelopes and oversized writes.')
   // An empty SDK session has no saved credentials. Exercise the same public
   // plugin boundary used by the live game, without simulating the old relay.
   for (const method of ['ai_status', 'ai_models']) {
