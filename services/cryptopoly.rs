@@ -1340,7 +1340,7 @@ pub mod service {
     }
 
     /// @action submit
-    /// @brief Verify a unanimous checkpoint. A closing proof settles immediately. Only newer evidence extends a dispute.
+    /// @brief Verify a unanimous checkpoint. Newer evidence resets confirmations and opens a fresh five-minute window. A closing proof settles immediately.
     /// @param session SHA-256 digest of all session terms.
     /// @param sequence Monotonically increasing action number.
     /// @param hash Hash of the signed game state and its history.
@@ -1362,8 +1362,12 @@ pub mod service {
         open(&room, now);
         let i = seat(&room);
         let n = room.accounts.len();
+        // A signed genesis may start a dispute on a fresh table. Once a
+        // claim exists, even an unsigned opening at zero, only an actual
+        // successor can replace it or restart the clock.
         check(
-            sequence > room.sequence || (room.hash.is_empty() && room.status == "active"),
+            sequence > room.sequence
+                || (room.status == "active" && room.hash.is_empty() && room.sequence == 0),
             "Stale or conflicting checkpoint",
         );
         check(
@@ -1400,7 +1404,9 @@ pub mod service {
             room.responded = mask(n);
             settle(&mut room);
         } else {
-            room.responded |= 1 << i;
+            // A signature on a game move does not acknowledge a later
+            // settlement claim. Only its submitter has confirmed this one.
+            room.responded = 1 << i;
             room.status = "disputed".into();
             room.deadline = until(now);
         }
@@ -1408,9 +1414,9 @@ pub mod service {
     }
 
     /// @action respond
-    /// @brief Open a dispute or preserve eligibility. This never extends an existing deadline.
+    /// @brief Open a dispute at equal starting balances before any checkpoint has been submitted.
     /// @param session The table ID.
-    /// @auth Only a seated player may respond for that account.
+    /// @auth Only a seated player may open a dispute. Use confirm to acknowledge an existing claim.
     #[action]
     fn respond(session: String) {
         let now = time();
@@ -1418,16 +1424,43 @@ pub mod service {
         open(&room, now);
         let bit = 1 << seat(&room);
         check(room.responded & bit == 0, "Already responded");
+        check(
+            room.status == "active" && room.sequence == 0 && room.hash.is_empty()
+                && room.balances.iter().all(|b| *b == START_CREDITS),
+            "Confirm the current claim by sequence and hash",
+        );
+        room.responded = bit;
+        room.status = "disputed".into();
+        room.deadline = until(now);
+        save(room);
+    }
+
+    /// @action confirm
+    /// @brief Acknowledge exactly the displayed settlement claim without changing its deadline.
+    /// @param session The funded game session.
+    /// @param sequence Current disputed action number. The starting claim is zero.
+    /// @param hash Exact current state hash, or empty for an unsigned starting claim.
+    /// @auth Each seated account must acknowledge the current claim before the deadline to share in its payout.
+    #[action]
+    fn confirm(session: String, sequence: u32, hash: String) {
+        let now = time();
+        let mut room = load(&session);
+        open(&room, now);
+        let bit = 1 << seat(&room);
+        check(room.status == "disputed", "No claim to confirm");
+        check(
+            sequence == room.sequence && hash == room.hash,
+            "Stale or conflicting claim",
+        );
+        check(room.responded & bit == 0, "Already confirmed this claim");
         room.responded |= bit;
-        if room.status == "active" {
-            room.status = "disputed".into();
-            room.deadline = until(now);
-        }
+        // Even unanimous acknowledgments must leave the full opportunity
+        // for later signed evidence. Only an explicit signed exit closes early.
         save(room);
     }
 
     /// @action finalize
-    /// @brief Determine allocations once 300 seconds have elapsed without newer evidence.
+    /// @brief After 300 seconds without newer evidence, allocate the pot among seats that confirmed this claim.
     /// @param session The table ID.
     /// @auth Anyone can finalize. The recipients come from the funded roster.
     #[action]

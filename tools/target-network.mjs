@@ -172,7 +172,7 @@ files.set(
     '# Network build review\n\n' +
       warning +
       publicLobbyNotice +
-      'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, submit a new unanimous certificate or respond before the chain deadline. A newer valid checkpoint resets the five-minute deadline. Nonresponding seats forfeit their entire share. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n' +
+      'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, confirm the current claim or submit a later unanimous checkpoint. Each replacement clears prior confirmations and starts a new five-minute window. Only the submitter is immediately confirmed. Unconfirmed seats at expiry are marked abandoned and forfeit their shares. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n' +
       mining,
   ),
 )

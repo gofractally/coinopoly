@@ -48,7 +48,10 @@ interface! {
         fn attest(session:String, hash:String, balances:Vec<u32>, rolls:Vec<String>, windows:Vec<u32>, nonces:Vec<String>, signatures:Vec<String>) -> String;
         fn join(network:String, accounts:Vec<String>, token:u32, ante:u64, keys:Vec<String>, commitments:Vec<String>, nonce:String) -> String;
         fn submit(session:String, sequence:u32, hash:String, balances:Vec<u32>, closing:bool, signatures:Vec<String>) -> String;
+        /// Open a dispute at the initial balances before any claim exists.
         fn respond(session:String) -> String;
+        /// Confirm the exact disputed claim reviewed by this player.
+        fn confirm(session:String, sequence:u32, hash:String) -> String;
         fn finalize(session:String) -> String;
         fn cancel(session:String) -> String;
         fn claim(session:String) -> String;

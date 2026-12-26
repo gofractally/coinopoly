@@ -6,6 +6,8 @@ import { portfolio } from './portfolio.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
 import { paidOptions, paidTable } from './paid-table.js'
+import { claimReview } from './claim-review.js'
+import './claim-review.css'
 import './public-lobby.css'
 import { learnedBot } from './learned.js'
 import { hasHomeAI, homeModels, homeOpponent, modelTerms, onHomeAccountChange } from './home-ai.js'
@@ -1813,7 +1815,7 @@ function help() {
  <p>Everyone chooses Ready up before confirming the terms. Text chat stays on the table. Join voice shares your mic only when a peer joins. Use Mute to pause or Leave voice to release the mic. Connection codes are available for standalone practice.</p>
  <h4>Settlement</h4>
  <p>Game credits are separate from the ante. In a normal finish, properties sell automatically. Early exits use cash on hand. Trade shares and sell any remaining holdings first to realize their value. All players sign the closing state to split the entire pot in proportion to final balances.</p>
- <p>In a dispute, submit or acknowledge the latest state before the five-minute deadline. Newer evidence restarts the timer. A player who never responds forfeits their share.</p>
+ <p>In a dispute, confirm the submitted balances or submit a newer checkpoint. Every replacement resets confirmations and starts a new five-minute window. Unconfirmed seats at expiry are abandoned and lose their shares.</p>
  <p>Solo and WebRTC practice use simulated tokens. ${TEST_NETWORK ? 'The PsiDE sandbox uses disposable test tokens.' : 'A live wallet table uses real funds and spending requires wallet approval.'}</p>`
  }
  ${btn('tiles', 'Explore all 40 spaces', 'layout-grid', 'wide')}${btn('close', 'Back to game', 'arrow-right', 'primary wide')}`,
@@ -2769,7 +2771,7 @@ function drawRoom(l) {
       <details class="terms-detail"><summary>Table ID and verification</summary>
         ${row('Players', l.names.map(html).join(' · '))}${l.funded ? row('Account IDs', l.terms.accounts.map(html).join(' · ')) + row('Network', short(CHAIN_ID)) + row('Minimum units', html(l.terms.ante)) : ''}
         <code class="hash">${[l.sessionId, ...l.terms.commitments].map(html).join('<br>')}</code>
-        <p>${named ? 'Account and device confirmed via Home.' : 'Names are unverified. Compare IDs with your opponent.'} Every device signed this connection. Wallet games give you five minutes to respond to a dispute.</p></details>
+        <p>${named ? 'Account and device confirmed via Home.' : 'Names are unverified. Compare IDs with your opponent.'} Every device signed this connection. A replacement claim clears confirmations and gives everyone five minutes to review it again.</p></details>
         <div id="roomControls"></div></div>
       <section class="room-social"><div class="chathead"><b>${I('messages-square', 18)} Table chat</b>${contactButton(l)}</div><div id="waitingChat"></div></section></div>`,
     )
@@ -2903,6 +2905,12 @@ function updateClock() {
   node.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0')
   const b = $('[data-do="finalize"]') || $('[data-do="cancel"]')
   if (b) b.disabled = secs > 0
+  if(session.funded && session.room?.status==='disputed') {
+    if(secs===0 && node.dataset.running==='yes' && page==='exit') {
+      node.dataset.running='done'
+      settlement()
+    } else if(secs>0) node.dataset.running='yes'
+  }
 }
 function settlement() {
   if (session.earn) return rewardSettlement()
@@ -2947,7 +2955,10 @@ function settlement() {
       row('Lobby time left', '<span id="countdown"></span>') +
       btn('cancel', 'Cancel lobby', 'clock', 'wide')
   } else {
-    content +=
+    const review = paid && ['disputed','settled'].includes(room?.status)
+      ? claimReview(s,{html,btn,format:units=>formatUnits(units,s.asset?.precision??(s.token==='PSI'?4:0))})
+      : ''
+    content += review ||
       `<div class="pay-header"><span>Player</span><span>Cash</span><span>${settled ? 'Payout' : 'Estimate'} · ${unit}</span></div>` +
       p.players
         .map(
@@ -2957,21 +2968,17 @@ function settlement() {
         .join('')
     if (settled && paid && room?.status==='settled')
       content += '<p>The full pot follows eligible players’ final cash balances. When every eligible balance is zero, the split is equal. Each player claims their own payout.</p>'
-    if (!settled)
+    if (!settled && !review)
       content += `<p>All funds, including the bank’s share, follow eligible players’ final cash balances. ${p.phase === 'over' ? 'Properties have been sold.' : 'For an early exit, sell your properties first to include their value.'}</p>`
     if (disputed) {
-      content +=
-        row('Time to respond', '<span id="countdown"></span>') +
-        row('Your response', s.responded[s.me] ? 'Recorded' : 'Required') +
-        row('Latest state', '#' + (room?.sequence ?? s.evidence?.sequence ?? 0))
-      content += warn(
-        'A player who does not respond gets zero. Only a newer signed state restarts the five-minute timer. Estimates above assume all respond.',
-      )
-      if (!s.responded[s.me] || s.evidence?.sequence > room?.sequence)
-        content += btn('dispute', 'Submit latest state', 'upload', 'primary wide')
-      content +=
-        btn('evidence', 'Submit saved proof', 'file-check-2', 'wide') +
-        btn('finalize', 'Finalize after deadline', 'clock', 'wide')
+      if(!review) content += row('Time to respond', '<span id="countdown"></span>') +
+        row('Your response',s.responded[s.me]?'Recorded':'Required')
+      if(Date.now()<s.deadline) {
+        if ((!paid && !s.responded[s.me]) || s.evidence?.sequence > room?.sequence)
+          content += btn('dispute',paid?'Submit my newer checkpoint':'Submit latest state','upload','primary wide')
+        content += btn('evidence','Submit saved proof','file-check-2','wide')
+      }
+      content += btn('finalize','Finalize after deadline','clock','wide')
     } else if (!settled && !closing) {
       if ((s.local || s.connected) && !s.recovery && s.evidence) {
         if (vote) content += warn('Waiting for everyone to agree.')
@@ -3621,9 +3628,9 @@ async function command(type, id) {
         'dispute',
         'Start a dispute?',
         warn(
-          'A dispute ends play and opens a five-minute response window. Players who fail to respond forfeit their share.',
+          'A dispute ends play. Each player has five minutes to confirm the current claim. An unconfirmed seat is abandoned and forfeits its share.',
         ) +
-          '<p>Submit the latest signed state now. The timer restarts only for newer evidence. ' +
+          '<p>Your submission counts as your confirmation. A newer checkpoint clears earlier confirmations and restarts the timer. ' +
           (session.funded
             ? 'The ledger enforces the deadline.'
             : 'Practice uses a local timer. Keep this tab open.') +
@@ -3676,7 +3683,14 @@ document.addEventListener('click', async (e) => {
   const was = el.disabled
   el.disabled = true
   try {
-    await command(type, el.dataset.id === undefined ? null : Number(el.dataset.id))
+    if(type==='confirmClaim'){
+      const selected=session
+      // Bind the request to the claim on the clicked button, never to a
+      // fresh snapshot that may have changed in transit.
+      const {session:id,sequence,hash}=el.dataset
+      await selected.confirmClaim(id,Number(sequence),hash)
+      if(session===selected)settlement()
+    } else await command(type, el.dataset.id === undefined ? null : Number(el.dataset.id))
   } catch (e) {
     error(e)
   } finally {

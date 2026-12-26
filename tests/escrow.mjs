@@ -43,6 +43,8 @@ const terms = {
 let session = await termsId(terms)
 const room = async () => (await inspect('alice', session)).room
 const balance = () => lab.snapshot().balances
+const confirm = (actor, { sequence, hash }) =>
+  call(actor, 'confirm', { session, sequence, hash })
 const join = (actor, accept = true) =>
   call(actor, 'join', terms, (row) => {
     assert.equal(row.user, actor)
@@ -93,6 +95,7 @@ try {
   await call('bob', 'submit', proof)
   const settled = await room()
   assert.equal(settled.status, 'settled')
+  await assert.rejects(confirm('alice', proof), /not active/i)
   assert.deepEqual(settled.payouts, ['11250', '8750'])
   await call('alice', 'claim', { session })
   await assert.rejects(call('alice', 'claim', { session }), /nothing/i)
@@ -132,11 +135,25 @@ try {
 
   await startRoom()
   const original = await cert(3, [450, 1350])
+  await assert.rejects(confirm('alice', original), /no claim/i)
   await call('alice', 'submit', original)
   const first = await room()
   assert.equal(first.status, 'disputed')
   assert.equal(first.deadline, Date.now() / 1000 + 300)
   assert.equal(first.responded, 1)
+  assert.deepEqual((await inspect('bob', session)).room, first)
+  assert.equal(first.hash, original.hash)
+  assert.deepEqual(first.balances, original.balances)
+  await assert.rejects(call('bob', 'respond', { session }), /confirm the current claim/i)
+  await assert.rejects(confirm('carol', original), /participant/i)
+  await assert.rejects(confirm('alice', original), /already/i)
+  await assert.rejects(confirm('bob', { ...original, hash: random() }), /changed|stale|match/i)
+  await assert.rejects(confirm('bob', { ...original, sequence: 4 }), /changed|stale|match/i)
+  assert.deepEqual(await room(), first)
+  await confirm('bob', first)
+  assert.deepEqual(await room(), { ...first, responded: 3 })
+  await assert.rejects(confirm('bob', first), /already/i)
+  await assert.rejects(call('alice', 'finalize', { session }), /not due/i)
   await assert.rejects(call('alice', 'submit', original), /stale/i)
   await assert.rejects(
     call('bob', 'submit', await cert(2, [0, 1350])),
@@ -152,9 +169,14 @@ try {
   await call('bob', 'submit', newer)
   const improved = await room()
   assert.equal(improved.sequence, 5)
-  assert.equal(improved.responded, 3)
+  assert.equal(improved.responded, 2)
   assert.equal(improved.deadline, first.deadline + 299)
+  await assert.rejects(confirm('alice', first), /changed|stale|match/i)
+  await assert.rejects(confirm('alice', { ...newer, hash: first.hash }), /changed|stale|match/i)
+  assert.deepEqual(await room(), improved)
   plus += 299
+  await confirm('alice', improved)
+  assert.deepEqual(await room(), { ...improved, responded: 3 })
   await assert.rejects(call('alice', 'finalize', { session }), /not due/i)
   plus += 1
   await assert.rejects(
@@ -162,6 +184,7 @@ try {
     /closed/i,
   )
   await call('other', 'finalize', { session })
+  await assert.rejects(confirm('alice', improved), /not active/i)
   assert.deepEqual(
     (await room()).payouts,
     calculatePayouts(terms.ante, newer.balances),
@@ -170,20 +193,29 @@ try {
   await call('bob', 'claim', { session })
   assert.equal(balance().alice + balance().bob, 2000000)
   console.log(
-    'Only strictly newer signed evidence extends the 300-second challenge. Late submissions fail.',
+    'Confirmations bind to the displayed sequence and hash. Newer signed evidence resets them and restarts the timer.',
   )
 
   await startRoom()
   await call('bob', 'respond', { session })
   const initial = await room()
   assert.equal(initial.responded, 2)
+  assert.equal(initial.sequence, 0)
+  assert.equal(initial.hash, '')
+  assert.deepEqual(initial.balances, [1000, 1000])
   await assert.rejects(
     call('bob', 'respond', { session }),
     /already responded/i,
   )
-  await assert.rejects(call('carol', 'respond', { session }), /participant/i)
+  await assert.rejects(confirm('carol', initial), /participant/i)
+  await assert.rejects(confirm('alice', { ...initial, hash: random() }), /changed|stale|match/i)
+  await assert.rejects(
+    call('alice', 'submit', await cert(0, [1000, 1000])),
+    /stale/i,
+  )
+  assert.deepEqual(await room(), initial)
   plus += 300
-  await assert.rejects(call('alice', 'respond', { session }), /closed/i)
+  await assert.rejects(confirm('alice', initial), /closed|expired/i)
   await call('alice', 'finalize', { session })
   assert.deepEqual((await room()).payouts, ['0', '20000'])
   await assert.rejects(call('alice', 'claim', { session }), /nothing/i)
@@ -221,9 +253,11 @@ try {
   await call('bob', 'submit', p3)
   const deadline = (await room()).deadline
   plus += 110
-  await call('alice', 'respond', { session })
-  await call('carol', 'respond', { session })
+  await confirm('alice', p3)
+  await confirm('carol', p3)
   assert.equal((await room()).deadline, deadline)
+  assert.equal((await room()).responded, 7)
+  await assert.rejects(call('carol', 'claim', { session }), /not ready/i)
   plus += 190
   await call('carol', 'finalize', { session })
   assert.deepEqual((await room()).payouts, ['4286', '4286', '21428'])
@@ -231,7 +265,7 @@ try {
     await call(actor, 'claim', { session })
   assert.equal(balance().alice + balance().bob + balance().carol, 3000000)
   console.log(
-    'Three seats, equal evidence response without timer reset, largest-remainder payout and total conservation passed.',
+    'Three confirmations left the deadline intact. Largest-remainder payout and total conservation passed.',
   )
   const fourth = await newSeat()
   seats.push(fourth)
@@ -243,7 +277,7 @@ try {
   for (const actor of ['door', 'bob', 'carol', 'alice']) await join(actor)
   const p4 = await cert(13, [1800, 0, 0, 300])
   await call('bob', 'submit', p4)
-  await call('carol', 'respond', { session })
+  await confirm('carol', p4)
   plus += 300
   await call('door', 'finalize', { session })
   assert.deepEqual((await room()).payouts, ['0', '20000', '20000', '0'])
@@ -254,6 +288,34 @@ try {
   console.log(
     'Four-seat certificate and equal shares when every eligible seat has zero cash passed.',
   )
+  terms.nonce = random()
+  session = await termsId(terms)
+  for (const actor of ['door', 'bob', 'carol', 'alice']) await join(actor)
+  const beforeUpdate = await cert(14, [1800, 100, 100, 100])
+  await call('alice', 'submit', beforeUpdate)
+  await confirm('bob', beforeUpdate)
+  await confirm('door', beforeUpdate)
+  assert.equal((await room()).responded, 11)
+  plus += 90
+  const replacement = await cert(15, [1800, 100, 300, 1100])
+  await call('bob', 'submit', replacement)
+  assert.equal((await room()).responded, 2)
+  await confirm('carol', replacement)
+  const current = await room()
+  assert.equal(current.responded, 6)
+  for (const actor of ['bob', 'carol', 'door'])
+    assert.deepEqual((await inspect(actor, session)).room, current)
+  plus += 300
+  await assert.rejects(confirm('door', replacement), /closed|expired/i)
+  await call('other', 'finalize', { session })
+  assert.deepEqual((await room()).payouts, ['0', '10000', '30000', '0'])
+  for (const actor of ['alice', 'door'])
+    await assert.rejects(call(actor, 'claim', { session }), /nothing/i)
+  await call('bob', 'claim', { session })
+  await call('carol', 'claim', { session })
+  const after = balance()
+  assert.equal(after.alice + after.bob + after.carol + after.door, 4000000)
+  console.log('Only players confirming the latest claim shared the pot, weighted by their cash.')
 } finally {
   lab.close()
   Date.now = clock

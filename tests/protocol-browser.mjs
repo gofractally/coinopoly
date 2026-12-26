@@ -50,6 +50,7 @@ async function wallet(actor,method,data) {
     paid++
     return true
   })
+  if (method==='confirm') return lab.call(actor,method,data)
   if (method==='submit') {
     const {final,...proof}=data
     return lab.call(actor,method,{...proof,closing:final})
@@ -68,6 +69,7 @@ async function start(mismatch=false,choices=[4,4]) {
       window.escrow=funded ? Object.fromEntries(
         ['info','join','submit','claim','cancel','respond','finalize'].map(k=>[k,data=>window.wallet(k,data)])
       ) : null
+      if (funded) window.escrow.confirm=(session,sequence,hash)=>window.wallet('confirm',{session,sequence,hash})
       window.s=protocol.peer({name:['Alice','Bob'][i],piece,maxRounds:2,ante:1,escrow:window.escrow},
         {onChange(s,event){ if(event==='error' && !mismatch) console.error(s.status) }})
     },{i,funded:!!lab,mismatch,piece:choices[i]})
@@ -168,9 +170,26 @@ try {
     console.log('Both test wallets claimed their on-chain payouts. No units lost.')
     await start(false,[2,4])
     const genesis=await a.evaluate(()=>s.export())
-    await step()
-    await step()
+    // Interrupt just the return signature. The other seat has the
+    // completed proof, the proposer still holds its previous checkpoint.
+    assert.equal(await a.evaluate(()=>s.state.actor),0)
+    await b.evaluate(()=>{
+      const original=RTCDataChannel.prototype.send
+      RTCDataChannel.prototype.send=function(data){
+        if(typeof data==='string' && JSON.parse(data).type==='ack'){
+          RTCDataChannel.prototype.send=original
+          return
+        }
+        return original.call(this,data)
+      }
+    })
+    await a.evaluate(()=>{ window.pendingRoll=s.play(bot(s.state)).catch(()=>{}) })
+    await b.waitForFunction(()=>s.evidence.sequence===1)
     const latest=await b.evaluate(()=>s.export())
+    assert.equal(await a.evaluate(()=>s.evidence.sequence),0)
+    assert.equal(latest.proof.signatures.length,2)
+    await b.evaluate(()=>protocol.verifyProof(s.export(),s.sessionId))
+    console.log('Dropped return signature. Proposer at #0, second browser holds both valid signatures for #1.')
     const id=genesis.proof.session
     await Promise.all(pages.map(p=>p.evaluate(()=>s.close())))
     await a.evaluate(async bundle=>{
@@ -188,7 +207,11 @@ try {
     const room=await b.evaluate(()=>s.room)
     for (const page of pages) assert.deepEqual(await page.evaluate(()=>s.pieces),[2,4])
     assert.equal(room.sequence,latest.proof.sequence)
-    assert.equal(room.responded,3)
+    assert.equal(room.responded,2)
+    await assert.rejects(a.evaluate(p=>s.confirmClaim(p.session,p.sequence,p.hash),genesis.proof),/claim changed/i)
+    await a.evaluate(p=>s.confirmClaim(p.session,p.sequence,p.hash),latest.proof)
+    assert.equal(await a.evaluate(()=>s.room.responded),3)
+    assert.equal(await a.evaluate(()=>s.room.deadline),room.deadline)
     assert.ok(room.deadline>deadline)
     const state=await a.evaluate(async()=>{
       await s.refresh()

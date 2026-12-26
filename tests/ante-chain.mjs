@@ -186,8 +186,54 @@ try {
   assert.equal(balance().alice, original.alice + 2000)
   assert.equal(balance().bob, original.bob - 2000)
   for (const who of ['alice', 'bob']) assert.deepEqual((await page(who)).myStakes, [])
-  const settled = balance()
   console.log('Two confirmed deposits activated with no second charge, signed close and exact one-time payouts passed.')
+
+  // Confirming a seat at activation does not confirm any settlement claim.
+  // An unsigned opening split and a later signed claim are independent.
+  const disputed = table()
+  await reserve('alice', disputed)
+  await take('bob', disputed)
+  const next = { id: disputed.id, nonce: random() }
+  await activate('alice', next)
+  await activate('bob', next)
+  const game = (await lookup(disputed.id)).session
+  const reviewed = async who => (await ledger(who, game)).room
+  assert.equal((await reviewed('alice')).responded, 0)
+  await call('alice', 'respond', { session: game })
+  const opening = await reviewed('bob')
+  assert.deepEqual(opening.balances, [1000, 1000])
+  assert.equal(opening.responded, 1)
+  const initial = { session: game, sequence: 0, hash: '' }
+  await call('bob', 'confirm', initial)
+  assert.deepEqual(lab.receipts.at(-1).methods, ['cryptopoly.confirm'])
+  assert.deepEqual(await reviewed('alice'), { ...opening, responded: 3 })
+  await assert.rejects(call('alice', 'finalize', { session: game }), /not due/i)
+  now += 60
+  const updated = { session: game, sequence: 3, hash: random(), balances: [1600, 400] }
+  await call('bob', 'submit', {
+    ...updated, closing: false,
+    signatures: await Promise.all(seats.map(s => signProof(s.sign, { ...updated, final: false }))),
+  })
+  const latest = await reviewed('alice')
+  assert.equal(latest.deadline, opening.deadline + 60)
+  assert.equal(latest.responded, 2)
+  assert.deepEqual(latest.balances, updated.balances)
+  assert.equal(latest.hash, updated.hash)
+  assert.deepEqual(await reviewed('bob'), latest)
+  await assert.rejects(call('alice', 'confirm', initial), /stale/i)
+  assert.deepEqual(await reviewed('alice'), latest)
+  now += 300
+  await call('other', 'finalize', { session: game })
+  assert.deepEqual((await reviewed('alice')).payouts, ['0', '20000'])
+  assert.deepEqual((await page('alice')).myStakes, [])
+  assert.equal((await page('bob')).myStakes[0].session, game)
+  await assert.rejects(call('alice', 'claim', { session: game }), /nothing/i)
+  await call('bob', 'claim', { session: game })
+  assert.deepEqual((await page('bob')).myStakes, [])
+  const settled = balance()
+  assert.equal(settled.alice, original.alice - 8000)
+  assert.equal(settled.bob, original.bob + 8000)
+  console.log('Only the latest confirmed claim paid out. Abandoned seats cleared from public game recovery.')
 
   const early = table({ seats: 4 })
   await reserve('alice', early)

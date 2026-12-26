@@ -69,6 +69,7 @@ const methods = new Set([
   'join',
   'submit',
   'respond',
+  'confirm',
   'finalize',
   'claim',
   'cancel',

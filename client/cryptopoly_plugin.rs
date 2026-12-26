@@ -955,6 +955,11 @@ impl ApiHandler for Game {
     async fn respond(&self, session: String) -> Result<String> {
         act("respond", to_pssz(&(session,))).await
     }
+    async fn confirm(&self, session: String, sequence: u32, hash: String) -> Result<String> {
+        // Send exactly what the player reviewed. The ledger rejects this
+        // confirmation if a newer submission arrived in the meantime.
+        act("confirm", to_pssz(&(session, sequence, hash))).await
+    }
     async fn finalize(&self, session: String) -> Result<String> {
         act("finalize", to_pssz(&(session,))).await
     }

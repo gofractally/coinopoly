@@ -1,4 +1,5 @@
-//! Public read-only lookup, keyed by a committed session.
+//! Public read-only lookup, keyed by a committed session. A settlement
+//! claim, its confirmation bitmap and the block time come from one snapshot.
 #[psibase::service(name = "cryptopoly+1", query = "Query")]
 #[allow(non_snake_case)]
 mod service {

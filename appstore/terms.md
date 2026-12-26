@@ -36,7 +36,7 @@ At the scheduled finish, the bank buys back holdings. **An early exit counts onl
 
 - **Public table.** The first deposit opens a listing for up to one hour. Each player pays once. Seats fill in payment order. Any depositor can withdraw before the last seat fills, closing the listing. After the last payment every player has five minutes to confirm the roster and connection. If the game fails to start, each depositor claims their refund in Lobby. A host cannot spend another seat’s deposit.
 - **Private unfilled table.** If a seat stays unpaid for five minutes after the first deposit, cancel the table and claim your deposit.
-- **Dispute.** Submit the latest checkpoint signed by all players or respond on the test ledger before its five-minute deadline. **Missing the deadline forfeits your entire share.** Signing a turn alone does not register a response. A newer signed checkpoint restarts the five minutes. Prior responses still count. After the deadline, finalize the result.
+- **Dispute.** Confirm the displayed claim or submit a newer checkpoint signed by all seats. Submitting counts as your own confirmation. Every newer checkpoint clears previous confirmations and starts another five minutes. **A seat that misses the current deadline is abandoned and forfeits its share.** A turn signature alone does not confirm a settlement. Anyone can finalize at the deadline.
 - **Payout.** Eligible players split the entire pot, including bank funds and forfeitures, in proportion to closing credit balances. If all eligible balances are zero, they split it equally. Each player claims their own allocation.
 
 Save the latest signed proof. A backup can help you settle on the same test ledger. It cannot restore a discarded ledger.
