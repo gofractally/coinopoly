@@ -179,6 +179,11 @@ try {
     if (payment === 'earn' && await a.locator('#powerStatus').getByText('Resume').isVisible()) {
       await a.locator('#powerStatus').getByText(new RegExp((users.length-1)+'/'+(users.length**2)+' proofs')).waitFor({timeout:125000})
       console.log('Verified all other miners while roller was paused')
+      // A first roll onto Chance or Community opens a modal above Resume.
+      // Wait for the signed turn to render, then acknowledge the draw.
+      await a.locator('#decision button:is([data-do=buy],[data-do=end]):enabled').first().waitFor()
+      const card = a.locator('dialog[open] [data-do=close].primary')
+      if (await card.isVisible()) await card.click()
       await click(a, 'pauseWork', '#powerStatus')
     }
   }
