@@ -111,3 +111,27 @@ test('a unanimous historical opening continues on the original board only', asyn
     ['MTGOX', 'KRAKEN', 'BULLISH', 'CB'],
   )
 })
+
+test('only a unanimously signed older opening can restore fixed opening bids',async()=>{
+  const seats=await Promise.all([newSeat(),newSeat()])
+  const meta={
+    terms:{network:'0'.repeat(64),accounts:['1','2'],token:1,ante:'1000',
+      commitments:seats.map(s=>s.commitment),keys:seats.map(s=>s.key),nonce:'0'.repeat(64)},
+    names:['Ana','Bo'],pieces:[0,1],maxRounds:0,openingRoll:true,token:'CREDITS',ante:1000,
+    publicKeys:seats.map(s=>s.raw)
+  }
+  const live=await initial(meta)
+  assert.equal(live.data.state.fallingAsk,true)
+  const old=structuredClone(live)
+  delete old.data.state.fallingAsk
+  old.proof.hash=await sha('cryptopoly/state/v1|'+canonical({
+    session:old.proof.session,sequence:0,previous:null,data:old.data,action:null
+  }))
+  const signatures=await Promise.all(seats.map(s=>signProof(s.sign,old.proof)))
+  old.proof.signatures=signatures
+  const bundle={format:'cryptopoly/v1',meta,history:[{action:null,reveals:[],signatures}],proof:old.proof}
+  const head=await replay(bundle,undefined,{history:true})
+  assert.equal(head.data.state.fallingAsk,undefined)
+  signatures[0]=await signProof(seats[0].sign,live.proof)
+  await assert.rejects(replay(bundle),/signature/)
+})

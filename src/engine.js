@@ -111,6 +111,8 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {hi
   if (openingRoll) {
     state.phase = 'order'
     state.order = []
+    // Signed at genesis. Replayed games without this field keep their original rule.
+    state.fallingAsk = true
     state.openingRolls = names.map(() => [])
     state.doubles = 0
     note(state, 'Roll two dice for turn order. Highest goes first. Tied players roll again.')
@@ -716,8 +718,27 @@ function beginAuction(s) {
   finishIfUncontested(s)
 }
 
+// Bank inventory can be discounted. An IPO reserve belongs to the issuer.
+export function nextNoBidPrice(s) {
+  const a=s.auction
+  return s.fallingAsk && a?.live && a.kind==='asset' && a.bidder<0 && a.price>1
+    ? Math.floor(a.price/2) : 0
+}
+
+function lowerAsk(s) {
+  const price=nextNoBidPrice(s)
+  if (!price) return false
+  s.auction.price=price
+  note(s,'No bids. '+logName(s,s.auction.id)+' now opens at '+price+'.')
+  return true
+}
+
 function finishIfUncontested(s) {
-  if (!s.players.some((_,seat)=>auctionCanBid(s,seat))) settleAuction(s)
+  // Skip an asking price no active player can pay. Every *reachable*
+  // price gets a full window. The loop strictly decreases until one.
+  while (!s.players.some((_,seat)=>auctionCanBid(s,seat))) {
+    if (!lowerAsk(s)) return settleAuction(s)
+  }
 }
 
 function settleAuction(s) {
@@ -1010,7 +1031,8 @@ export function applyAction(state, action, logBoard = BOARD) {
       finishIfUncontested(s)
       break
     case 'closeAuction':
-      settleAuction(s)
+      if (lowerAsk(s)) finishIfUncontested(s)
+      else settleAuction(s)
       break
     case 'bid':
       s.auction.bids++

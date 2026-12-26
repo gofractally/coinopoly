@@ -268,3 +268,49 @@ test('a departed live IPO issuer cannot issue forfeited assets or charge bidders
   assert.equal(s.phase,'roll')
   invariant(s)
 })
+
+test('unbid bank auctions halve repeatedly, switch to raises at the first bid, and stop at one',()=>{
+  const first=act(roll(start(),1,2),'auction')
+  let s=first
+  for(const price of [50,25,12,6,3,1]){
+    assert.equal(auctionAsk(s),price)
+    assert.equal(s.auction.bidder,-1)
+    assert.equal(s.tiles[3].owner,-1)
+    invariant(s)
+    s=act(s,'closeAuction')
+  }
+  assert.equal(s.phase,'end')
+  assert.equal(s.tiles[3].owner,-1)
+  assert.deepEqual(s.players.map(p=>p.balance),[1000,1000,1000])
+  s=act(first,'closeAuction')
+  assert.throws(()=>act(s,'raise',{bidder:1,price:50}),/asking bid/)
+  s=act(s,'raise',{bidder:1,price:25})
+  assert.equal(auctionAsk(s),30)
+  s=act(s,'raise',{bidder:0,price:30})
+  s=act(s,'closeAuction')
+  assert.equal(s.tiles[3].owner,0)
+  assert.equal(s.tiles[3].basis,30)
+  assert.equal(s.players[0].balance,970)
+  invariant(s)
+  const prior=structuredClone(first)
+  delete prior.fallingAsk
+  assert.equal(act(prior,'closeAuction').phase,'end')
+})
+
+test('no-bid fallback skips unaffordable bank prices and never discounts an IPO',()=>{
+  let s=start()
+  for (const [seat,balance] of [[0,1],[1,13],[2,0]]) {
+    s.bank+=s.players[seat].balance-balance
+    s.players[seat].balance=balance
+  }
+  s=act(roll(s,1,2),'auction')
+  assert.equal(auctionAsk(s),12)
+  assert.equal(auctionCanBid(s,1),true)
+  let ipo=open(createIpoGame(names,0,{openingRoll:true}))
+  ipo=act(ipo,'ipo',{id:1,price:30,shares:25})
+  const closed=act(ipo,'closeAuction')
+  assert.equal(closed.auction,null)
+  assert(!closed.tiles[1].shares)
+  assert.equal(closed.tiles[1].owner,0)
+  invariant(closed)
+})

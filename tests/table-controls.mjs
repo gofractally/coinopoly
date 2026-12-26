@@ -61,7 +61,7 @@ async function open() {
     const path=new URL(route.request().url()).pathname.slice(1)
     if (!path) return route.fulfill({
       contentType:'text/html; charset=utf-8',
-      body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><div id="root"></div>',
+      body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="public-lobby.css"><div id="root"></div>',
     })
     if (!/^[\w-]+\.(js|css)$/.test(path)) return route.abort()
     const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')

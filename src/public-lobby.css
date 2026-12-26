@@ -1,4 +1,4 @@
-.nav #hall-open:not([hidden]) {display:flex; align-items:center; position:relative; gap:6px; padding:7px 11px; font-size:13px; min-height:40px; border-radius:12px; background:#153034; border:1px solid #316058; color:#85f6da}
+.nav #hall-open:not([hidden]) {display:flex; width:auto; flex:none; align-items:center; position:relative; gap:6px; padding:7px 11px; font-size:13px; min-height:40px; border-radius:12px; background:#153034; border:1px solid #316058; color:#85f6da}
 #hall-open[hidden], #hall-open em[hidden], #room-copy[hidden] {display:none}
 #hall-open em {position:absolute; top:-5px; right:-5px; border-radius:15px; padding:1px 5px; background:#7effdd; font-style:normal; color:#12252a}
 .lobby-shortcut {color:#8bf1d6; margin:14px 0 6px; background:#153034; border:1px solid #316058}
