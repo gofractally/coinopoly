@@ -1,0 +1,13 @@
+OPLY is a free Coinopoly play token issued by @oply solely to demonstrate Psibase features, including custom transfer rules that block exchange accounts. OPLY has no monetary or redemption value. It gives you no ownership, income, investment rights or claim to a future reward.
+
+Free play. Any eligible player can request 1,000.00 OPLY on demand and repeat the request while supply remains. No purchase, deposit, mining or win is required. You can always play practice games without OPLY. Holding more tokens grants no extra time, access or privileges.
+
+Gifts only. Outside the game, you may give OPLY to another player freely, with nothing expected in return. Never buy, sell, barter or redeem OPLY for money, cryptocurrency, goods, services, credit, discounts or anything else of value. This also applies to selling an account or its keys to transfer a balance.
+
+No markets. Do not list, quote, swap, pool, lend, wrap or pledge OPLY, or send it through an exchange, broker or intermediary. The contract blocks @ex. These rules apply everywhere, including private and off-platform arrangements.
+
+No wagering or prizes. Do not use OPLY for gambling or side bets. Never charge for entry, pay a player to lose, settle a debt, or attach anything of value to a match, result, balance or leaderboard position. Coinopoly may redistribute play tokens. Scores are for recognition only.
+
+Issuer controls. With two decimals, the lifetime issuance limit is 184,467,440,737,095,516.15 OPLY. The issuer can see balances and transfers, freeze or recall tokens and cancel the token, including to prevent misuse. You may lose your balance. There is no buyback or compensation.
+
+Your agreement. Only accept if you can legally agree and use OPLY where you are. Do not bypass these rules through other people, accounts or software. Acceptance is recorded on chain. You may decline and play in practice mode instead.

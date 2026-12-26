@@ -1,3 +1,4 @@
+import { agreeOply, reviewingOply, viewOplyRules } from './oply-terms.js'
 import { icon } from './icons.js'
 import { mark } from './mark.js'
 import { TEST_NETWORK } from './network.js'
@@ -20,12 +21,12 @@ function netAmount(node, player) {
   node.textContent = (units > 0n ? '+' : units < 0n ? '-' : '') + pretty(net.replace(/^-/, ''))
 }
 let active = false
-export const oplyPending = () => active
+export const oplyPending = () => active || reviewingOply()
 export const oplyCard = () => `<section class="oply-card compact" data-free>
- <div class="oply-line">${oplyIcon}<div><strong>Wallet &amp; inbox</strong><small class="oply-note">oply · Two decimals</small></div></div>
+ <div class="oply-line">${oplyIcon}<div><strong>OPLY · Coinopoly</strong><small class="oply-note">oply · Two decimals</small></div><button type="button" class="oply-read" data-oply="rules">Play rules</button></div>
  <div class="oply-faucet" hidden>
   <button type="button" class="wide" data-oply="faucet">Mint 1,000 OPLY free</button>
-  <small>Mint to your inbox as often as you like. No payment or mining required.</small>
+  <small>Free on demand · Gifts only · No cash value or prizes</small>
  </div>
  <button type="button" class="wide" data-oply="collect" hidden></button>
  <span class="oply-result" role="status" aria-live="polite"></span>
@@ -44,7 +45,7 @@ export const rankingPanel = (canEarn) => `<section class="oply-panel">
  <form id="oplySend" hidden>
   <div class="fields"><label>Recipient<input id="recipient" placeholder="@account" autocomplete="off" maxlength="25" required></label>
   <label>Amount in OPLY<input id="transferAmount" placeholder="0.00" inputmode="decimal" maxlength="21" autocomplete="off" required></label></div>
-  <small>Only the recipient can collect this transfer. Sending OPLY to @ex is blocked.</small>
+  <small>Gifts only. Never ask for anything in return. The contract blocks @ex.</small>
   <button type="submit" class="wide primary">Review in Wallet ${icon('arrow-up-right', 16)}</button>
  </form>
  <div class="oply-section"><h3>PoWeR Play standings</h3><button class="quiet" type="button" data-oply="refresh" aria-label="Refresh leaderboard">${icon('refresh-cw', 16)}</button></div>
@@ -129,6 +130,7 @@ export async function mountOply(container, { update, fail, showRanks = false } =
   }
   const action = async (type) => {
     if (active) return
+    if (type === 'rules') return viewOplyRules()
     if (type === 'transfer') {
       form.hidden = !form.hidden
       get('[data-oply="transfer"]').setAttribute('aria-expanded', String(!form.hidden))
@@ -155,6 +157,8 @@ export async function mountOply(container, { update, fail, showRanks = false } =
         return
       }
       if (type === 'faucet') {
+        await agreeOply('Continue to request 1,000 free OPLY.', w)
+        if (!container.isConnected) return
         msg('Minting 1,000 OPLY to your inbox…')
         await w.faucetOply()
         msg('1,000 OPLY added to your inbox. Collect whenever you like.')
@@ -163,7 +167,7 @@ export async function mountOply(container, { update, fail, showRanks = false } =
         msg('')
       } else if (type === 'collect') {
         msg('Check your Wallet to accept OPLY.')
-        await w.acceptOply()
+        await agreeOply('Continue to collect a gift from your inbox.', w)
         if (!container.isConnected) return
         msg('Review the incoming OPLY in Wallet.')
         await w.collectOply()
@@ -174,6 +178,8 @@ export async function mountOply(container, { update, fail, showRanks = false } =
           get('#transferAmount').value,
         )
         if (user === 'ex') throw Error('OPLY cannot be sent to @ex.')
+        await agreeOply('Continue to review this gift.', w)
+        if (!container.isConnected) return
         msg('Check the recipient and amount in Wallet.')
         await w.sendOply(user, amount)
         form.reset()

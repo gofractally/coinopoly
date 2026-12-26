@@ -164,7 +164,13 @@ try {
   })
   await all((p) => p.locator('[data-do=ante]:enabled').waitFor())
   assert.equal(approvals.length, 0)
-  for (const p of pages) await click(p, 'ante')
+  for (const p of pages) {
+    await click(p, 'ante')
+    if (payment === 'earn') {
+      await p.locator('#oply-agree').check()
+      await p.locator('[data-rules=continue]').click()
+    }
+  }
   await all((p) => p.locator('.conversation:visible').waitFor())
   assert.equal(approvals.length, payment === 'sandbox' ? users.length : 0)
   await shot(b, 'playing')

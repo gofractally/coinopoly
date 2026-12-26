@@ -30,6 +30,10 @@ Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 19 Chance and
 - **Game lobby.** Discover open practice games, ask for a seat or send a short room code. Public listings last up to one hour. Posting and listing are public on-chain actions.
 - **Private game.** Invite up to three friends by Home account or choose from Contacts. Chat by text or voice while everyone gets ready. Every player signs each move.
 
+## OPLY is for play only
+
+Review the OPLY play rules and accept in Wallet before requesting tokens. Play practice games without tokens or a Wallet. Give OPLY as a gift only, with nothing in return. No sales, exchange listings, side bets or prizes of value. The issuer can recall, freeze or cancel OPLY.
+
 ## Ranked OPLY
 
 **Ranked OPLY · PoWeR Play** is free to enter. Two to four distinct accounts agree to a fixed number of rounds and opt in after WebRTC verification. Seat order is fixed. There are no opening rolls or bonus turns. Each seat independently searches for a proof on every signed roll, including the other players’ rolls. The game can continue while proofs are pending.

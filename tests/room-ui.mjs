@@ -251,6 +251,10 @@ try {
   assert.equal(approvals.length, 0)
   await click(a, 'ante')
   await click(b, 'ante')
+  if (oply) await both(async p => {
+    await p.locator('#oply-agree').check()
+    await p.locator('[data-rules=continue]').click()
+  })
   await both((p) => p.locator('dialog').waitFor({ state: 'hidden' }))
   await both((p) => p.locator('.conversation:visible').waitFor())
   await checkProfiles('#seats .seat')

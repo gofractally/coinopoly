@@ -8,6 +8,8 @@
         "canReceive",
         "createNamed",
         "describe",
+        "getEscrow",
+        "getName",
         "getNamed",
         "getToken",
         "setIcon",

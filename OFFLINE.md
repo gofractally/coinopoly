@@ -1,6 +1,6 @@
 # Play in Home
 
-[Open the local Home preview](http://home.alice.localhost:4918/@oply/) in Chrome. When the server is stopped, put **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** and run the command on a Mac with Node.js 22.13 or newer. The preview uses disposable accounts and a test ledger. Nothing here transfers real tokens or mines real PSI.
+[Open the local Home preview](http://home.alice.localhost:4920/@oply/) in Chrome. When the server is stopped, put **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** and run the command on a Mac with Node.js 22.13 or newer. The preview uses disposable accounts and a test ledger. Nothing here transfers real tokens or mines real PSI.
 
 ## Set up this device
 

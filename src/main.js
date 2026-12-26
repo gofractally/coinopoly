@@ -44,6 +44,7 @@ import './landing.css'
 import { welcome, choice, gameModes } from './landing.js'
 import { portraits } from './sprites.js'
 import { openSolo } from './solo-save.js'
+import { agreeOply } from './oply-terms.js'
 import { oplyIcon, oplyCard, oplyPending, mountOply, rankingPanel } from './oply.js'
 import { mark } from './mark.js'
 import { groupInvites } from './mesh.js'
@@ -4058,8 +4059,14 @@ async function command(type, id) {
       return
     case 'connect':
       return lobby.connect(await expandManual($('#answer').value))
-    case 'ante':
-      return lobby.funded ? lobby.fund() : lobby.accept()
+    case 'ante': {
+      const room = lobby
+      if (room.earn || (room.funded && !room.stakeId && isOply(room.asset))) {
+        await agreeOply(room.earn ? 'Continue to join this ranked game.' : 'Continue to review your game deposit.')
+        if (lobby !== room || page !== 'lobby') return
+      }
+      return room.funded ? room.fund() : room.accept()
+    }
     case 'refreshLobby':
       return lobby.refresh()
     case 'backupLobby':

@@ -3,7 +3,8 @@
 import { CHAIN_ID, TEST_NETWORK } from './network.js'
 import { validAccount } from './invitations.js'
 import { random } from './receipts.js'
-import { exactUnits, formatUnits, assetOptions, label } from './rooms.js'
+import { agreeOply } from './oply-terms.js'
+import { isOply, exactUnits, formatUnits, assetOptions, label } from './rooms.js'
 import { tokenId } from './accounts.js'
 import { icon } from './icons.js'
 
@@ -229,6 +230,7 @@ export function anteLobby({root, me, wallet, html, available, canSeat, write, re
     notice('Review the request in Wallet.')
     try {
       await write(async()=>{
+        if (!refund && isOply(token)) await agreeOply('Continue to review your game deposit.', wallet)
         const row=create?original:await fresh(id)
         if(!create) {
           put(row)

@@ -50,4 +50,4 @@ Serve the exact binary `ui/message-schema` at `/message-schema`. Home validates 
 | `verify`, `verified` | One correlated 64-bit call ID, challenge and confirmation |
 | `signal` | A 32-byte invitation ID, fragment index and count, 12-byte IV, encrypted description and 16-byte tag |
 
-**Local preview.** Use a distinct disposable profile in each window of the [Home preview](http://home.alice.localhost:4918/@oply/). All windows must share the same local server. These identities confer no live account access. A local URL points to the device on which it is opened. For play between computers, use [LAN practice](OFFLINE.md#local-games-for-24-people).
+**Local preview.** Use a distinct disposable profile in each window of the [Home preview](http://home.alice.localhost:4920/@oply/). All windows must share the same local server. These identities confer no live account access. A local URL points to the device on which it is opened. For play between computers, use [LAN practice](OFFLINE.md#local-games-for-24-people).

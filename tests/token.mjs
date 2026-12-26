@@ -247,12 +247,20 @@ const move = (from, to, units, flags = 0) =>
 // The preceding wallet-funded game has a signed result and two withdrawals,
 // but no PoWeR Play completion certificate.
 assert.deepEqual(await ranked(), [])
-tx('bob', faucetOply, faucetOply, openOply, openOply)
+// Neither absence of the token nor opening it counts as native acceptance.
+const mustAccept = /Accept OPLY terms first/i
+assert.throws(() => tx('bob', faucetOply), mustAccept)
+tx('bob', openOply, openOply)
+assert.throws(() => tx('bob', faucetOply), mustAccept)
 if (boot.accounts.ex) assert.throws(() => tx('ex', faucetOply), /@ex/i)
+tx('bob', oply('accept'), faucetOply, faucetOply)
 assert.equal(balance('bob', 4), 0, 'Free OPLY is held in the beneficiary inbox')
-tx('bob', oply('accept'), move(box('bob'), name('bob'), 200000))
+tx('bob', move(box('bob'), name('bob'), 200000))
 assert.equal(balance('bob', 4), 200000)
-tx('bob', oply('burn', { amount: { value: 200000 }, memo: 'Retire faucet tokens' }))
+// A gift can arrive before acceptance. It cannot authorize a new mint.
+tx('bob', move(name('bob'), box('alice'), 100))
+assert.throws(() => tx('alice', faucetOply), mustAccept)
+tx('bob', oply('burn', { amount: { value: 199900 }, memo: 'Retire faucet tokens' }))
 assert.equal(balance('bob', 4), 0)
 assert.deepEqual(await ranked(), [])
 assert.throws(() => tx('alice', call('onTransfer')), /Only Tokens/)
@@ -288,6 +296,11 @@ const attest = (cert) =>
   )
 const claim = action('claim', pack(true, [c.session]))
 const winner = action('winners', pack(true, [c.session]))
+assert.throws(() => tx('alice', enroll), mustAccept)
+tx('alice', oply('accept'), move(box('alice'), name('alice'), 100))
+assert.equal(balance('alice', 4), 100, 'Gift remains collectible after acceptance')
+tx('alice', oply('burn', { amount: { value: 100 }, memo: 'Retire gift' }))
+assert.equal(balance('alice', 4), 0)
 tx('alice', enroll)
 assert.throws(() => tx('alice', attest(c)), /enroll/)
 assert.throws(() => tx('alice', claim), /ready/)
@@ -326,7 +339,6 @@ const scores = [
 assert.deepEqual(await ranked(), scores)
 tx('alice', attest(c))
 assert.deepEqual(await ranked(), scores)
-tx('alice', oply('accept'))
 for (const [i, u] of users.entries()) tx(u, claim, move(box(u), name(u), c.balances[i] * 100))
 const check = async (alice, bob) => {
   assert.deepEqual(users.map((u) => balance(u, 4)), [alice, bob])
@@ -338,12 +350,14 @@ await check(100000, 80000)
 tx('bob', move(box('bob'), name('bob'), 20000))
 await check(100000, 100000)
 // Reject @ex regardless of where the account appears, even on same-beneficiary transfers.
-for (const target of [
+for (const endpoint of [
   name('ex'),
   { ...name('alice'), trustee: 'ex', kind: 17 },
   box('ex'),
-])
-  assert.throws(() => tx('alice', move(name('alice'), target, 1)), /@ex/i)
+]) {
+  assert.throws(() => tx('alice', move(name('alice'), endpoint, 1)), /to @ex/i)
+  assert.throws(() => tx('alice', move(endpoint, name('alice'), 1)), /from @ex/i)
+}
 // The hook always delegates native checks to Tokens. Reject an unauthorized debit,
 // and roll back even an earlier successful movement in the same transaction.
 assert.throws(
@@ -395,5 +409,5 @@ tx('alice', token('setProxies', { token_id: 5, proxies: 1 }))
 assert.throws(() => tx('alice', prepare(5)), /proxied/i)
 await check(0, 199000)
 console.log(
-  'Native OPLY faucet, @ex block, atomic net scores, replay, transfers, burn and strict non-OPLY policy passed.',
+  'Native OPLY acceptance, pre-acceptance gifts, faucet, two-way @ex block, atomic net scores, replay, transfers, burn and strict non-OPLY policy passed.',
 )
