@@ -1,0 +1,330 @@
+import {validAccount} from './invitations.js'
+import {random} from './receipts.js'
+
+// A room reference addresses the host. It confers no authority to play,
+// transfer funds, auto-join or choose a network.
+const codePattern=/^[0-9a-f]{12}$/
+export function roomRef(value,home) {
+  let raw=String(value).trim()
+  if (raw.startsWith(home+'#invite=')) raw=raw.slice(home.length+8)
+  const match=/^([a-z0-9-]{1,24})\.([0-9a-f]{12})$/.exec(raw)
+  if (!match || !validAccount(match[1])) throw Error('Paste a code such as alice.0123456789ab or a link from this network.')
+  return {host:match[1],code:match[2],ref:raw}
+}
+const remaining=until=>Math.max(0,Math.ceil((until-Date.now())/1000))
+const time=seconds=>Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s'
+
+export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,accountChanged,manual}) {
+  const me=inbox?.account
+  const home=/^cryptopoly\./.test(location.host)
+    ? location.protocol+'//home.'+location.host.slice(11)+'/@cryptopoly/'
+    : location.origin+location.pathname
+  let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0
+  let games=[],messages=[],source='',waitingUntil=0,waitingFor=''
+  const requests=new Map(), selected=new Set()
+  const $=selector=>root?.querySelector(selector)
+  const active=()=>root?.isConnected
+  const current=()=>me && window.cryptopolyDock?.account===me
+  const publicOK=()=>current() && wallet?.lobby && navigator.onLine
+  const ownRef=()=>me+'.'+table.code
+  const link=()=>home+'#invite='+ownRef()
+  const pwaLink=()=> 'web+psibase://cryptopoly/invite/'+ownRef()+'?network='+encodeURIComponent(new URL(home).host)
+  const button=(action,label,disabled=false)=>'<button type="button" data-hall="'+action+'"'+(disabled?' disabled':'')+'>'+label+'</button>'
+  const status=text=>{ if(active()) $('#room-notice').textContent=text }
+  const copy=async text=>{
+    try { await navigator.clipboard.writeText(text); status('Copied to clipboard.') }
+    catch {
+      const field=$('#room-copy')
+      field.hidden=false
+      field.value=text
+      field.select()
+      status('Select and copy this text.')
+    }
+  }
+  function dispose() {
+    clearInterval(timer)
+    timer=undefined
+    stop?.()
+    stop=undefined
+    following=false
+    root=null
+  }
+  function release(){
+    table=null
+    requests.clear()
+    selected.clear()
+    accountChanged(0)
+  }
+  function updateRequests() {
+    for(const [user,until] of requests) {
+      if(remaining(until)) continue
+      requests.delete(user)
+      selected.delete(user)
+    }
+    accountChanged(requests.size)
+    if(!active() || !table) return
+    const node=$('#room-guests')
+    if(!node) return
+    const people=Array.from(requests.keys()).map(user=>'<label><input type="checkbox" value="'+html(user)+'" '+
+      (selected.has(user)?'checked':'')+'><b>@'+html(user)+'</b></label>').join('')
+    const need=table.seats-1
+    const content=people ? '<div class="guest-picks">'+people+'</div>'+button('start','Invite selected · '+selected.size+'/'+need,writing||selected.size!==need) :
+      '<small>Waiting for seat requests…</small>'
+    if(node.dataset.snapshot!==content) { node.innerHTML=content; node.dataset.snapshot=content }
+  }
+  function paintHost() {
+    if (!active()) return
+    const own=games.find(x=>x.host===me)
+    const host=$('#room-host')
+    if(!table) {
+      host.innerHTML=own ? '<b>Listed as @'+html(me)+'</b><small>Return to this room to receive requests here.</small>'+
+        button('recover','Reopen room')+button('unlist','Remove listing',writing) :
+        '<div class="hall-row"><select id="room-seats" aria-label="Table seats"><option value="2">2 players</option><option value="3">3 players</option><option value="4">4 players</option></select>'+
+        button('create','Create room',!canPlay()||!current())+'</div><small>Practice game · No stake. Choose who gets a seat.</small>'
+      return
+    }
+    host.innerHTML='<div class="hall-row"><b>'+table.seats+' players · '+(table.listed?'Listed':'By link')+'</b><time id="room-expiry"></time></div>'+
+      '<code id="own-room">'+html(ownRef())+'</code><div class="hall-row">'+button('share','Share invite')+button('copy','Copy code')+'</div>'+
+      (typeof navigator.registerProtocolHandler==='function' && home.startsWith('https://') ?
+        '<details><summary>Desktop PWA link</summary><small>For installed Home on Chrome or Edge. Use Share invite for iPhone.</small>'+button('protocol','Copy PWA link')+'</details>':'')+
+      '<div id="room-guests"></div><div class="hall-row">'+
+      (table.listed?'':button('list','List publicly',writing||!publicOK()))+button('close',table.listed?'Unlist & close':'Close room',writing)+'</div>'+
+      '<small>Keep this app open. '+(table.listed?'Starting removes the public listing.':'Only share with players you want to hear from.')+'</small>'
+    $('#room-expiry').textContent=time(remaining(table.until))
+    updateRequests()
+  }
+  function paintJoin(){
+    if(!active())return
+    const preview=$('#room-preview')
+    const wait=remaining(waitingUntil)
+    if(wait && waitingFor) {
+      preview.innerHTML='<small>Request sent to @'+html(waitingFor)+'. Wait here for an invitation.</small>'+button('withdraw','Stop waiting')
+    } else if(pending) {
+      preview.innerHTML='<b>Practice with @'+html(pending.host)+'</b><code>'+html(pending.ref)+'</code>'+
+        '<div class="hall-row">'+button('request','Request seat',!canPlay()||!current()||!!table||pending.host===me)+button('copy-in','Copy room code')+'</div>'+
+        '<small>In the installed app, open Lobby and paste this code. You review the invitation before joining.</small>'
+    } else preview.replaceChildren()
+  }
+  function paintGames(){
+    if(!active())return
+    const all=games.filter(g=>g.host!==me && remaining(g.until)>0)
+    $('#game-count').textContent=String(all.length)
+    const target=$('#open-games')
+    const content=all.map(g=>'<div class="hall-game"><div><b>@'+html(g.host)+'</b><small>Practice · '+g.seats+' players · <time data-until="'+g.until+'">'+time(remaining(g.until))+'</time></small></div>'+
+      '<button data-hall="join" data-code="'+html(g.host+'.'+g.code)+'" '+(!canPlay()||!!table||remaining(waitingUntil)?'disabled':'')+'>Join</button></div>').join('') ||
+      '<small>'+(source || 'No open games. Create a room to start one.')+'</small>'
+    target.innerHTML=content
+  }
+  function acceptSnapshot(data){
+    if(!active() || !current() || !Array.isArray(data?.games) || !Array.isArray(data?.messages))return
+    const prev=games.find(g=>g.host===me)?.code
+    games=data.games.filter(g=>g && validAccount(g.host) && codePattern.test(g.code) && [2,3,4].includes(g.seats) && Number(g.expiresIn)>0)
+      .map(g=>({...g,until:Date.now()+1000*Math.min(300,Number(g.expiresIn))}))
+    source=''
+    paintGames()
+    if(!table && prev!==games.find(g=>g.host===me)?.code)paintHost()
+    messages=data.messages
+    const feed=$('#hall-feed')
+    const result=messages.filter(m=>m && validAccount(m.from) && typeof m.text==='string').map(m=>
+      '<p><b class="'+(m.from===me?'mine':'')+'">@'+html(m.from)+'</b> <bdi>'+html(m.text)+'</bdi></p>').join('') ||
+      '<div class="lobby-empty"><b>Welcome to the lobby</b><small>Say hello or ask who wants to play.</small></div>'
+    if(feed.snapshot!==result) {
+      const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<30
+      feed.innerHTML=result
+      feed.snapshot=result
+      if(follow)feed.scrollTop=feed.scrollHeight
+    }
+    $('#hall-status').textContent=following?'Live':'Connected'
+  }
+  async function read(){
+    if (loading || !publicOK() || !active() || document.hidden) return
+    const view=root
+    loading=true
+    lastRead=Date.now()
+    try {
+      const data=await wallet.lobby()
+      if(view===root) acceptSnapshot(data)
+    } catch {
+      if(view!==root || !active())return
+      source='Public games unavailable. Use a room code.'
+      $('#hall-status').textContent='Reconnecting'
+      paintGames()
+    } finally { loading=false }
+  }
+  function tick(){
+    if(!active())return dispose()
+    if(!current() && me) { release(); status('The active account changed. Reopen Cryptopoly.'); return dispose() }
+    if(table && !writing && remaining(table.until)===0){
+      release()
+      games=games.filter(g=>g.host!==me)
+      paintHost()
+      paintGames()
+      status('Your room expired. Create a new one to keep playing.')
+    }
+    if(table && $('#room-expiry')) $('#room-expiry').textContent=time(remaining(table.until))
+    if(waitingFor && remaining(waitingUntil)===0){
+      waitingFor=''
+      paintJoin()
+      paintGames()
+      status('No reply. Check the code and ask the host to keep the app open.')
+    }
+    for(const el of root.querySelectorAll('[data-until]')){
+      const left=remaining(Number(el.dataset.until))
+      if(!left) {paintGames();break}
+      el.textContent=time(left)
+    }
+    updateRequests()
+    if(!following && Date.now()-lastRead>=5000)void read()
+  }
+  async function write(fn) {
+    if(writing || !publicOK()) throw Error('Connect through Home to use the public lobby.')
+    writing=true
+    status('Waiting for the account to approve…')
+    try {
+      await fn()
+      status('Saved to the public lobby.')
+    } finally { writing=false }
+    if(active())void read()
+  }
+  async function unlist(){
+    if(table?.listed || games.some(g=>g.host===me)){
+      await write(()=>wallet.listGame('',0))
+      games=games.filter(g=>g.host!==me)
+    }
+    release()
+    paintHost()
+    paintGames()
+  }
+  async function act(action,el){
+    if(writing)throw Error('Finish the pending lobby action first.')
+    if(action==='copy-in') return copy(pending.ref)
+    if(!current())throw Error('Sign in to Psibase to request a seat.')
+    if(action==='post'){
+      const field=$('#hall-message'), text=field.value.trim()
+      if(!text || new TextEncoder().encode(text).length>240)throw Error('Write a message of up to 240 UTF-8 bytes.')
+      await write(()=>wallet.postLobby(text))
+      if(field.value.trim()===text)field.value=''
+      field.focus()
+      return
+    }
+    if(action==='refresh') return read()
+    if(action==='manual')return manual()
+    if(!canPlay())throw Error('Finish your current table before joining or hosting another.')
+    if(table && !remaining(table.until) && !['unlist','close'].includes(action))throw Error('Room expired. Create another room.')
+    if(action==='create'||action==='recover'){
+      const own=action==='recover'&&games.find(g=>g.host===me && remaining(g.until))
+      if(action==='recover'&&!own)throw Error('The room has expired.')
+      table=own?{...own,listed:true}:{code:random().slice(0,12),seats:Number($('#room-seats').value),until:Date.now()+300000,listed:false}
+      paintHost()
+    } else if(action==='list'){
+      const t=table
+      await write(()=>wallet.listGame(t.code,t.seats))
+      t.listed=true
+      t.until=Date.now()+300000
+      paintHost()
+    } else if(action==='close'||action==='unlist') {
+      await unlist()
+    } else if(action==='start'){
+      updateRequests()
+      if(!table || selected.size!==table.seats-1 || !remaining(table.until))throw Error('Check the selected players.')
+      const players=[...selected]
+      await unlist()
+      if(active() && canPlay())await play(players)
+    } else if(action==='copy')return copy(ownRef())
+    else if(action==='protocol')return copy(pwaLink())
+    else if(action==='share') {
+      const url=link()
+      if(navigator.share) {
+        try {await navigator.share({title:'Join my Cryptopoly table',text:'Cryptopoly · '+ownRef(),url});return}
+        catch(e){if(e.name==='AbortError')return}
+      }
+      return copy(url)
+    } else if(action==='withdraw') {
+      waitingUntil=0
+      waitingFor=''
+      pending=null
+      paintJoin()
+    } else if(['request','join','code'].includes(action)){
+      if(table)throw Error('Close your own room to join another.')
+      if(remaining(waitingUntil))throw Error('You already requested a seat.')
+      pending=roomRef(action==='code'?$('#join-code').value:action==='join'?el.dataset.code:pending.ref,home)
+      if(pending.host===me)throw Error('This is your own room.')
+      await inbox.requestSeat(pending.host,pending.code)
+      waitingFor=pending.host
+      waitingUntil=Date.now()+90000
+      paintJoin()
+      status('Seat requested. The host chooses who to invite.')
+    }
+    paintGames()
+  }
+  function open(){
+    dispose()
+    if(table && !remaining(table.until)) release()
+    modal('hall','Game lobby','<div id="public-hall">'+
+      '<div class="hall-grid"><div class="hall-browser"><section><div class="hall-row"><h3>Open games <em id="game-count">0</em></h3>'+button('refresh','Refresh')+'</div>'+
+      '<div id="open-games"></div></section>'+
+      '<section><h3>Join by code</h3><div class="hall-row"><input id="join-code" placeholder="Host.code or invite link" aria-label="Room code" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">'+button('code','Join',!current()||!canPlay())+'</div><div id="room-preview"></div></section>'+
+      '<section><h3>Host a room</h3><div id="room-host"></div></section></div>'+
+      '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status"></small></div>'+
+      '<div id="hall-feed" role="log" aria-label="Public chat" aria-live="polite"></div>'+
+      '<div class="hall-row"><input id="hall-message" aria-label="Public message" placeholder="Message everyone…" maxlength="240" autocomplete="off" '+(!publicOK()?'disabled':'')+'>'+button('post','Post',!publicOK())+'</div>'+
+      '<small>Posts and public listings are on-chain transactions visible to everyone. A listing lasts five minutes. The chain retains history. Keep private details in table chat.</small></section></div>'+
+      '<input hidden id="room-copy" aria-label="Copy invite" readonly><div id="room-notice" role="status"></div>'+
+      button('manual','Manual connection options')+'</div>')
+    root=document.getElementById('public-hall')
+    $('#hall-status').textContent=publicOK()?'Connecting':'Sign in to Home'
+    root.addEventListener('click',async e=>{
+      const b=e.target.closest('button[data-hall]')
+      if(!b || b.disabled)return
+      b.disabled=true
+      try{await act(b.dataset.hall,b)}catch(e){status(e.message)}finally{b.disabled=false}
+    })
+    root.addEventListener('change',e=>{
+      const field=e.target
+      if(!field.closest('#room-guests') || !table)return
+      if(field.checked && selected.size<table.seats-1)selected.add(field.value)
+      else {selected.delete(field.value);field.checked=false}
+      updateRequests()
+    })
+    root.addEventListener('keydown',e=>{
+      if(e.key==='Enter'&&!e.isComposing){
+        if(e.target.id==='hall-message')$('[data-hall=post]').click()
+        if(e.target.id==='join-code')$('[data-hall=code]').click()
+      }
+    })
+    paintHost()
+    paintJoin()
+    source=publicOK()?'Loading the table list…':'Sign in through Home for public games.'
+    paintGames()
+    timer=setInterval(tick,1000)
+    if(publicOK()) {
+      void read()
+      if(wallet.watchLobby) {
+        const owner=root
+        try {
+          stop=wallet.watchLobby((data,live)=>{
+            if(root===owner){following=!!live;acceptSnapshot(data)}
+          },()=>{if(root===owner)following=false})
+        } catch { following=false }
+      }
+    }
+    if(pending) $('#room-preview').scrollIntoView({block:'nearest'})
+  }
+  function route(path) {
+    const match=/^\/?(?:\?[^#]*)?#invite=([^#?&]+)$/.exec(path)
+    if(!match)return
+    try{pending=roomRef(match[1],home)}catch{return notify('Invalid room code.')}
+    if(location.hash.startsWith('#invite='))history.replaceState(history.state,'',location.pathname+location.search)
+    if (canPlay())open()
+    else notify('Invite saved. Open Lobby when you finish this game.')
+  }
+  return {open,route,dispose,
+    expects(host){return host===waitingFor && remaining(waitingUntil)>0},
+    invited(){waitingFor='';waitingUntil=0;pending=null},
+    request(user,code,expires){
+      if(!current() || !table || !remaining(table.until) || code!==table.code || requests.size>=12 || !canPlay())return
+      requests.set(user,Math.min(table.until,expires))
+      updateRequests()
+      if(!active())notify('@'+user+' requests a seat. Open Lobby to review.')
+    }}
+}

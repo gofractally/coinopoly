@@ -2,6 +2,16 @@
 
 Cryptopoly uses Home's authenticated `dock.peer` service, the same introduction mechanism used by Chat. Messages are scoped to Cryptopoly. No Chat thread, persistent Chat keys or public matchmaking service is involved. Home routes invitations and encrypted connection descriptions. The browsers exchange game actions, messages, work proofs and optional audio through WebRTC.
 
+## Game lobby and short invitations
+
+Choose **Lobby** in Home. Create a two-, three- or four-seat practice room. **Share invite** uses a normal Home HTTPS link. **Copy code** gives you just the host and a 12-digit hexadecimal room ID, for example `alice.0123456789ab`. On iPhone you can paste the code into **Lobby → Join by code** in the installed app. If you are already signed in on that network in Safari, request a seat there. The optional desktop handler uses `web+psibase://cryptopoly/invite/alice.0123456789ab` on supported installations.
+
+Opening a link previews the host. Requesting a seat sends the host an authenticated message through Home. The host selects guests, then each player sees an ordinary invitation and can review the terms before connecting. Keep the host app open. A listing or private link expires after five minutes. A seat request expires after 90 seconds. Provider reachability and Home contact settings still apply.
+
+Only **List publicly**, removing a listing and **Post** write to the public lobby. The host removes a public listing before inviting selected players. Earlier posts and listings stay in chain history even after the public query drops them. The feed shows the last 64 messages, with one post per account every three seconds and at most 240 UTF-8 bytes per post. Private table messages remain peer-to-peer.
+
+Use **Manual connection options** for a direct exchange without a signed-in host. Manual and LAN codes use compressed CP2 and CPLAN2 when available. Older CP1 and CPLAN1 codes still work. Those codes carry connection details and should be shared privately.
+
 ## Joining a private table
 
 1. The host addresses **one to three other accounts**. Each invitation expires after 90 seconds. It includes the public table terms, destination or group roster, invitation ID, expiry and an ephemeral public key. All invited group members can see who else is invited.

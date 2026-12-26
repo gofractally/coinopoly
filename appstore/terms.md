@@ -22,6 +22,10 @@ Home remembers successful login names and confirmed role paths for offline displ
 
 The illustrations and character replies are fictional. Built-in and tournament opponents work locally. If you choose a shared model, Home can send the model game rules, positions, actions, moves and play history. Model chat requires its own opt-in and can send the responding character’s name, position and your message. Keep personal information out of chat. Your provider may charge for requests. An unavailable model can fall back to local play.
 
+## Public game lobby
+
+Posting, listing and removing a listing are public transactions. Your account and message or listing appear on the chain. Listings expire after five minutes and the feed shows up to 64 recent messages. Older records remain in chain history. Do not post private details. A room link lets someone ask you for an invitation. Review the players and terms before joining.
+
 ## Private tables
 
 A direct connection can reveal network details to other players. Voice chat requires microphone access. Chat and voice stay out of the signed game record. The test ledger exposes account IDs, stakes and settlement details. Keep invitation codes and backups private.

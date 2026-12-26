@@ -3,6 +3,45 @@
 mod power;
 #[psibase::service_tables]
 pub mod tables {
+    #[table(name = "ListingTable", index = 5)]
+    #[derive(Debug, Clone, psio::PsszPack, psio::PsszUnpack, psio::PsszView,
+             psio::ToPsszSchema, psio::JsonText, psio::Serde)]
+    pub struct Listing {
+        pub host: u64,
+        pub code: String,
+        pub seats: u8,
+        pub expires: u32,
+    }
+    impl Listing {
+        #[primary_key]
+        fn pk(&self) -> u64 {
+            self.host
+        }
+        #[secondary_key(1)]
+        fn by_expiry(&self) -> (u32, u64) {
+            (self.expires, self.host)
+        }
+    }
+
+    #[table(name = "LobbyMessageTable", index = 6)]
+    #[derive(Debug, Clone, psio::PsszPack, psio::PsszUnpack, psio::PsszView,
+             psio::ToPsszSchema, psio::JsonText, psio::Serde)]
+    pub struct LobbyMessage {
+        pub id: u64,
+        pub author: u64,
+        pub time: u32,
+        pub text: String,
+    }
+    impl LobbyMessage {
+        #[primary_key]
+        fn pk(&self) -> u64 {
+            self.id
+        }
+        #[secondary_key(1)]
+        fn by_author(&self) -> (u64, u64) {
+            (self.author, self.id)
+        }
+    }
     // Primary key makes each balance change a direct lookup. Ordering by
     // complemented total and then account makes ties unique and deterministic.
     #[table(name = "LeaderTable", index = 1)]
@@ -170,7 +209,7 @@ pub mod service {
     use cryptopoly_core::{
         active_round, block, memo, native_installed, session_id, Ui, ALLOWED_NETWORK, APP,
         CPL_INBOX, CPL_UNITS, EX, GAME_BITS, NATIVE_POWER, PSIDE_FIXTURE, PWP, START_CREDITS,
-        WINDOW, WORK_BATCH,
+        LOBBY_CAPACITY, LOBBY_POST_BYTES, LOBBY_SECONDS, WINDOW, WORK_BATCH,
     };
     use psibase::services::tokens::{Address, Kind, Proxies, Terms, TokenSettings, TransferFlags};
     use psibase::services::{
@@ -207,6 +246,70 @@ pub mod service {
     fn until(now: u32) -> u32 {
         now.checked_add(WINDOW)
             .unwrap_or_else(|| abort_message("Time out of range"))
+    }
+    /// Advertise a practice table for five minutes. Zero seats and an empty
+    /// code withdraw your own listing. This action has no escrow authority.
+    #[action]
+    fn listGame(code: String, seats: u8) {
+        let now = time();
+        let host = get_sender().value;
+        check(host != 0, "Sign in to list a game");
+        let table = ListingTable::read_write();
+        let previous = table.get_index_pk().get(&host);
+        let retry = previous.as_ref().map_or(0, |row| {
+            if row.seats == 0 {
+                row.expires
+            } else {
+                row.expires.saturating_sub(LOBBY_SECONDS - 10)
+            }
+        });
+        if seats == 0 && code.is_empty() {
+            check(previous.is_some_and(|r| r.seats != 0), "No listed game");
+            // Unlisting is immediate. Hold only the remaining cooldown.
+            if retry > now {
+                table.put(&Listing { host, code, seats, expires: retry }).unwrap();
+            } else {
+                table.erase(&host);
+            }
+        } else {
+            check((2..=4).contains(&seats) && lower_hex(&code, 6), "Invalid practice table");
+            check(now >= retry, "Wait 10 seconds between listings");
+            if previous.is_none() {
+                let oldest = table.get_index_by_expiry().iter().next();
+                if let Some(row) = oldest.filter(|r| r.expires <= now) {
+                    table.erase(&row.host);
+                } else {
+                    check(table.get_index_pk().iter().take(LOBBY_CAPACITY).count() < LOBBY_CAPACITY,
+                        "The lobby is full. Try again shortly.");
+                }
+            }
+            let expires = now.checked_add(LOBBY_SECONDS).unwrap_or_else(|| abort_message("Time out of range"));
+            table.put(&Listing { host, code, seats, expires }).unwrap();
+        }
+        Ui::LobbyChanged { time: now }.emit_public();
+    }
+
+    /// Publish a single plain-text line with the authorized account and block time.
+    /// The service retains at most 64 rows. Transaction history is public.
+    #[action]
+    fn postLobby(text: String) {
+        let now = time();
+        let author = get_sender().value;
+        check(author != 0, "Sign in to post");
+        check(text.len() <= LOBBY_POST_BYTES && !text.trim().is_empty()
+            && !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')),
+            "Enter one line of 1 to 240 UTF-8 bytes");
+        let table = LobbyMessageTable::read_write();
+        let last = table.get_index_by_author().range((author, 0)..=(author, u64::MAX)).next_back();
+        check(last.map_or(true, |r| now.saturating_sub(r.time) >= 3), "Wait 3 seconds between lobby posts");
+        let id = table.get_index_pk().iter().next_back().map_or(1, |r| {
+            r.id.checked_add(1).unwrap_or_else(|| abort_message("Message sequence exhausted"))
+        });
+        table.put(&LobbyMessage { id, author, time: now, text: text.trim().to_owned() }).unwrap();
+        if id > LOBBY_CAPACITY as u64 {
+            table.erase(&(id - LOBBY_CAPACITY as u64));
+        }
+        Ui::LobbyChanged { time: now }.emit_public();
     }
     fn load(id: &String) -> Room {
         check(lower_hex(id, 32), "Invalid table ID");

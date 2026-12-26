@@ -206,7 +206,7 @@ try {
   await click(host,'start')
   await find(host,'#signal').waitFor()
   const invitation=await find(host,'#signal').inputValue()
-  assert.match(invitation,/^CP1\./)
+  assert.match(invitation,/^CP2\./)
   await click(guest,'new')
   await click(guest,'mode-join')
   await find(guest,'#name').fill('Guest')

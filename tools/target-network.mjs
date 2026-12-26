@@ -151,6 +151,8 @@ if (native)
   profile.summary =
     'Play multiplayer property games with signed results. Verify PoWer Play work and compete for CPL.'
 json('appstore/profile.json', profile)
+const publicLobbyNotice =
+  'Find practice games in Lobby or share a short room code. Type /help in table chat for trading and turn shortcuts. Public posts and game listings are on-chain transactions. Listings expire after five minutes. Earlier activity remains in chain history. Keep private details in table chat.\n\n'
 const mining = native
   ? '\nPoWer Play is enabled for the reviewed PWP service hash. An enrolled account submits a transaction for each roll. Network resource costs may apply. Only jointly signed completed schedules can earn CPL. CPL beneficiary totals are public. The installer retains the native issuer powers required by Tokens. Any qualifying PoWer Play weight is assigned to the highest finishing accounts after settlement. No PSI payment is guaranteed.\n'
   : ''
@@ -159,6 +161,7 @@ files.set(
   Buffer.from(
     '# Cryptopoly\n\n' +
       warning +
+      publicLobbyNotice +
       'For practice, select a local game. Funded multiplayer requires Home, a peer connection and approval of the stake. Players who fail to respond during a dispute can lose their entire ante.\n' +
       mining,
   ),
@@ -168,6 +171,7 @@ files.set(
   Buffer.from(
     '# Network build review\n\n' +
       warning +
+      publicLobbyNotice +
       'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, submit a new unanimous certificate or respond before the chain deadline. A newer valid checkpoint resets the five-minute deadline. Nonresponding seats forfeit their entire share. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n' +
       mining,
   ),

@@ -1,6 +1,7 @@
 // The standalone practice bundle imports the game without this Home adapter.
 import { registerHomeAI } from '../src/home-ai.js'
 import { clientPlugin } from '@psibase/common-lib'
+import { lobbyQuery } from './generated/lobby.pql'
 import { checkedIdentity, tokenId, walletToken } from '../src/accounts.js'
 
 type Terms = {
@@ -34,6 +35,9 @@ type Share = {
 }
 type Request<T> = { args: T; result: string }
 type Methods = {
+  lobby: Request<Record<string, never>>
+  post_lobby: Request<{ text: string }>
+  list_game: Request<{ code: string; seats: number }>
   ai_status: Request<Record<string, never>>
   ai_models: Request<Record<string, never>>
   ai_move: Request<{ provider: string; model: string; connection: string; actor: number; board: string }>
@@ -65,6 +69,23 @@ type Methods = {
 const plugin = clientPlugin<Methods, Record<string, never>>()
 registerHomeAI(plugin)
 const bridge = {
+  async lobby() {
+    return JSON.parse(await plugin.call('lobby', {}))
+  },
+  postLobby: (text: string) => plugin.call('post_lobby', { text }),
+  listGame: (code: string, seats: number) => plugin.call('list_game', { code, seats }),
+  watchLobby(onUpdate: (snapshot: unknown, followed: boolean) => void, onEnd: (error?: string) => void) {
+    return plugin.live(lobbyQuery.request(), item => {
+      try {
+        const result = lobbyQuery.read(item.answer)
+        if (result.kind !== 'data' || !result.data || result.errors.length)
+          throw Error('The public lobby needs a fresh snapshot.')
+        onUpdate(result.data.lobby, item.followed)
+      } catch (error) {
+        onEnd(String(error))
+      }
+    }, onEnd)
+  },
   async resolve(user: string) {
     const [name, account] = await plugin.call('resolve', { user })
     if (name !== user) throw Error('The registered account has changed.')
