@@ -2,6 +2,12 @@
 
 A free 3D property game for 1–4 players on Psibase. Buy blockchains, collect rent from a rival’s properties, raise cash with an ICO and negotiate over WebRTC. [Read the rules](RULES.md) or [see the App Store listing](appstore/listing.md).
 
+## Run this checkout’s tests
+
+In a version of PsiDE with the **Tests** view, choose **Open from GitHub** and enter **gofractally/coinopoly**. On Mac, choose **Clone with Git**. From the editor, open **Tests**, select this checkout under **Workspace** and choose **Run all**. Choose **Discover** to run an individual suite or case. PsiDE reads [the test manifest](tests/pside.json) and the tests from this checkout. No example bundle or deployment is required.
+
+The suite runs 272 cases from 49 files, including trading, protocol replay and AI. The worker mining and full Chrome storage reload checks still use their separate runners.
+
 ## Build with PsiDE
 
 The repository root is a complete PsiDE project. Open the folder containing `pside.json` in PsiDE or use its GitHub importer with `gofractally/coinopoly`. Choose the matching SDK for this branch and build the project. The game, services, icons, sound code, interface definitions, tests and play rules live here. No parent Psibase source checkout, signing keys or external AI service is needed to build.
