@@ -77,3 +77,23 @@ test('fictional table banter does not echo unrelated prompts or offer financial 
   const history=[{seat:1,text:a}]
   assert.notEqual(ask('Hello!',s,{history}),a)
 })
+
+test('answers use the active route, pairs, featured color, taxes and legacy groups',()=>{
+  const s=game(0,{openingRoll:true})
+  assert.match(ask('Which set is Peercoin in?',s),/Copper.*pair.*Peercoin.*Litecoin/)
+  assert.match(ask('Which assets are in the Cobalt group?',s),/Cobalt.*pair.*Bitcoin Cash.*Bitcoin/)
+  assert.match(ask('How do I stake Hive?',s),/Light blue.*trio.*BitShares.*Hive.*EOS/)
+  assert.match(ask('What is the featured color?',s),/Copper.*50%/)
+  assert.match(ask('How do I list a network?',s),/pair or a trio/)
+  assert.match(ask('How much does gas cost?',s),/75 credits/)
+  s.players[0].balance=357
+  assert.match(ask('What is my income tax?',s),/10%.*100.*36/)
+  s.players[0].balance=2500
+  assert.match(ask('What is my income tax?',s),/would be 100/)
+  assert.match(ask('What is the next space?',s),/Peercoin/)
+  assert.match(ask('What is 2 spaces ahead?',s),/Community/)
+  delete s.route
+  assert.match(ask('Which set is Peercoin in?',s),/all three unencumbered/)
+  assert.match(ask('What is the next space?',s),/BitShares/)
+  assert.match(ask('How much is the gas fee?',s),/earlier board/)
+})

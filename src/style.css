@@ -2240,3 +2240,48 @@ label.chat-permission input {width:18px;height:18px;margin:0;min-height:0;accent
 @media (prefers-reduced-motion:reduce) {
   .share-flash, .share-flash::before { animation:none }
 }
+
+/* The primary action retains its timer. These buttons open a review first. */
+.turn-choices {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: clamp(8px, 1vw, 13px) auto 0;
+  gap: 6px;
+}
+#decision .turn-choices button {
+  font: 700 clamp(13px, calc(var(--field) * .021), 16px) Space, sans-serif;
+  padding: 5px clamp(8px, calc(var(--field) * .018), 14px);
+  min-width: 0;
+  height: clamp(34px, calc(var(--field) * .058), 43px);
+  border: 1px solid #b9a4f45c;
+  border-radius: 11px;
+  background: #23203ff2;
+  box-shadow: 0 3px 0 #0e0a25a8;
+  gap: 6px;
+  white-space: nowrap;
+}
+#decision .turn-choices svg {width:1.15em; height:1.15em; color:#8ef7e1}
+#decision .turn-choices button:hover {background:#3d3266; border-color:#b9a4f4}
+#decision:has(.turn-choices) .turn {margin-bottom:8px; font-size:clamp(13px, calc(var(--field) * .024), 18px)}
+.tile-link.turn-item {min-height:54px; gap:7px}
+.tile-link.turn-item > span {display:block; text-align:right; overflow-wrap:anywhere}
+.tile-link.turn-item > span .money {white-space:nowrap}
+.tile-link.turn-item strong {text-align:left; overflow-wrap:anywhere}
+@media (max-width: 850px), (max-height: 740px) {
+  #decision .turn-choices svg {display:none}
+}
+@media (max-width: 670px) {
+  .stage:has(.turn-choices) {height:calc(75vw + 155px)}
+  .stage:has(.turn-choices) #board {bottom:155px}
+  .stage:has(.turn-choices) .tools {top:6px; bottom:auto}
+  #decision:has(.turn-choices) {
+    top:calc(100% + 7px);
+    transform:translateX(-50%);
+    width:min(calc(100vw - 20px),400px);
+  }
+  #decision .turn-choices button {flex:1; height:41px; padding-inline:5px}
+  #decision .turn-choices {gap:4px}
+  #decision:has(.turn-choices) .actions button {padding-inline:10px; font-size:15px}
+  #decision:has([data-peer-activity]) .waiting {font-size:13px; gap:6px; padding-inline:8px}
+}

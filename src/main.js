@@ -3,6 +3,7 @@ import { tradeEditor, legs } from './trade.js'
 import { parseCommand, commandHelp } from './commands.js'
 import { tableOffers, packageOffer } from './chat-offers.js'
 import { portfolio } from './portfolio.js'
+import { turnActivity, turnOptions } from './turn-options.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
 import { paidOptions, paidTable } from './paid-table.js'
@@ -37,6 +38,8 @@ import './rooms.css'
 import './portfolio.css'
 import './chat.css'
 import './cpl.css'
+import {assetTerms, rateTable} from './property-card.js'
+import './property-card.css'
 import { cplIcon, cplCard, cplPending, mountCpl, rankingPanel } from './cpl.js'
 import { mark } from './mark.js'
 import { groupInvites } from './mesh.js'
@@ -59,14 +62,19 @@ import {
 import {
   auctionAsk, auctionCanBid, botAuctionBid, nextNoBidPrice,
   mortgageValue, redeemCost,
-  BOARD,
+  boardFor,
+  tileAtSlot,
+  boardSlot,
+  setsFor,
+  groupSize,
+  feeDue,
   PIECES as pieces,
-  GROUPS,
   isAsset,
   botAction,
   legalActions,
   minBid,
   rent,
+  rentSchedule,
   sharesOf,
   splitShares,
   canIPO,
@@ -95,7 +103,7 @@ const money = (n) => `<span class="money"><b>◈</b> ${num(n)}</span>`
 const short = (s) => (s ? s.slice(0, 8) + '…' + s.slice(-6) : '—')
 const glyph = (id, size = 42) => {
   const c = canvas(120)
-  coin(c, BOARD[id], 60, 60, 50)
+  coin(c, boardFor(view)[id], 60, 60, 50)
   return `<img width="${size}" height="${size}" alt="" src="${c.canvas.toDataURL()}">`
 }
 const btn = (action, label, icon, cls = '', etc = '') =>
@@ -200,12 +208,78 @@ function clearInvite() {
   $('header').inert = false
   dialog.open = false
 }
-function modal(name, title, body) {
+// Publish only a coarse activity from the active seat. Renew while the panel
+// stays open. No text, prices, selected assets or counterparties leave the UI.
+const activities = {
+  trade:'trade', turnMarket:'market', turnStake:'stake', listings:'ipo',
+  tile:'review', card:'review', profile:'portfolio', bank:'bank', markets:'market', tiles:'review',
+}
+let panelActivity='', announced
+function announceActivity() {
+  const s=session
+  if (!s?.setActivity || s.local || view?.phase!=='end' || !mine() || s.state!==view ||
+      !s.connected || s.paused || s.deadline || s.exitVotes?.some(Boolean)) {
+    announced=undefined
+    return
+  }
+  const kind=page ? panelActivity : ''
+  const now=performance.now()
+  const same=announced?.session===s && announced.state===view
+  if (!kind && (!same || !announced.kind)) return
+  if (same && announced.kind===kind && now-announced.at<5000) return
+  if (s.setActivity(kind)) announced={session:s,state:view,kind,at:now}
+}
+
+function endChoices(p) {
+  const options=turnOptions(p)
+  const buttons=[
+    options.trade && btn('turnTrade','Trade','arrow-left-right'),
+    options.market.length>0 && btn('turnMarket',options.marketLabel,'hand-coins'),
+    options.building.length>0 && btn('turnStake',options.buildLabel,'coins'),
+    options.ipo && btn('readyIPOs','IPO','gavel'),
+  ].filter(Boolean)
+  return buttons.length ? '<div class="turn-choices" aria-label="Other moves this turn">'+buttons.join('')+'</div>' : ''
+}
+
+function chooseHolding(kind) {
+  checkMove(session)
+  if (!mine() || view.phase!=='end') return
+  const p=view, board=boardFor(p), options=turnOptions(p)
+  const entry=(id,action,text)=>btn(action,
+    glyph(id,30)+'<strong>'+html(board[id].name)+'</strong><span>'+text+'</span>'+I('chevron-right',16),
+    null,'tile-link turn-item',`data-id="${id}"`)
+  if (kind==='turnStake') {
+    const entries=options.building.map(({id,stake,unstake})=>{
+      const cost=stake ? (p.tiles[id].level===4?'Hub':'Node')+' '+money(stakeCost(p,id)) : ''
+      const refund=unstake ? 'Unstake '+money(unstakeValue(p,id)) : ''
+      return entry(id,'turnBuild',[cost,refund].filter(Boolean).join('<br>'))
+    }).join('')
+    return modal(kind,'Manage stakes','<p>Choose a network to review its rent and stake costs.</p>'+entries)
+  }
+  const groups=[
+    ['Buy from players','makeOffer','turnBid',id=>'Offer to '+name(p.tiles[id].owner)],
+    ['Buy shares','buyShares','requestLot',id=>100-sharesOf(p,id,p.actor)+'% held by others'],
+    ['Sell shares','sellShares','offerLot',id=>sharesOf(p,id,p.actor)+'% held'],
+    ['Sell to the bank','sell','turnSale',id=>'Receive '+money(sellValue(p,id))],
+    ['Mortgage','mortgage','turnBank',id=>'Receive '+money(mortgageValue(p,id))],
+    ['Redeem','redeem','turnBank',id=>'Pay '+money(redeemCost(p,id))],
+  ]
+  const entries=groups.map(([label,type,action,describe])=>{
+    const rows=options.market.filter(a=>a.type===type)
+    return rows.length ? '<div class="list-name">'+label+'</div>'+
+      rows.map(({id})=>entry(id,action,describe(id))).join('') : ''
+  }).join('')
+  modal(kind,'Buy and sell','<p>Choose a property to review. Other players must accept your offers.</p>'+entries)
+}
+
+function modal(name, title, body, activity = activities[name] || '') {
   if (page==='hall') hall?.dispose()
   clearInvite()
   clearTimeout(botTimer)
   pauseWatch()
   page = name
+  panelActivity = activity
+  announceActivity()
   syncEndClock()
   dialog.classList.toggle('room-panel', name === 'lobby' && body.includes('room-grid'))
   dialog.innerHTML = `<div class="modal-head"><h2 id="heading">${title}</h2>${ctrl('close', 'Close', 'x')}</div><div class="modal-body">${body}</div>`
@@ -237,6 +311,7 @@ function closeDialog() {
   clearInvite()
   if (dialog.open) dialog.close()
   page = ''
+  announceActivity()
   syncEndClock()
   root.append(toastNode)
   clearInterval(repaintTimer)
@@ -478,6 +553,7 @@ function syncEndClock() {
 }
 
 function tick() {
+  announceActivity()
   syncEndClock()
   const s=session
   if (!s || !view) return
@@ -543,7 +619,7 @@ function openDeal(counter=false,preset,to,quote) {
     '<p>Hear from each player in turn order, or build a direct offer below. Each offer lasts 30 seconds.</p>':'')+
     '<div id="deal-editor"></div>')
   $('#deal-editor').append(tradeEditor({
-    state:quote?{...state,offer:quote.terms}:state, seat:s.me, to, counter, preset, name, html, money, glyph, BOARD,
+    state:quote?{...state,offer:quote.terms}:state, seat:s.me, to, counter, preset, name, html, money, glyph, BOARD:boardFor(state),
     onSend:async action=>{
       if(s!==session || s.state!==state)throw Error('This turn has changed.')
       if(quote) offers.pick(s,quote.number,true)
@@ -560,6 +636,7 @@ function openDeal(counter=false,preset,to,quote) {
   tick()
 }
 function offerCard(p, controls) {
+  const BOARD=boardFor(p)
   const o=p.offer, request=o.type==='request'
   const [give,take,gCash,tCash,gShares,tShares]=legs(o)
   const side=(label,ids,cash,lots)=>'<section><strong>'+label+'</strong>'+
@@ -626,12 +703,12 @@ function refreshSocial(s) {
   }
 }
 const satoshi = (message) =>
-  `<div class="satoshi">${glyph(BOARD.find((t) => t.kind === 'event').id, 60)}<div><strong>Satoshi</strong><div>${message}</div></div></div>`
+  `<div class="satoshi">${glyph(boardFor(view).find((t) => t.kind === 'event').id, 60)}<div><strong>Satoshi</strong><div>${message}</div></div></div>`
 function panels() {
   powerStatus()
   const s = session,
     p = view,
-    g = GROUPS[p.hotGroup]
+    g = setsFor(p)[p.hotGroup]
   $('#mode').innerHTML =
     `<span class="light ${!s.local && !s.connected ? 'off' : ''}"></span>${statusLine(s)}${s.funded ? ' · ' + html(anteText(s, s.names.length)) + ' pot' : ''}`
   tableTools()
@@ -721,7 +798,7 @@ function panels() {
   if (tab === 'activity' && s.local && !s.evidence?.sequence)
     $('#feed').insertAdjacentHTML(
       'afterbegin',
-      satoshi('Roll the dice. Own all three networks of a color to stake.'),
+      satoshi('Roll the dice. Own every network in a color set outright to stake.'),
     )
   if (tab !== 'chat') $('#feed').scrollTop = 0
   refreshSocial(s)
@@ -741,7 +818,7 @@ function panels() {
     `<button data-do="proof">${I('shield-check', 19)}<span>${st}</span><code>#${String(s.evidence?.sequence || 0).padStart(3, '0')}</code>${I('chevron-right', 17)}</button>${btn('exit', 'Exit', 'log-out', 'exit')}`
 }
 function holdings(i, small = false) {
-  const owns = BOARD.filter((t) => sharesOf(view, t.id, i) > 0)
+  const owns = boardFor(view).filter((t) => sharesOf(view, t.id, i) > 0)
   if (!owns.length)
     return `<div class="empty">${I('layers-3', 29)}<strong>No properties yet</strong><span>Buy an asset, win an auction or buy shares.</span></div>`
   return owns
@@ -757,7 +834,7 @@ function holdings(i, small = false) {
           ? `<b>${d.shares[i]}%</b> · ${money(earning)}`
           : t.kind === 'property'
             ? marker + 'Rent ' + money(earning)
-            : 'Fee ' + feeText(t, i),
+            : 'Fee ' + assetRate(assetTerms(view,t.id)),
       )
     })
     .join('')
@@ -765,6 +842,7 @@ function holdings(i, small = false) {
 function sharesTab() {
   const s = view,
     me = session.me
+  const BOARD=boardFor(s)
   const listed = BOARD.filter((t) => s.tiles[t.id].owner >= 0 && s.tiles[t.id].shares)
   const candidates = BOARD.filter(
     (t) => t.kind === 'property' && s.tiles[t.id].owner === me && !s.tiles[t.id].shares,
@@ -784,17 +862,18 @@ function sharesTab() {
     })
   if (!listed.length && !ready.length)
     rows += `<div class="ipo-note">${I('chart-pie', 20)}<div><strong>Unlock an IPO</strong><p>Operate a complete color set and stake at least one node on each network.</p></div></div>`
-  rows += section('Private networks', rest, (t) => `${developed(t, me)} of 3 built`)
+  rows += section('Private networks', rest, (t) => `${developed(t, me)} of ${groupSize(s,t.id)} built`)
   if (session.local && !s.ipoUsed && !candidates.length && !listed.length)
     rows += btn('tryIPO', 'Try IPO practice', 'play', 'wide')
   return rows
 }
 function developed(t, seat) {
-  return BOARD.filter(
-    (v) => v.group === t.group && view.tiles[v.id].owner === seat && view.tiles[v.id].level > 0,
+  return boardFor(view).filter(
+    (v) => v.group === t.group && view.tiles[v.id].owner === seat && !view.tiles[v.id].mortgaged && view.tiles[v.id].level > 0,
   ).length
 }
 function stakingPanel(t, d, can) {
+  const BOARD=boardFor(view)
   const { id } = t,
     next = stakeCost(view, id, d.owner)
   const held = ownedInSet(view, id, d.owner)
@@ -802,7 +881,7 @@ function stakingPanel(t, d, can) {
     .map((other) => other.name)
     .join(' and ')
   const hub = d.level === 5
-  const rate = hub ? 0 : d.level === 4 ? 1.75 : 0.75
+  const upgraded = rentSchedule(view,id)[d.level+1]
   const tier = hub ? 'Validator hub' : d.level + ' / 4 nodes'
   const slots = [1, 2, 3, 4, 5]
     .map(
@@ -813,8 +892,8 @@ function stakingPanel(t, d, can) {
   const detail = hub
     ? 'Maximum level · Four nodes converted to one hub.'
     : missing
-      ? `<div class="stake-lock">${I('lock-keyhole', 16)}<div><b>Building locked · ${held.length}/3 fully owned and active</b><br>${session.me === d.owner ? 'You need' : 'The operator needs'} 100% of ${missing} free of mortgages to build.</div></div>`
-      : `${d.level === 4 ? 'Hub' : 'Next node'} raises rent to ${money(rent(view, id) + rate * t.rent)} (+${money(rate * t.rent)})`
+      ? `<div class="stake-lock">${I('lock-keyhole', 16)}<div><b>Building locked · ${held.length}/${groupSize(view,id)} fully owned and active</b><br>${session.me === d.owner ? 'You need' : 'The operator needs'} 100% of ${missing} free of mortgages to build.</div></div>`
+      : `${d.level === 4 ? 'Hub' : 'Next node'} raises rent to ${money(upgraded)} (+${money(upgraded-rent(view,id))})`
   const locked = sharesOf(view, id, d.owner) < 100
   const verb = d.level === 4 ? 'Build hub' : 'Stake node'
   const controls =
@@ -836,16 +915,16 @@ function equityPanel(t, d, can) {
     me = session.me
   if (!d.shares) {
     if (d.owner !== me) return ''
-    const n = developed(t, me)
+    const n = developed(t, me), size=groupSize(view,id)
     const info =
-      n < 3
-        ? 'Operate all three networks and build a node on each.'
+      n < size
+        ? 'Operate the full set, redeem mortgages and build a node on each network.'
         : view.ipoUsed
           ? 'One IPO attempt per turn.'
           : can('ipo')
             ? 'Auction part of this network for credits.'
             : 'Open an IPO during your management phase.'
-    return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>Initial public offering</b><small>${n}/3 built</small></div><small>${info}</small>
+    return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>Initial public offering</b><small>${n}/${size} built</small></div><small>${info}</small>
   ${can('ipo') ? btn('prepareIPO', 'Start IPO', 'gavel', 'wide', `data-id="${id}"`) : ''}</section>`
   }
   const payouts = splitShares(view, id, rent(view, id))
@@ -860,7 +939,7 @@ function equityPanel(t, d, can) {
  </div></section>`
 }
 function lotForm(id, action, initial) {
-  const t = BOARD[id],
+  const t = boardFor(view)[id],
     me = session.me,
     ipo = action === 'ipo',
     buy = action === 'buyShares'
@@ -873,7 +952,7 @@ function lotForm(id, action, initial) {
   modal(
     'lot',
     ipo ? 'Initial public offering' : buy ? 'Buy shares' : 'Sell shares',
-    `<div class="feature">${glyph(id, 56)}<div><h3>${t.name}</h3><span>${GROUPS[t.group].name} · ◈ ${rent(view, id)} rent</span></div></div>
+    `<div class="feature">${glyph(id, 56)}<div><h3>${t.name}</h3><span>${setsFor(view)[t.group].name} · ◈ ${rent(view, id)} rent</span></div></div>
  ${selection}
  <div class="fields"><label>Shares (1% each)<input id="quantity" type="number" min="1" step="1"></label><label>${ipo ? 'Opening bid' : 'Offer price'} for lot<input min="1" type="number" id="lotPrice" step="1"></label></div>
  <input type="range" aria-label="Share percentage" id="lotSlider" min="1" step="1">
@@ -881,6 +960,7 @@ function lotForm(id, action, initial) {
  <p>${ipo ? 'You keep the proceeds and remain the operator. A winning bid locks construction across this color until you buy back all shares. If nobody bids, no shares are issued.' : 'The other player must accept. Payment and ownership change together. You need 100% of the entire set to build.'} Only a 100% holder can unstake or sell the entire network.</p>
  ${btn(action, ipo ? 'Open auction' : buy ? 'Send buy offer' : 'Send sale offer', ipo ? 'gavel' : 'arrow-left-right', 'primary wide', `data-id="${id}"`)}
  ${btn('tile', 'Back to ' + t.name, 'chevron-left', 'wide quiet', `data-id="${id}"`)}`,
+    ipo ? 'ipo' : 'market',
   )
   const counter = $('#counterparty'),
     qty = $('#quantity'),
@@ -942,8 +1022,9 @@ function lotForm(id, action, initial) {
   if (initial?.price) { price.value=initial.price; price.oninput() }
 }
 
-function tileButton(t, txt) {
-  return `<button class="tile-link" data-do="tile" data-id="${t.id}">${glyph(t.id, 32)} <strong>${t.name}</strong>${t.kind === 'property' ? `<i class="set-dot" style="background:${GROUPS[t.group].color}"></i>` : ''}<span>${txt}</span>${I('chevron-right', 16)}</button>`
+function tileButton(t, txt, slot) {
+  const number=slot===undefined?'':'<small>#'+slot+'</small>'
+  return `<button class="tile-link" data-do="tile" data-id="${t.id}">${number}${glyph(t.id, 32)} <strong>${t.name}</strong>${t.kind === 'property' ? `<i class="set-dot" style="background:${setsFor(view)[t.group].color}"></i>` : ''}<span>${txt}</span>${I('chevron-right', 16)}</button>`
 }
 // Auction prices are bound to what was actually displayed on the button.
 // A stale click cannot bid the next increment after another player wins a race.
@@ -987,11 +1068,12 @@ function scheduleBidding(s,state) {
   }, fast ? 420 : 1050 + (bidder*157)%450)
 }
 function liveLot(s,p,watchActions) {
+  const BOARD=boardFor(p)
   const a=p.auction, price=auctionAsk(p)
   const canRaise=!watch && auctionCanBid(p,s.me)
   const next=nextNoBidPrice(p)
   const lead=a.bidder<0 ? (a.kind==='asset' && a.price<BOARD[a.id].price/2 ? 'Price dropped to '+money(price) : 'No bids yet') :
-    name(a.bidder)+' leads at '+money(a.bid)
+    '<span class="leader">'+name(a.bidder)+'</span> leads at '+money(a.bid)
   const clockHint=next ? 'No bid → ◈ '+num(next) : a.bidder<0 ? 'Closes without a bid' : '7 seconds after the last bid'
   const caption=a.bidder===s.me?'You have the high bid':a.seller===s.me?'Your share lot':
     p.players[s.me].out?'Watching':'Insufficient balance'
@@ -1000,29 +1082,48 @@ function liveLot(s,p,watchActions) {
     '<strong class="bid-status">'+caption+'</strong>'
   return `<div class="auction-time"></div><footer class="auction-floor"><div class="bid-info"><b>${lead}</b><span>${clockHint}</span></div><div class="actions">${choice}</div><b role="timer" data-auction-clock>7s</b></footer>`
 }
-function auctionCard(p, actions, status) {
-  const a = p.auction, t = BOARD[a.id], group = GROUPS[t.group]
-  const ipo = a.kind === 'ipo'
-  const count = activeInSet(p, t, a.live && !watch ? session.me : p.actor)
-  const projected = group
-    ? t.rent * (1 + (count === 2 ? 1 : count === 1 ? 0.25 : 0) + (p.hotGroup === t.group ? 0.5 : 0))
-    : t.fees[Math.min(count, t.fees.length - 1)]
-  const stat = (label, amount) => `<div><dt>${label}</dt><dd>${amount}</dd></div>`
-  const fee = t.kind === 'pool' ? projected + '× roll' : money(projected)
-  const schedule = group
-    ? `Base rent ${money(t.rent)} · Two in set +25% · Full set +100%`
-    : t.kind === 'pool' ? '1 pool: 3× dice total · Both pools: 8× dice total'
-      : '1–4 exchanges: ' + t.fees.map(num).join(' / ') + ' credits per visit'
-  const bid = a.live ? 'Asking price' : a.bidder < 0 ? 'Opening bid' : 'Next bid'
-  const details = ipo
-    ? `<p class="lot-details">${name(a.seller)} is offering ${a.shares} of 100 shares. The lot receives ${a.shares}% of rent and liquidation proceeds.</p>`
-    : `<p class="lot-details">${schedule}</p>`
-  const lotTitle = ipo ? `IPO · ${a.shares}% share lot` : 'Property auction'
-  return `<section class="auction-card" aria-label="${lotTitle}" style="--lot-color:${group?.color || '#8ee4d3'}">
-    <div class="lot-head">${glyph(t.id, 46)}<div><small>${lotTitle}</small><h3>${html(t.name)}</h3><span>${group ? html(group.name + ' · ' + t.symbol) : t.kind === 'pool' ? 'Mining pool' : 'Exchange'}</span></div></div>
-    <dl class="lot-stats">${stat(ipo ? 'Network price' : 'List price', money(t.price))}${stat(ipo ? 'Network rent' : group ? 'Bidder’s rent' : 'Bidder’s fee', ipo ? money(rent(p,t.id)) : fee)}${stat(bid, money(minBid(p)))}</dl>
-    ${details}
-    ${a.live ? liveLot(session,p,actions) : `<footer><p>${a.bidder < 0 ? 'No bids yet' : name(a.bidder) + ' leads at ' + money(a.bid)} · ${status || name(p.actor) + ' to bid'}</p><div class="actions">${actions}</div></footer>`}
+function assetRate(terms) {
+  return terms.pool && terms.actual ? terms.actual+'× roll' : money(terms.actual)
+}
+const rateStat=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`
+function setMembers(p,t,terms,interactive) {
+  const items=terms.members.map(other=>{
+    const item=p.tiles[other.id]
+    const marked=other.id===t.id
+    const active=terms.active.includes(other)
+    const label=other.kind==='property'?other.symbol:other.name
+    const held=item.mortgaged?'Mortgaged':item.owner<0?'Available':item.owner===session.me&&!watch?'You':name(item.owner)
+    const css=[marked?'selected':'',active?'set-active':''].join(' ')
+    if(interactive) return btn('tile',glyph(other.id,24)+'<strong>'+html(label)+'</strong><small>'+held+'</small>','',css,
+      `data-id="${other.id}" title="${html(other.name)} · ${held}"${marked?' aria-current="true"':''}`)
+    return `<span class="${css}" title="${html(other.name)} · ${held}">${html(label)}</span>`
+  })
+  return `<div class="set-members ${interactive?'related':''}" aria-label="Connected properties">${items.join('')}</div>`
+}
+function decisionCard(p,actions,status) {
+  const BOARD=boardFor(p), GROUPS=setsFor(p)
+  const a=p.auction, purchase=p.phase==='buy'
+  const t=BOARD[purchase?p.players[p.actor].position:a.id], group=GROUPS[t.group]
+  const ipo=!purchase && a.kind==='ipo'
+  const bidder=!purchase && a.live && !watch?session.me:p.actor
+  const terms=assetTerms(p,t.id,ipo?undefined:bidder)
+  const kind=group?'rent':'fee'
+  const label=ipo?'Network rent':purchase?'Your '+kind:!watch&&bidder===session.me?(group?'Rent if won':'Fee if won'):'Bidder’s '+kind
+  const left=p.players[bidder].balance-t.price
+  const price=purchase ? rateStat(left<0?'Short by':'Cash left',money(Math.abs(left))) :
+    rateStat(a.live?'Asking price':a.bidder<0?'Opening bid':'Next bid',money(minBid(p)))
+  const title=purchase?'Available to buy':ipo?`IPO · ${a.shares}% share lot`:'Property auction'
+  const set=group?group.name:terms.pool?'Mining pools':'1–4 exchanges'
+  const hot=terms.hot?'<span class="rate-boost">Base ◈ '+t.rent+' · +50%</span>':''
+  const lot=ipo?`<p class="lot-details"><b>${name(a.seller)}</b> · ${a.shares} of 100 shares · ${a.shares}% of rent and liquidation</p>`:''
+  const footer=purchase?`<footer><div class="actions">${actions}</div></footer>`:
+    a.live?liveLot(session,p,actions):
+    `<footer><p>${a.bidder<0?'No bids yet':'<b>'+name(a.bidder)+'</b> leads at '+money(a.bid)} · ${status || '<b>'+name(p.actor)+'</b> to bid'}</p><div class="actions">${actions}</div></footer>`
+  return `<section class="property-card ${purchase?'purchase-card':'auction-card'}" aria-label="${title}" style="--lot-color:${group?.color || '#8ee4d3'}">
+    <div class="lot-head">${glyph(t.id,42)}<div><small>${title}</small><h3>${html(t.name)}</h3></div>
+      <div class="set-count"><b>${set} · ${terms.count}/${terms.members.length}</b>${hot}</div></div>
+    <dl class="lot-stats">${rateStat(ipo?'Network price':'List price',money(t.price))}${rateStat(label,assetRate(terms))}${price}</dl>
+    ${setMembers(p,t,terms,false)}${rateTable(terms)}${lot}${footer}
   </section>`
 }
 function decision() {
@@ -1033,6 +1134,7 @@ function decision() {
     can = (t) => legalActions(p).some((a) => a.type === t)
   let output = '',
     extra = '',
+    choices = '',
     title = ''
   area.dataset.phase=p.phase
   if (p.phase!=='end' || !mineNow) endClock=undefined
@@ -1077,7 +1179,10 @@ function decision() {
       : btn('ai-step', 'Step', 'step-forward', 'secondary') + btn('ai-round', 'Run round', 'play', 'primary')
   } else if (!mineNow) {
     title = onTurn
-    output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${html({ order:'Rolling for order', buy: 'Considering a purchase', auction: 'Considering bid', offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])} <b>•••</b></div>`
+    const activity = !s.local && p.phase==='end'
+      ? `<span data-peer-activity aria-live="polite">${turnActivity(p===s.state ? s.activity : '')}</span>`
+      : html({ order:'Rolling for order', buy: 'Considering a purchase', auction: 'Considering bid', offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])
+    output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${activity} <b>•••</b></div>`
     if (s.local)
       output += ctrl(
         'fast',
@@ -1094,14 +1199,12 @@ function decision() {
     if (ready && !can('bail')) output += btn('readyIPOs', 'Start IPO', 'gavel', 'secondary')
     if (can('bail')) output += act('bail', 'Unlock ◈ 25', 'lock-keyhole-open', 'secondary')
   } else if (p.phase === 'buy') {
-    const t = BOARD[p.players[p.actor].position]
-    title =
-      t.kind === 'property'
-        ? `${t.name} <span>·</span> Rent ◈ ${rent(p, t.id)}`
-        : `${t.name} <span>·</span> ${t.kind === 'pool' ? 'Mining pool' : 'Exchange'} · ${t.fees[activeInSet(p, t, s.me)]}${t.kind === 'pool' ? '× roll' : ' fee'}`
+    const t = boardFor(p)[p.players[p.actor].position]
     output =
       act('buy', 'Buy ◈ ' + t.price, 'shopping-cart') +
       act('auction', 'Auction', 'gavel', 'secondary')
+    area.innerHTML=decisionCard(p,output)
+    return
   } else if (p.phase === 'auction') {
     if (can('bid'))
       output +=
@@ -1119,11 +1222,12 @@ function decision() {
     const here = p.players[p.actor].position
     if (
       !extra &&
-      BOARD[here].kind === 'property' &&
+      boardFor(p)[here].kind === 'property' &&
       p.tiles[here].owner === s.me &&
       !p.tiles[here].mortgaged
     )
-      extra = btn('tile', stakeCost(p,here) ? 'Staking' : 'View set', 'coins', 'secondary', `data-id="${here}"`)
+      extra = btn('tile', 'View set', 'coins', 'secondary', `data-id="${here}"`)
+    choices = endChoices(p)
     output = act('end', p.doubles ? 'Take extra turn' : 'End turn', 'arrow-right') + extra
   }
   if (p.phase==='offer' && p.offer && s.state && !s.paused && !s.finished && !s.deadline && !s.recovery &&
@@ -1134,12 +1238,12 @@ function decision() {
   }
   if (!s.paused && p.phase === 'auction' && p.auction && s.state && !s.finished && !s.deadline && !s.recovery &&
       (s.local || s.connected) && !s.exitVotes?.some(Boolean)) {
-    area.innerHTML = auctionCard(p, output, watch && !watch.moves ? 'Paused' : '')
+    area.innerHTML = decisionCard(p, output, watch && !watch.moves ? 'Paused' : '')
     if(p.auction.live)updateAuctionClock(s)
     return
   }
   const turn = ['order','roll'].includes(p.phase) && !s.finished && !s.deadline && !s.recovery
-  area.innerHTML = `<div class="turn ${turn ? 'is-turn' : ''}" style="--turn:${colors[p.actor]}">${title}</div><div class="actions">${output}</div>`
+  area.innerHTML = `<div class="turn ${turn ? 'is-turn' : ''}" style="--turn:${colors[p.actor]}">${title}</div><div class="actions">${output}</div>${choices}`
   syncEndClock()
 }
 
@@ -1244,7 +1348,7 @@ function replace(s, models, strategy = s.tournament ? 'learned' : 'offline') {
   board.reset?.()
   tab = s.social ? 'chat' : s.preset === 'ipo' ? 'shares' : 'activity'
 
-  view = s.state || createGame(s.names, s.maxRounds)
+  view = s.state || createGame(s.names, s.maxRounds, {openingRoll:s.openingRoll!==false})
   closeDialog()
   draw()
   schedule()
@@ -1264,6 +1368,11 @@ window.addEventListener('pagehide', (event) => {
   }
 })
 function changed(s, event) {
+  if (event==='activity') {
+    const hint=$('[data-peer-activity]')
+    if (hint && s===session && s.state===view) hint.textContent=turnActivity(s.activity)
+    return
+  }
   if (event === 'work') {
     if (s === session) {
       powerStatus()
@@ -1308,7 +1417,8 @@ function changed(s, event) {
     return
   }
   const state = s.state,
-    action = s.lastAction
+    action = s.lastAction,
+    moveHash = s.stateHash
   queued = queued
     .then(async () => {
       if (s !== session) return
@@ -1323,6 +1433,7 @@ function changed(s, event) {
             previous,
             state,
             speed * (s.local && (watch || previous.actor !== s.me) ? (fast ? 0.14 : 0.67) : 1),
+            moveHash,
           )
           if (s !== session) return
           moving = false
@@ -1338,7 +1449,7 @@ function changed(s, event) {
             .find((line) => line.includes(' mined a block and earned '))
           if (
             mined &&
-            previous.players[previous.turn].position + state.dice[0] + state.dice[1] >= BOARD.length
+            boardSlot(previous,previous.players[previous.turn].position) + state.dice[0] + state.dice[1] >= previous.tiles.length
           )
             toast(mined)
         }
@@ -1347,7 +1458,7 @@ function changed(s, event) {
           const d = state.tiles[id]
           toast(
             d.shares
-              ? BOARD[id].name + ' IPO complete · ' + (100 - d.shares[d.owner]) + ' shares sold'
+              ? boardFor(state)[id].name + ' IPO complete · ' + (100 - d.shares[d.owner]) + ' shares sold'
               : 'IPO closed with no bids',
           )
           tab = 'shares'
@@ -1360,7 +1471,7 @@ function changed(s, event) {
           else settlement()
         } else if (view.card && action.type === 'roll' && mine()) showCard()
         else if (view.actor !== previous.actor && mine()) sound('turn')
-        if (page === 'profile' || page === 'tile' || page === 'lot' || page === 'listings')
+        if (['profile','tile','lot','listings','turnMarket','turnStake'].includes(page))
           closeDialog()
       } else {
         if (state && !moving) view = state
@@ -1562,26 +1673,18 @@ async function solo(
 }
 
 function marketList() {
+  const BOARD=boardFor(view), GROUPS=setsFor(view)
   const ordered = BOARD.filter((t) => t.kind === 'property').sort((a, b) => a.rank - b.rank)
-  let output = `<p class="intro">Market cap ranks the 27 networks. Prices follow board position, with the pioneers together in violet and Bitcoin Cash beside Bitcoin in gold.</p><p>USD · ${SNAPSHOT} · CoinGecko, with Namecoin from CoinPaprika</p>`
+  const sources=ordered.some(t=>t.source==='CoinPaprika')?'CoinGecko, with Namecoin from CoinPaprika':'CoinGecko'
+  let output = `<p class="intro">The ${ordered.length} networks are ranked by market cap. Board prices rise clockwise through ${GROUPS.length} color sets, from ${GROUPS[0].name} to ${GROUPS.at(-1).name}.</p><p>USD · ${SNAPSHOT} · ${sources}</p>`
   output += `<section class="market-group" style="--tint:#bcadff"><div><b>Network</b><small>Market cap</small><small>Price</small></div>${ordered.map((t) => `<button class="market-row" data-do="tile" data-id="${t.id}" style="--color:${GROUPS[t.group].color}"><div><b>#${t.rank}</b>${glyph(t.id, 28)}<strong>${t.name}</strong></div><span>${capLabel(t.cap)}</span>${money(t.price)}</button>`).join('')}</section>`
   output +=
     '<p>Exchanges and mining pools have their own fee schedules and do not count toward color sets.</p>' +
     btn('tiles', 'View all 40 spaces', 'layout-grid', 'wide')
   modal('markets', 'Market caps', output)
 }
-function activeInSet(s, t, i) {
-  if (i < 0) return 0
-  return BOARD.filter(
-    (other) => other.kind === t.kind && other.group === t.group && s.tiles[other.id].owner === i && !s.tiles[other.id].mortgaged,
-  ).length
-}
-function feeText(t, i) {
-  if (t.kind === 'pool') return t.fees[Math.max(0, activeInSet(view, t, i) - 1)] + '× roll'
-  if (t.kind === 'exchange') return '◈ ' + t.fees[Math.max(0, activeInSet(view, t, i) - 1)]
-  return '◈ ' + rent(view, t.id)
-}
-function tilePage(id) {
+function tilePage(id, activity = 'review') {
+  const BOARD=boardFor(view), GROUPS=setsFor(view)
   const s = session,
     t = BOARD[id],
     p = view,
@@ -1592,41 +1695,22 @@ function tilePage(id) {
   const can = (x) => moves.some((a) => a.type === x)
   let content = `<div class="feature">${glyph(id, 65)}<div><h3>${t.name}</h3><span style="color:${group?.color || '#ad9cff'}">${group ? group.name + ' · ' + t.symbol : t.kind === 'exchange' ? 'Exchange' : t.kind === 'pool' ? 'Mining pool' : 'Special space'}</span></div></div>`
   if (isAsset(t)) {
-    if (group) {
-      content += `<button data-do="markets" class="cap-stat"><span>Cap rank #${t.rank} · ${capLabel(t.cap)} USD</span>${I('chevron-right', 16)}</button><small class="source">${t.source} #${t.globalRank} worldwide · ${SNAPSHOT}${t.symbol === 'EOS' ? '<br>EOS uses the current network token, Vaulta (A).' : t.symbol === 'BTS' ? '<br>Latest BitShares quote on file · 2026-12-23' : ''}</small>`
-    } else content += '<p>' + html(t.description) + '</p>'
-    const label = owned ? name(d.owner) : 'Available'
-    content +=
-      row(d.shares && owned ? 'Operator' : 'Owner', label) +
-      row('List price', money(t.price)) +
-      row(group ? 'Current rent' : 'Visitor fee', group ? money(rent(p, id)) : feeText(t, d.owner))
-    const related = BOARD.filter((x) => x.kind === t.kind && x.group === t.group)
-    content += row(
-      group
-        ? 'Networks you operate'
-        : t.kind === 'pool'
-          ? 'Your active pools'
-          : 'Your active exchanges',
-      activeInSet(p, t, s.me) + ' / ' + related.length,
-    )
-    if (t.kind === 'pool')
-      content += row(
-        'Fee on a roll of 7',
-        money(t.fees[Math.max(0, activeInSet(p, t, d.owner) - 1)] * 7),
-      )
-    if (group && p.hotGroup === t.group)
-      content += `<p class="boost">${I('flame', 16)} 50% rent bonus this round</p>`
-    content += `<div class="related ${group ? '' : 'venues'}">${related
-      .map((x) =>
-        btn(
-          'tile',
-          glyph(x.id, 27) + (group ? x.symbol : x.name),
-          '',
-          x.id === id ? 'selected' : '',
-          `data-id="${x.id}"`,
-        ),
-      )
-      .join('')}</div>`
+    const terms=assetTerms(p,id,owned?undefined:watch?p.actor:s.me)
+    const set=group?group.name+' set':terms.pool?'Mining pools':'4 exchanges'
+    const who=owned?name(d.owner):'Available'
+    const earning=group?rateStat(owned?'Current rent':'Rent if bought',assetRate(terms)):
+      terms.pool?rateStat('Roll of 7',money(terms.actual*7)):rateStat('Full set',money(t.fees.at(-1)))
+    const bonus=terms.hot?'<span class="rate-boost">Base rent ◈ '+t.rent+' · +50% this round</span>':''
+    const note=d.mortgaged?'Mortgaged · no charge until redeemed':
+      terms.pool?'The multiplier applies to the visitor’s dice total.':
+      group?'Staked rents assume a full set':'The same fee applies at every active exchange you own.'
+    content+=row(d.shares?'Operator':'Owner',who)+
+      (group?'':row(owned?'Visitor fee':'Visitor fee if bought',assetRate(terms)))+
+      `<section class="property-sheet" style="--lot-color:${group?.color || '#8ee4d3'}">
+       <dl class="lot-stats">${rateStat('List price',money(t.price))}${earning}${rateStat(owned?'Active in set':'With purchase',terms.count+' / '+terms.members.length)}</dl>
+       <div class="set-caption"><strong>${set}</strong>${bonus}</div>
+       ${setMembers(p,t,terms,true)}${rateTable(terms)}<small>${note}</small>
+       </section>`
     if (owned) {
       if (group)
         content +=
@@ -1682,15 +1766,28 @@ function tilePage(id) {
       content += btn('close', 'Review purchase', 'shopping-cart', 'wide primary')
     else
       content += group
-        ? '<p>Land here to buy this network or send it to auction. Operating two networks of one color boosts base rent by 25%. Operating all three doubles it. Own 100% of all three to build nodes or a Validator Hub.</p>'
+        ? '<p>Land here to buy or auction this network. '+
+          (terms.members.length===3?'Two of three active networks add 25% of base rent. ':'')+
+          'A complete set doubles base rent. Own 100% of each active network in the set to build nodes or a Validator Hub.</p>'
         : '<p>Land here to buy or auction this property. You can sell or trade it. Only networks can issue shares.</p>'
-  } else content += '<p>' + html(t.description) + '</p>'
+    if (group) {
+      content += `<button data-do="markets" class="cap-stat"><span>Cap rank #${t.rank} · ${capLabel(t.cap)} USD</span>${I('chevron-right', 16)}</button><small class="source">${t.source} #${t.globalRank} worldwide · ${SNAPSHOT}${t.symbol === 'EOS' ? '<br>EOS uses the current network token, Vaulta (A).' : t.symbol === 'BTS' ? '<br>Latest BitShares quote on file · 2026-12-23' : ''}</small>`
+    }
+  } else {
+    content += '<p>' + html(t.description) + '</p>'
+    if (t.kind==='tax') content += row(watch?'Current player would pay':'You would pay now',money(feeDue(p,id,watch?p.turn:s.me)))
+  }
   if (t.cards) content += deckButton(t, 'See all ' + t.cards.length + ' ' + t.name + ' cards')
-  modal('tile', 'Board space', content)
+  modal('tile', 'Board space', content, activity)
 }
-const decks = [...new Map(BOARD.filter((t) => t.cards).map((t) => [t.name, t])).values()]
-const events = decks.flatMap((t) => t.cards.map((card, index) => ({ t, index, card })))
+function cardLibrary() {
+  // Several spaces draw from the same deck. Use the current match edition
+  // so a historical replay also previews the original set of cards.
+  const decks = [...new Map(boardFor(view).filter(t=>t.cards).map(t=>[t.name,t])).values()]
+  return {decks,events:decks.flatMap(t=>t.cards.map((_,index)=>({t,index})))}
+}
 function deckButton(t, label) {
+  const {events}=cardLibrary()
   return btn(
     'historyCards',
     label,
@@ -1734,7 +1831,7 @@ function showCard() {
   if (!c) return
   if(c.title==='Double Spend Attack') return modal('card','Cold Storage',
     '<h3>Double Spend Attack</h3><p>'+html(c.text)+'</p>'+btn('close','Continue','arrow-right','primary wide'))
-  const t = BOARD[c.space]
+  const t = boardFor(view)[c.space]
   modal(
     'card',
     t.name + ' card',
@@ -1742,6 +1839,7 @@ function showCard() {
   )
 }
 function historyCards(id) {
+  const {decks,events}=cardLibrary()
   const { t, index } = events[id]
   const start = id - index
   const nav = (d, label, icon) =>
@@ -1771,6 +1869,7 @@ function historyCards(id) {
 }
 
 function help() {
+  const networks=boardFor(view).filter(t=>t.kind==='property')
   modal(
     'help',
     'How to play',
@@ -1784,25 +1883,26 @@ function help() {
  <p>Send a private offer with /offer @name Hive 20 for EOS BTC:3. That offers Hive and 20 credits for EOS and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
  ${btn('commands','See table commands',null,'wide')}
  <h4>On your turn</h4>
- <p>Roll both dice and move clockwise. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
+ <p>Roll both dice and move clockwise. End turn shows the actions available now. Open Trade, Buy / sell, Stake or IPO to review your options. Other players can see which activity you’re considering, while draft terms stay private. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
- <p>Each color has three adjacent networks. The board keeps the early pioneers together and reserves the last two properties for Bitcoin Cash and Bitcoin. Prices rise by 10 and base rent by 4 per property. The small numbers show actual cap rank among the 27 networks as of ${SNAPSHOT}.</p>
+ <p>${view.route?'Eight color sets run clockwise. Copper and Cobalt each have two networks. The other six colors have three each.':'Every color has three adjacent networks.'} Small numbers show market cap rank among the ${networks.length} networks as of ${SNAPSHOT}. Prices are in game credits.</p>
  ${btn('markets', 'See ranked networks', 'chart-no-axes-column-increasing', 'wide')}
  <h4>Exchanges and mining pools</h4>
- <p>Collect Mt. Gox, Kraken, Bullish and Coinbase. Visitors pay 20, 45, 80 or 125 credits for one through four active exchanges. Each mining pool earns three times the visitor’s roll. With both Foundry USA and AntPool active, the multiplier rises to eight.</p>
+ <p>Collect ${boardFor(view).filter(t=>t.kind==='exchange').map(t=>t.name).join(', ')}. ${view.route?'The cyan track connects all four exchanges. ':''} Visitors pay 20, 45, 80 or 125 credits for one through four active exchanges. Each mining pool earns three times the visitor’s roll. With both Foundry USA and AntPool active, the multiplier rises to eight.</p>
  <h4>Build nodes and a Validator Hub</h4>
- <p>Own 100% of all three networks of one color and redeem any mortgages before you build. This applies to every node and hub. Open a network in Portfolio and stake half the list price to build a node. Each of four nodes adds 75% of base rent. Stake once more to replace them with one Validator Hub. That last step adds 175% of base rent. Unstaking one step refunds 80% of its cost.</p>
- <p>Operate two matching networks for an extra 25% of base rent, or all three for double base rent. The featured color earns another 50% for the round.</p>
+ <p>Own 100% of every network in a color set and redeem any mortgages before you build. This applies to every node and hub. Open a network in Portfolio and stake half the list price to build a node. Each of four nodes adds 75% of base rent. Stake once more to replace them with one Validator Hub. That last step adds 175% of base rent. Unstaking one step refunds 80% of its cost.</p>
+ <p>A full set doubles base rent. ${view.route?'A pair gets the full bonus as soon as both networks are active. ':''}Two active networks in a set of three add 25% of base rent. The featured color earns another 50% of base rent for the round.</p>
  ${view.order ? `<h4>Live auctions</h4><p>Tap Raise hand to bid the asking price for a property or an IPO lot. Anyone eligible can bid at once. Each accepted bid raises the asking price and restarts the seven-second timer. The high bidder wins when time runs out or nobody can bid higher. ${view.fallingAsk?'Without a bid the bank halves the price every seven seconds, rounding down to one credit. An unbid final price or IPO closes unsold.':'With no bid, the asset stays put.'}</p>` : "<h4>Scheduled auctions</h4><p>Bid or pass in turn. Passing ends your participation in this auction.</p>"}
  <h4>Issue and trade shares</h4>
- <p>Operate all three networks of a color and build at least one node on each. In Shares, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The issuer cannot bid.</p>
+ <p>Operate a full color set and build at least one node on each network. In Shares, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The issuer cannot bid.</p>
  <p>A successful IPO creates exactly 100 shares. You keep the unsold shares and receive the winning bid. Selling even one share pauses construction across the set. Existing buildings stay. You can unstake or sell an individual network if you own it outright. Use the Shares tab to buy back shares.</p>
  <p>Green shows shares bought and red shows shares sold. Other seats see the side that initiated the trade. The price is the last cash trade per share. A package swap leaves that price unchanged.</p>
  <p>Rent and final liquidation go to shareholders in proportion to their holdings. Whole credits left over go to the largest fractional remainders. You keep your own share of rent when you visit. If you run short, the bank can automatically buy assets you own outright.</p>
  <h4>Chance and Community</h4>
  <p>Chance holds ${view.order?'ten':'nine'} cards. Community holds nine. The year and headline come from crypto history. The result affects your game credits and position. Every player can replay the draw from the signed rolls.</p>
- ${deckButton(decks[0], 'Browse both decks')}
+ ${deckButton(boardFor(view).find(t=>t.cards), 'Browse both decks')}
  <h4>Special spaces</h4>
+ ${view.route?'<p>Income Tax Due costs 10% of your cash, rounded up and capped at 100 credits. The Gas Fee costs 75 credits. Both payments go to the bank.</p>':''}
  <p>The Moon is a safe stop. The Rocket to the Moon card flies you straight there, with no mining reward. The SEC sends you to Cold Storage. So can Exchange Freeze${view.order?" and Lose Keys":""}. Pay 25 to leave or roll an even total. An odd total costs one move. Pass or land on Block Reward to find a block and mine up to 45 credits from bank surplus.</p>
  <h4>Player pictures</h4>
  <p>Named seats show their public Profiles picture or their Psibase robot. Guest nicknames use a silhouette. Robots are based on <a href="https://robohash.org/" target="_blank" rel="noopener noreferrer">Robohash Classic by Zikri Kader</a>, redrawn as vectors with changes and new parts under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
@@ -2509,7 +2609,7 @@ function newTable(mode = 'solo') {
       online
         ? `${named ? '' : `<p>Share your WebRTC codes privately. A display name is unverified.</p><label>Display name<input id="name" maxlength="24" value="${html(old.name ?? (keyname === 'You' ? '' : keyname))}" placeholder="${guest ? 'Player 2' : 'Player 1'}"></label>`}
       <div class="fields"><label>Table type<select id="payment"><option value="practice">Free practice</option>${named && powerAvailable ? `<option value="earn" ${earn ? 'selected' : ''}>Earn CPL · PoWeR Play</option>` : ''}<option value="sandbox" ${funded ? 'selected' : ''} ${escrow ? '' : 'disabled'}>${TEST_NETWORK ? 'PsiDE test wallet' : 'Wallet'}${escrow ? '' : ' · Home only'}</option></select></label>${guest ? '' : finishOptions(old,earn)}</div>`
-        : `<label>Starting position<select id="preset"><option value="">Standard game</option><option value="ipo">IPO practice · light-blue set built</option></select></label><div class="fields"><label>Computer players<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>${finishOptions(old)}</div>
+        : `<label>Starting position<select id="preset"><option value="">Standard game</option><option value="ipo">IPO practice · BitShares, Hive and EOS</option></select></label><div class="fields"><label>Computer players<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>${finishOptions(old)}</div>
  <label>Strategy<select id="opponent"><option value="offline">Built-in · offline</option><option value="learned">${learnedBot.label}</option>${hasHomeAI() ? '<option value="ai">AI via Home</option><option value="watch">Watch AI vs AI</option>' : ''}</select></label>
  <p id="learned-note" hidden>Trained on 1,412 games played by three AI strategies. Runs entirely on this device.</p>
  <h4>Choose your rivals</h4>
@@ -3323,7 +3423,7 @@ async function command(type, id) {
       await play(a)
       await queued
       if (s === session && !page && mine() && view.tiles[id].owner === s.me) {
-        tilePage(id)
+        tilePage(id,'stake')
         dialog.scrollTop = scroll
       }
       return
@@ -3508,7 +3608,7 @@ async function command(type, id) {
               ),
             ),
           ) +
-          row('Position', BOARD[view.players[id].position].name) +
+          row('Position', boardFor(view)[view.players[id].position].name) +
           (id !== session.me ? contactButton(session) : '') +
           holdings(id),
       )
@@ -3523,7 +3623,7 @@ async function command(type, id) {
             .map((a) =>
               btn(
                 'prepareIPO',
-                glyph(a.id, 31) + BOARD[a.id].name + ' · ◈ ' + rent(view, a.id) + ' rent',
+                glyph(a.id, 31) + boardFor(view)[a.id].name + ' · ◈ ' + rent(view, a.id) + ' rent',
                 'chevron-right',
                 'wide',
                 `data-id="${a.id}"`,
@@ -3552,7 +3652,12 @@ async function command(type, id) {
         'tiles',
         'Explore the board',
         btn('markets', 'Market cap rankings', 'chart-no-axes-column-increasing', 'wide') +
-          BOARD.map((t) => tileButton(t, isAsset(t) ? money(t.price) : 'Special')).join(''),
+          (view.route?'<p>Clockwise from Block Reward. Taxes show what you would pay now.</p>':'')+
+          boardFor(view).map((_,slot)=>{
+            const t=boardFor(view)[tileAtSlot(view,slot)]
+            const fee=t.kind==='tax'?money(feeDue(view,t.id,watch?view.turn:session.me)):'Special'
+            return tileButton(t,isAsset(t)?money(t.price):fee,slot)
+          }).join(''),
       )
       return
     case 'tile':
@@ -3591,6 +3696,26 @@ async function command(type, id) {
       return session.resume()
     case 'clock-cancel':
       return session.declinePause()
+    case 'turnTrade':
+      checkMove(session)
+      if (mine() && view.phase==='end' && turnOptions(view).trade) openDeal()
+      return
+    case 'turnMarket':
+    case 'turnStake':
+      return chooseHolding(type)
+    case 'turnBid':
+      checkMove(session)
+      return openDeal(false,id,view.tiles[id].owner)
+    case 'turnBuild':
+    case 'turnSale':
+    case 'turnBank': {
+      checkMove(session)
+      const build=type==='turnBuild', bank=type==='turnBank'
+      tilePage(id,build?'stake':bank?'bank':'market')
+      const control=build ? '.stakes' : bank ? '[data-do=mortgage],[data-do=redeem]' : '[data-do=sell]'
+      dialog.querySelector(control)?.scrollIntoView({block:'nearest'})
+      return
+    }
     case 'trade':
       return openDeal(false,id,id!=null?view.tiles[id].owner:undefined)
     case 'counter':

@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 
+const sourceFor=path=>readFile(new URL('../src/'+path,import.meta.url),'utf8')
+const main=await sourceFor('main.js')
+// Load styles in the same order as the compiled app, including the rent cards.
+const css=/^import '\.\/([\w-]+\.css)'$/gm
+const styles=Array.from(main.matchAll(css),m=>'<link rel="stylesheet" href="'+m[1]+'">').join('')
 const browser = await chromium.launch({
   ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }),
   args: ['--disable-webgl', '--disable-features=WebRtcHideLocalIpsWithMdns'],
@@ -61,13 +66,13 @@ async function open() {
     const path=new URL(route.request().url()).pathname.slice(1)
     if (!path) return route.fulfill({
       contentType:'text/html; charset=utf-8',
-      body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="public-lobby.css"><div id="root"></div>',
+      body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+styles+'<div id="root"></div>',
     })
     if (!/^[\w-]+\.(js|css)$/.test(path)) return route.abort()
-    const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
+    const source=path==='main.js'?main.replace(css,'')+fixture:await sourceFor(path)
     await route.fulfill({
       contentType:path.endsWith('.css')?'text/css':'text/javascript',
-      body:path==='main.js'?source.replace(/^import '.+\.css'$/gm,'')+fixture:source,
+      body:source,
     })
   })
   await page.goto('http://localhost/')
@@ -135,6 +140,58 @@ async function sendChat(page,text) {
   if (!(await find(page,'#chat-text').isVisible())) await click(page,'chat')
   await find(page,'#chat-text').fill(text)
   await click(page,'chat-send')
+}
+
+async function endTurnTrade(acting,other) {
+  // Roll with the two connected players. Resolve the purchase or event that
+  // their signed dice actually produced before testing the end-turn controls.
+  await acting.locator('#decision[data-phase=roll] [data-do=roll]:enabled').click()
+  const decision=acting.locator('#decision')
+  const buy=decision.locator('[data-do=buy]')
+  const end=decision.locator('[data-do=end]')
+  await buy.or(end).waitFor()
+  if (await acting.locator('dialog[open]').count()) await click(acting,'close')
+  if (await buy.count()) await buy.click()
+  await end.waitFor()
+  const shortcut=acting.locator('#decision[data-phase=end] [data-do=turnTrade]')
+  const activity=text=>other.locator('[data-peer-activity]').filter({hasText:text})
+  await shortcut.waitFor()
+  await activity('Finishing turn').waitFor()
+  assert.equal(await other.locator('#decision [data-do=turnTrade]').count(),0)
+  const seq=(await snapshot(acting)).sequence
+  const remaining=()=>end.evaluate(b=>Number(b.style.getPropertyValue('--turn-left')))
+  await advance(acting,2)
+  await acting.waitForFunction(()=>{
+    const b=document.querySelector('#decision [data-do=end]')
+    return b && Number(b.style.getPropertyValue('--turn-left'))<.75
+  })
+  await shortcut.click()
+  const editor=acting.locator('dialog[open] form.trade-editor')
+  await editor.locator('[name=giveCash]').fill('7')
+  await activity('Preparing a trade').waitFor()
+  const paused=await remaining()
+  assert(paused>0 && paused<.75)
+  await advance(acting,9)
+  await acting.waitForTimeout(350)
+  assert.equal(await remaining(),paused)
+  assert.equal((await snapshot(acting)).sequence,seq)
+  await activity('Preparing a trade').waitFor()
+  await acting.keyboard.press('Escape')
+  await editor.waitFor({state:'hidden'})
+  await activity('Finishing turn').waitFor()
+  const resumed=await remaining()
+  assert(resumed>0 && resumed<=paused,'Closing Trade must not reset the countdown')
+  await advance(acting,1)
+  await acting.waitForFunction(left=>{
+    const b=document.querySelector('#decision [data-do=end]')
+    return b && Number(b.style.getPropertyValue('--turn-left'))<left-.1
+  },resumed)
+  await advance(acting,7)
+  for (const peer of [acting,other]) {
+    await waitView(peer,'last','end')
+    assert.equal((await snapshot(peer)).sequence,seq+1)
+  }
+  console.log('End-turn trade shortcut, remote activity, countdown hold and signed automatic end passed')
 }
 
 try {
@@ -330,6 +387,8 @@ try {
   await input.fill('/not-a-command')
   await input.press('Enter')
   assert.equal(await input.inputValue(),'/not-a-command')
+  await input.fill('')
+  await endTurnTrade(acting,other)
   assert.deepEqual(faults,[])
   console.log('Typed rolls, private chat offers, rejects, counters, stale IDs, signed acceptance and balances passed')
   console.log('Practice and peer timer controls, chat, resignation, counteroffers, and expiry passed')

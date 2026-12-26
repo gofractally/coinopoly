@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { practice, peer, recover, verifyProof, calculatePayouts, termsId } from '../src/protocol.js'
-import { BOARD, HISTORICAL_BOARD, GROUPS, applyAction, botAction, createGame, legalActions } from '../src/engine.js'
+import { BOARD, HISTORICAL_BOARD, GROUPS, CIRCUIT, boardFor, setsFor, applyAction, botAction, createGame, legalActions } from '../src/engine.js'
 import { BOARD_VERSION } from '../src/market.js'
 import { sha, canonical, initial, replay, newSeat, importKeys, signCompletion, checkCompletion } from '../src/receipts.js'
 import { CHAIN_ID, TEST_NETWORK } from '../src/network.js'
@@ -19,17 +19,24 @@ test('signed genesis binds the market snapshot, all spaces and color groups', as
   assert.equal(data.state.tiles.length,BOARD.length)
   const digest = (version,board,groups) =>
     sha('cryptopoly/board/v1|'+canonical({version,board,groups}))
-  assert.equal(data.boardHash,await digest(BOARD_VERSION,HISTORICAL_BOARD,GROUPS))
+  assert.equal(data.boardHash,await digest('history-v2-2026-12-25',HISTORICAL_BOARD,GROUPS))
+  assert.equal(data.boardHash,'c90cedec54b132bccb95e12c941e13e1d9ea7192a691011aa13b704f1b7646a5')
+  assert.equal(Object.hasOwn(data.state,'route'),false)
   const modern=await initial({...meta,openingRoll:true})
-  assert.equal(modern.data.boardHash,await digest(BOARD_VERSION,BOARD,GROUPS))
+  const board=boardFor(modern.data.state), groups=setsFor(modern.data.state)
+  assert.deepEqual(modern.data.state.route,CIRCUIT)
+  assert.deepEqual([...CIRCUIT].sort((a,b)=>a-b),BOARD.map(t=>t.id))
+  assert.equal(modern.data.boardHash,await digest(BOARD_VERSION,board,groups))
+  assert.notEqual(modern.data.boardHash,await digest('history-v2-2026-12-25',BOARD,GROUPS))
   assert.notEqual(modern.data.boardHash,data.boardHash)
-  assert.notEqual(modern.data.boardHash,await digest('next-'+BOARD_VERSION,BOARD,GROUPS))
-  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,BOARD,GROUPS.slice().reverse()))
-  const repriced=BOARD.map(t=>t.id===1 ? {...t,price:t.price+20} : t)
-  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,repriced,GROUPS))
-  const changedDeck=structuredClone(BOARD)
-  changedDeck[14].cards[0].amount++
-  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,changedDeck,GROUPS))
+  assert.notEqual(modern.data.boardHash,await digest('next-'+BOARD_VERSION,board,groups))
+  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,board,groups.slice().reverse()))
+  const repriced=board.map(t=>t.id===1 ? {...t,price:t.price+20} : t)
+  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,repriced,groups))
+  const changedDeck=structuredClone(board)
+  const event=changedDeck.find(t=>t.cards?.some(card=>Number.isInteger(card.amount)))
+  event.cards.find(card=>Number.isInteger(card.amount)).amount++
+  assert.notEqual(modern.data.boardHash,await digest(BOARD_VERSION,changedDeck,groups))
   assert.equal(proof.hash,match.evidence.hash)
   const header={session:proof.session,sequence:0,previous:null,action:null,data}
   assert.equal(proof.hash,await sha('cryptopoly/state/v1|'+canonical(header)))

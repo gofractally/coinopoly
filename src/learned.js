@@ -30,10 +30,16 @@ function travel(capital) {
 }
 // In an ordered game totals with an even sum have one doubles outcome. A
 // double continues this turn, except for the third double or arrival in jail.
-let orderedForecast
-function doublesForecast() {
-  if (orderedForecast) return orderedForecast
-  const chance=new Map(engine.BOARD.filter(tile=>tile.cards).map(({id,cards})=>[
+// Tables are indexed by asset ID for valuation. Move through physical
+// slots first, then map each destination back to its stable ID. A saved
+// pre-circuit table can be open in the same process as a new game.
+const orderedForecasts=new WeakMap()
+function doublesForecast(s) {
+  const board=engine.boardFor(s)
+  if (orderedForecasts.has(board)) return orderedForecasts.get(board)
+  const destinations=board.map(({id})=>Array.from({length:13},(_,sum)=>
+    engine.tileAtSlot(s,(engine.boardSlot(s,id)+sum)%board.length)))
+  const chance=new Map(board.filter(tile=>tile.cards).map(({id,cards})=>[
     id,{jail:cards.filter(card=>card.effect==='lock').length/cards.length,
       moon:cards.filter(card=>card.effect==='moon').length/cards.length},
   ]))
@@ -48,7 +54,7 @@ function doublesForecast() {
         const ways=6-Math.abs(7-sum)
         const doubleWays=Number(sum%2===0)
         const stuck=start===40 && sum%2===1
-        const id=stuck ? 10 : ((start===40 ? 10 : start)+sum)%40
+        const id=stuck ? 10 : destinations[start===40 ? 10 : start][sum]
         const effects=chance.get(id)
         const jail=id===30 ? 1 : (effects?.jail ?? 0)
         const moon=effects?.moon ?? 0
@@ -66,7 +72,7 @@ function doublesForecast() {
     }
     turns.push(stage)
   }
-  orderedForecast=turns
+  orderedForecasts.set(board,turns)
   return turns
 }
 const types = ['roll','end','pass','decline','auction','bid','buy','accept','stake','redeem',
@@ -74,8 +80,8 @@ const types = ['roll','end','pass','decline','auction','bid','buy','accept','sta
 const phases = ['roll','end','buy','auction','offer']
 function features(s, moves, e, history) {
   const me = s.actor, n = s.players.length, count = s.players.filter(p=>!p.out).length, left = s.maxRounds ? s.maxRounds - s.round : 12
-  const cash = s.players[me].balance, B = e.BOARD, capital = !!e.ownedInSet
-  const table = s.order ? doublesForecast() : travel(capital), freq = new Float64Array(40), mine = new Float64Array(40)
+  const cash = s.players[me].balance, B = e.boardFor(s), capital = !!e.ownedInSet
+  const table = s.order ? doublesForecast(s) : travel(capital), freq = new Float64Array(40), mine = new Float64Array(40)
   const wealth = s.players.map(p => p.balance)
   let otherCash = 0
   for (let i = 0; i < n; i++) {
@@ -105,6 +111,14 @@ function features(s, moves, e, history) {
   const gap = wealth[me] - Math.max(...wealth.filter((_,i)=>i!==me))
   const menu = moves.some(m => m.type === 'buy')
   const land = s.players[me].position, list = B[land].price || 0
+  // Keep enough liquidity for expected tax payments over our next turn.
+  // A charge on the space we already landed on has already been paid.
+  let reserve = 0
+  if (s.route) {
+    const start = s.players[me].locked ? 40 : land
+    const visits = table[1][me === s.turn ? s.doubles || 0 : 0]
+    for (const t of B) if (t.kind === 'tax') reserve += visits[start*40+t.id]*e.feeDue(s,t.id,me)
+  }
   const off = s.auction || s.offer
   const ref = off?.id ?? land
   const market = s.phase === 'auction' || s.phase === 'buy' || s.phase === 'offer'
@@ -136,13 +150,16 @@ function features(s, moves, e, history) {
       Math.floor(.8*Math.min(cost,price))
     const related = (held[g]||0) - (ours ? freq[id]*(base||1) : 0)
     const multiplier = [1,1.25,2][peers] || 1
-    const rent = base ? base*(multiplier+tile.level*.75+(tile.level===5?1:0)) :
+    const rent = s.route ? e.rentForCount(s,id,peers+1,tile.level) :
+      base ? base*(multiplier+tile.level*.75+(tile.level===5?1:0)) :
       kind==='exchange' ? [20,45,80,125][peers] : kind==='pool' ? [21,56][peers] : 0
-    const complement = base ? [0,.25,.75][peers] : kind==='exchange' ? [0,25,35,45][peers] : peers ? 35 : 0
+    // Completing a pair doubles the rent of its first network directly.
+    const complement = base ? (e.groupSize(s,id)===2 && peers===1 ? 1 : [0,.25,.75][peers]) :
+      kind==='exchange' ? [0,25,35,45][peers] : peers ? 35 : 0
     const income = (stake ? base*(tile.level===4?1.75:.75)*freq[id] :
       rent*freq[id]+related*complement)*fraction
     const risk = cost - liquidation
-    const cashAfter = cash-cost
+    const cashAfter = cash-cost-reserve
     const leverage = count/(count-1)
     const net = income*leverage-risk
     const opponent = move.to === undefined ? 0 : s.players[move.to].balance

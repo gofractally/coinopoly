@@ -2,7 +2,7 @@
 
 ![Cryptopoly’s 40-space board with the light-blue network trio beside Block Reward](appstore/screenshots/screenshot-1.webp)
 
-Build a network, take it public and collect your share of the rent. Cryptopoly is a 3D property trading game built with PsiDE’s native Rust service profile. Its 40 spaces include 27 networks in nine color sets, four exchanges and two mining pools. The game draws its city skyline, pieces and dice locally and synthesizes its sound effects. [Third-party credits](THIRD_PARTY.txt) cover the bundled fonts, WebGL library and interface icons.
+Build a network, take it public and collect your share of the rent. Cryptopoly is a 3D property trading game built with PsiDE’s native Rust service profile. Its 40 spaces include 22 networks in eight color sets, four exchanges and two mining pools. The game draws its city skyline, pieces and dice locally and synthesizes its sound effects. [Third-party credits](THIRD_PARTY.txt) cover the bundled fonts, WebGL library and interface icons.
 
 ## Start playing
 
@@ -40,11 +40,11 @@ Each standard seat starts with 1,000 game credits. The ◈ symbols on the board 
 3. If the lot sells, you receive the winning bid and keep 75 of the 100 shares. Open **Shares → Hive** to see the split. While you operate the full set in the first round, Hive earns 117 in rent per visit. With 75 shares you receive 88 and the buyer receives 29.
 4. Use **Buy shares** to propose a buyback or **Sell shares** to offer another lot. The recipient can accept or decline. A network issues shares only once. If nobody bids at the IPO, it stays private and you can try again on your next turn.
 
-The preset is for solo practice. In a standard game, operate all three networks of one color and build at least one node on each to unlock an IPO. You can auction 1–99% of one eligible network per turn. The issuer operates the network while holding at least one share. If the operator sells out, control passes to the largest remaining holder. Rent and final sale proceeds follow the shares.
+The preset is for solo practice. In a standard game, operate a complete color set and build at least one node on each to unlock an IPO. You can auction 1–99% of one eligible network per turn. The issuer operates the network while holding at least one share. If the operator sells out, control passes to the largest remaining holder. Rent and final sale proceeds follow the shares.
 
 ### Build nodes and a Validator hub
 
-**Own all three networks of one color outright before building.** Open a network in **Portfolio** and choose **Stake node**. Each of the first four stakes costs half the list price and adds 75% of base rent. A fifth stake at the same cost converts four nodes into a **Validator hub**, adding another 175% of base rent. Selling one share blocks new construction across that color until you own the entire set again. You can still unstake, sell to the bank or trade any individual network you own outright.
+**Own a complete pair or trio outright before building.** Open a network in **Portfolio** and choose **Stake node**. Each of the first four stakes costs half the list price and adds 75% of base rent. A fifth stake at the same cost converts four nodes into a **Validator hub**, adding another 175% of base rent. Selling one share blocks new construction across that color until you own the entire set again. You can still unstake, sell to the bank or trade any individual network you own outright.
 
 **Unstake** returns 80% of the most recent stake. On Hive, each stake costs 45 credits and releases 36. Existing stakes transfer with ownership. The bank reserves the full principal until release. If you run short on a payment, only assets you own outright can be sold automatically. These decisions use game credits and never request a wallet transfer.
 
@@ -56,11 +56,11 @@ A completed share trade lights the property green for the buyer and red for the 
 
 ## Prices and market caps
 
-**Market caps** ranks the 27 selected networks by their recorded USD market cap. Bitcoin ranks first. Each provider’s worldwide rank includes assets outside the game. CoinGecko and CoinPaprika track different sets of assets.
+**Market caps** ranks the 22 selected networks by their recorded USD market cap. Bitcoin ranks first. Each provider’s worldwide rank includes assets outside the game. CoinGecko and CoinPaprika track different sets of assets.
 
-**Board position sets the price.** Starting with BitShares at 80 credits and 32 base rent, each successive network costs 10 more and charges 4 more in base rent. The light-blue trio of BitShares, Hive and EOS opens the board. Peercoin, Namecoin and Litecoin form the violet trio of early networks. Ethereum, Bitcoin Cash and Bitcoin close the board in gold. These three trios have fixed positions. The remaining networks run from smaller to larger market caps. Bitcoin Cash, for example, ranks 13th by market cap but occupies the second most expensive space.
+**Board position sets the price.** Peercoin opens at 60 credits and Bitcoin closes at 340. BitShares, Hive and EOS form the light-blue trio just before Cold Storage. Avalanche, BNB Chain and Ethereum form the green trio. Bitcoin Cash and Bitcoin form the final pair. Open any network or bid card to see the rent schedule for a completed set, from bare land through four nodes and the validator hub.
 
-Operating all three networks of a color doubles base rent. The featured color rotates each round and adds another 50% of base rent. See [all nine sets and their prices](RULES.md#price-rent-and-risk).
+Operating every network of a color doubles base rent. The featured color rotates each round and adds another 50% of base rent. See [all eight sets and their prices](RULES.md#price-rent-and-risk).
 
 ### Snapshot sources
 
@@ -77,7 +77,7 @@ Mt. Gox, Kraken, Bullish and Coinbase collect fees according to how many exchang
 
 Pass or land on **Block Reward** to mine a block worth up to 45 credits from the bank surplus. **The Moon** is a safe stop opposite Block Reward. **SEC** sends you to **Cold Storage**. Pay 25 to leave or roll an even total to move.
 
-The two **Chance** spaces (4 and 36) share a ten-card deck. **Lose Keys** sends you directly to Cold Storage. **Community** (14) has its own nine cards. Draw **Rocket to the Moon** and fly directly to The Moon without another Block Reward. **Block Found** pays up to 50 credits, with the other players covering any bank shortfall from their cash. [See both decks and the history behind all 18 cards](HISTORY.md).
+The three **Chance** spaces (7, 22 and 36) share a ten-card deck. **Lose Keys** sends you directly to Cold Storage. **Community** (2, 17 and 33) has its own nine cards. Draw **Rocket to the Moon** and fly directly to The Moon without another Block Reward. **Block Found** pays up to 50 credits, with the other players covering any bank shortfall from their cash. [See both decks and the history behind all 19 cards](HISTORY.md).
 
 ## Play with two to four people
 
@@ -135,7 +135,7 @@ For a wallet exercise, use **Open Cryptopoly Sandbox.command** beside **Cryptopo
 | --- | --- |
 | [RULES.md](RULES.md), `src/engine.js` | Game rules, operator bitsets, share allocation and local bot policy |
 | [HISTORY.md](HISTORY.md), `src/events.js`, `src/market.js` | Card effects, historical sources and the fixed board snapshot |
-| `src/board.js`, `src/city.js`, `src/art.js`, `src/pieces.js`, `src/fallback.js`, `src/audio.js` | 3D board and camera, city, dice, pieces, Canvas fallback and sound |
+| `src/board.js`, `src/dice-motion.js`, `src/city.js`, `src/art.js`, `src/pieces.js`, `src/fallback.js`, `src/audio.js` | 3D board and camera, city, dice, pieces, Canvas fallback and sound |
 | [INVITATIONS.md](INVITATIONS.md), `src/invitations.js`, `src/mesh.js`, `ui/message-schema`, `src/rooms.js`, `src/social.js` | Account invitations, waiting room, private text and audio |
 | [PROTOCOL.md](PROTOCOL.md), `src/protocol.js`, `src/table.js`, `src/power.js`, `src/receipts.js` | Peer sessions, dice, signatures, verification, recovery |
 | `src/main.js`, `src/style.css`, `ui/` | Browser controls and Home wallet binding |

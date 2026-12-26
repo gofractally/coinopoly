@@ -132,6 +132,53 @@ test(
     assert.equal((await verifyProof(final, ipo.bundle.proof.session)).final, true)
     assert.equal(await reload(), null)
 
+    // Recreate an opening-roll IPO from before the new circuit. Keep the
+    // old assets through a signed move and reload. New games use the circuit.
+    const oldOpening = await page.evaluate(async () => {
+      const { initial, signProof, canonical, sha } = await import('/receipts.js')
+      const { openSolo } = await import('/solo-save.js')
+      const game = await api.practice({ autoSave: true, names: ['You', 'A'], maxRounds: 0, preset: 'ipo' })
+      if (!game.state.route) throw Error('New game has no signed circuit')
+      game.close()
+      const slot = await openSolo()
+      const { bundle, seats } = await slot.read()
+      const { data, proof } = await initial(bundle.meta)
+      data.state = engine.createIpoGame(bundle.meta.names, bundle.meta.maxRounds, {
+        openingRoll: true, historical: true, history: false,
+      })
+      data.boardHash = await sha('cryptopoly/board/v1|' + canonical({
+        version: 'history-v2-2026-12-25', board: engine.BOARD, groups: engine.GROUPS,
+      }))
+      proof.hash = await sha('cryptopoly/state/v1|' + canonical({
+        session: proof.session, sequence: 0, previous: null, action: null, data,
+      }))
+      proof.signatures = await Promise.all(seats.map(seat => signProof(seat.sign, proof)))
+      bundle.history[0].signatures = proof.signatures
+      bundle.proof = proof
+      await slot.write(bundle, seats)
+      slot.close()
+      return bundle
+    })
+    const prior = await reload()
+    assert.deepEqual(prior.bundle, oldOpening)
+    assert.equal(prior.state.route, undefined)
+    assert.deepEqual(prior.state.tiles.flatMap((t, id) => t.owner === 0 ? [id] : []), [1, 2, 3])
+    await page.evaluate(() => s.play({ type: 'roll' }))
+    const priorMove = await reload()
+    assert.equal(priorMove.state.route, undefined)
+    assert.deepEqual(priorMove.state.tiles, prior.state.tiles)
+    assert.equal(priorMove.bundle.proof.sequence, 1)
+    assert.deepEqual(await verifyProof(priorMove.bundle), priorMove.bundle.proof)
+    await page.evaluate(async () => {
+      s.close()
+      const game = await api.practice({ autoSave: true, names: ['You', 'A'], maxRounds: 0 })
+      game.close()
+    })
+    const fresh = await reload()
+    assert.deepEqual(fresh.state.route, await page.evaluate(() => engine.CIRCUIT))
+    assert.notEqual(fresh.bundle.proof.session, oldOpening.proof.session)
+    await page.evaluate(() => s.close())
+
     // Recreate the signed opening of an old four-seat save. Display the
     // lowest unused model but preserve ID 7 through reload and new moves.
     await page.evaluate(async () => {

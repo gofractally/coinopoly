@@ -162,6 +162,7 @@ files.set(
   Buffer.from(
     '# Cryptopoly\n\n' +
       warning +
+      text('appstore/listing.md').split('## Choose a table')[0] +
       publicLobbyNotice +
       'For practice, select a local game. Funded multiplayer requires Home, a peer connection and approval of the stake. Players who fail to respond during a dispute can lose their entire ante.\n' +
       mining,

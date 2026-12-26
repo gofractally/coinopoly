@@ -57,9 +57,12 @@ try {
       for (let i = 1; i <= 3; i++) {
         const node = view('dialog [data-do="tile"][data-id="' + i + '"]')
         assert((await node.innerText()).includes(['BitShares', 'Hive', 'EOS'][i - 1]))
+        assert.equal(await node.locator('small').innerText(), ['#6','#8','#9'][i-1])
       }
       await view('dialog [data-do="tile"][data-id="2"]').click()
       await view('dialog').getByText('Light blue · HIVE', { exact: true }).waitFor()
+      assert.deepEqual(await view('dialog .related strong').allTextContents(), ['BTS','HIVE','EOS'])
+      assert.equal(await view('dialog .rate-table dt').count(), 8)
       await snap('hive')
       await close()
       await click('new', 'header')
@@ -130,9 +133,12 @@ try {
           .waitFor()
       await tile()
       await level(1)
+      const currentTier = () => view('dialog .rate-table [aria-current] dt').innerText()
+      assert.equal(await currentTier(), '1 node')
       for (let i = 2; i <= 5; i++) {
         await click('stake', 'dialog')
         await level(i)
+        assert.equal(await currentTier(), i===5?'Hub':i+' nodes')
         assert.equal(await balance(), initial - (i - 1) * 45)
       }
       assert.equal(await view('dialog [data-do="stake"]').count(), 0)

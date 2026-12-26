@@ -4,9 +4,20 @@ import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 
+// Expected wallet asset IDs clockwise from Block Reward. Keep this independent
+// of the engine lookup so a swapped pair cannot silently pass the pick tests.
+const circuit = [
+   0, 7, 8, 9,12, 5, 1, 4, 2, 3,
+  10,11, 6,16,17,15,24,14,25,26,
+  20,27,13,28,29,19,22,31,34,32,
+  30,21,33,18,37,35,36,38,23,39
+]
+
 for (const webgl of [false, true]) {
   const browser = await chromium.launch({
-    headless: true, channel:'chrome', args:[webgl ? '--enable-unsafe-swiftshader' : '--disable-webgl']
+    headless: true,
+    ...(process.env.CHROME ? {executablePath:process.env.CHROME} : {channel:'chrome'}),
+    args:webgl ? ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] : ['--disable-webgl']
   })
   try {
     const page = await browser.newPage({viewport:{width:940,height:655}})
@@ -27,21 +38,26 @@ for (const webgl of [false, true]) {
     const init = await page.evaluate(async () => {
       await Promise.all(['Space','Body','Display'].map(f=>document.fonts.load('700 20px '+f)))
       const {createBoard} = await import('./board.js')
-      const {createGame,applyAction,BOARD} = await import('./engine.js')
+      const {createGame,applyAction,boardFor} = await import('./engine.js')
       const host = document.querySelector('#board')
       const game = createGame()
+      const opening = createGame(['One','Two'],0,{openingRoll:true})
+      const live = [[5,6],[3,5]].reduce((s,dice)=>applyAction(s,{type:'roll',dice}),opening)
       const picks = []
       const board = createBoard(host,id => picks.push(id))
       board.refresh(game)
       const surface = host.querySelector('canvas')
-      Object.assign(window,{board,game,picks,applyAction,surface,host})
+      Object.assign(window,{board,game,opening,live,picks,applyAction,surface,host})
       return [board.avatars.length,surface.dataset.faces,!!surface.getContext('webgl2'),
-        BOARD.length,BOARD.filter(t => t.kind === 'property').length]
+        boardFor(game).filter(t => t.kind === 'property').length,
+        boardFor(live).filter(t => t.kind === 'property').length,live.route]
     })
-    assert.deepEqual(init,[7,'5,3',webgl,40,27])
+    assert.deepEqual(init,[7,'5,3',webgl,27,22,circuit])
     // Sample the projected 3 x 3 pip grid directly from the canvas pixels.
     // An incorrect face texture must fail even if its data-faces value is right.
-    const failures = await page.evaluate(webgl => {
+    const failures = await page.evaluate(async webgl => {
+      const {stillDice,diceThrow} = await import('./dice-motion.js')
+      const {Vector3} = await import('./geometry.js')
       const copy = document.createElement('canvas')
       copy.width = surface.width
       copy.height = surface.height
@@ -53,35 +69,41 @@ for (const webgl of [false, true]) {
       const cameraY = 27*Math.cos(theta), cameraZ = 27*Math.sin(theta)
       const a = Math.atan2(cameraZ-.24,cameraY)
       const depth = (y,z) => (cameraY-y)*Math.cos(a)+(cameraZ-z)*Math.sin(a)
-      function sample(sign,i,j) {
+      function sample({x,z,q},face,i,j) {
+        // Grid on the specified face in the die's own coordinates.
+        const grid = (face===1 || face===6 ? new Vector3(i,0,j) :
+          face===2 || face===5 ? new Vector3(i,j,0) : new Vector3(0,i,j)).applyQuaternion(q)
         if (webgl) {
-          const rot = sign===1 ? -.33 : .32
-          const x = sign*.66+.205*(i*Math.cos(rot)+j*Math.sin(rot))
+          x += .205*grid.x
+          z += .205*grid.z
           const y = .896
-          const z = .33+sign*.067+.205*(j*Math.cos(rot)-i*Math.sin(rot))
           const unit = width/12.34*depth(.064,0)/depth(y,z)
           return [x*unit, ((z-.24)*Math.cos(a)-y*Math.sin(a))*unit]
         }
         const dx = width/9, dy = height/9, size = dx*.58
-        const x = .246*i, y = .246*j, az = .29*sign
         return [
-          dx*.48*sign+size*(x*Math.cos(az)-y*Math.sin(az)),
-          dy*(.13-.063+.053*sign)+size*(Math.cos(.47)*(y*Math.cos(az)+x*Math.sin(az))-.5*Math.sin(.47))
+          dx*x/1.375+size*.246*grid.x,
+          dy*(.13-.063+(z-.33)/1.264)+size*(Math.cos(.47)*.246*grid.z-.5*Math.sin(.47))
         ]
       }
-      const mismatches = []
-      for (let first=1; first<=6; first++) for (let second=1; second<=6; second++) {
-        board.refresh({...game,dice:[first,second]})
+      window.readPips = (faces,poses=stillDice(faces)) => {
         ctx.drawImage(surface,0,0)
-        const counts = [-1,1].map(sign => {
+        return poses.map((pose,index) => {
           let dots=0
           for (const i of [-1,0,1]) for (const j of [-1,0,1]) {
-            const [x,y] = sample(sign,i,j)
+            const [x,y] = sample(pose,faces[index],i,j)
             const data = ctx.getImageData(Math.round((innerWidth/2+x)*scale),Math.round((innerHeight/2+y)*scale),1,1).data
             if (data[0]<100) dots++
           }
           return dots
         })
+      }
+      window.landedPips = (state,next,hash) =>
+        readPips(next.dice,diceThrow(stillDice(state.dice),next.dice,hash).sample(1))
+      const mismatches = []
+      for (let first=1; first<=6; first++) for (let second=1; second<=6; second++) {
+        board.refresh({...game,dice:[first,second]})
+        const counts = readPips([first,second])
         if (first !== counts[0] || second !== counts[1] || counts.join(',') !== surface.dataset.faces)
           mismatches.push([first,second,...counts])
       }
@@ -118,23 +140,26 @@ for (const webgl of [false, true]) {
         return [innerWidth/2+(px-innerWidth/2)*zoom,innerHeight/2+(py-innerHeight/2)*zoom]
       })
     }
-    // Exercise every corner, all 27 networks, exchanges and mining pools.
+    // Replay an old table first, then switch maps on the same renderer.
     const centers = await page.evaluate(projectCenters,{webgl})
     for (const [x,y] of centers) await page.mouse.click(x,y)
-    assert.deepEqual(await page.evaluate(()=>picks),Array.from({length:40},(_,i)=>i))
+    assert.deepEqual(await page.evaluate(()=>picks.splice(0)),Array.from({length:40},(_,i)=>i))
+    await page.evaluate(()=>board.refresh(live))
+    for (const [x,y] of centers) await page.mouse.click(x,y)
+    assert.deepEqual(await page.evaluate(()=>picks.splice(0)),circuit)
     if (webgl) {
       const waitForPaint = () => page.evaluate(() => new Promise(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
-      const checkPicks = async (pose, ids) => {
+      const checkPicks = async (pose, slots) => {
         await waitForPaint()
         const projected = await page.evaluate(projectCenters,{webgl,...pose})
-        for (const id of ids) {
-          const [x,y] = projected[id]
-          assert.ok(x>0 && x<940 && y>0 && y<655, 'Expected a visible test space ' + id)
+        for (const slot of slots) {
+          const [x,y] = projected[slot]
+          assert.ok(x>0 && x<940 && y>0 && y<655, 'Expected a visible test space ' + slot)
           await page.mouse.click(x,y)
         }
         // A gesture must not have added a spurious pick on pointer release.
-        assert.deepEqual(await page.evaluate(() => picks.splice(0)), ids)
+        assert.deepEqual(await page.evaluate(() => picks.splice(0)), slots.map(slot=>circuit[slot]))
       }
       const drag = async (dx,dy) => {
         await page.mouse.move(470,327)
@@ -142,7 +167,6 @@ for (const webgl of [false, true]) {
         await page.mouse.move(470+dx,327+dy,{steps:4})
         await page.mouse.up()
       }
-      await page.evaluate(() => { picks.length=0 })
       await drag(-100,24)
       await page.waitForSelector('#board.free-camera')
       const pose = { yaw:.7, tilt:Math.PI*.216-.12 }
@@ -168,6 +192,51 @@ for (const webgl of [false, true]) {
       await checkPicks({},[2,11,26,39])
       console.log('WebGL picks passed after orbit, tilt, zoom, pan and reset.')
     }
+    // Inspect the actual landing before refresh can snap a misplaced piece
+    // back to its correct tile. Compare just the expected tile's pawn area.
+    await page.mouse.move(470,327)
+    await page.evaluate(async ({centers,circuit}) => {
+      const box = document.createElement('canvas')
+      box.width = box.height = 64
+      const ctx = box.getContext('2d',{willReadFrequently:true})
+      function pixels(slot) {
+        const [x,y] = centers[slot]
+        ctx.drawImage(surface,(x-23)*surface.width/innerWidth,(y-32)*surface.height/innerHeight,
+          46*surface.width/innerWidth,46*surface.height/innerHeight,0,0,64,64)
+        return ctx.getImageData(0,0,64,64).data
+      }
+      const diff = (a,b) => a.reduce((n,v,i)=>n+Number(Math.abs(v-b[i])>32),0)
+      for (const [from,dice,to] of [
+        [0,[1,3],4],    // Income tax
+        [1,[2,3],6],    // BitShares, ID 1
+        [21,[2,2],25],  // Third exchange, ID 19
+        [32,[1,5],38],  // Gas fee
+        [37,[3,3],3],   // Cross Block Reward and land on Litecoin
+      ]) {
+        const state = structuredClone(live)
+        state.players[0].position = circuit[from]
+        const next = applyAction(state,{type:'roll',dice})
+        if (next.players[0].position!==circuit[to]) throw Error('Wrong destination from slot '+from)
+        const snapshot = JSON.stringify([state,next])
+        const hash = from.toString(16).padStart(64,'0')
+        board.refresh(state)
+        const before = pixels(to)
+        await board.roll(state,next,from===1?.45:0,hash)
+        const landed = pixels(to)
+        const verifyDice = () => {
+          if (surface.dataset.faces!==dice.join(',') || landedPips(state,next,hash).join(',')!==dice.join(','))
+            throw Error('Wrong dice at slot '+to+' for '+dice)
+        }
+        verifyDice()
+        board.refresh(next)
+        verifyDice()
+        const after = pixels(to)
+        const change = diff(before,after), jump = diff(landed,after)
+        if (change<200 || jump>change*.15)
+          throw Error('Pawn not visibly settled at slot '+to+' (changed '+change+', jumped '+jump+')')
+        if (snapshot!==JSON.stringify([state,next])) throw Error('Renderer changed the signed game')
+      }
+    },{centers,circuit})
     const trip = await page.evaluate(async () => {
       const state = structuredClone(game)
       const landing = applyAction(state,{type:'roll',dice:[1,3]})
@@ -192,7 +261,9 @@ for (const webgl of [false, true]) {
       for (let i=1; i<=6; i++) {
         const next=applyAction(s,{type:'roll',dice:[i,7-i]})
         await board.roll(s,next,i===1?.4:0)
-        outcomes.push(surface.dataset.faces)
+        const visible = landedPips(s,next).join(',')
+        if (surface.dataset.faces!==visible) throw Error('Wrong animated pips for '+next.dice)
+        outcomes.push(visible)
         board.refresh(next)
         const landed = next.phase === 'buy' ? applyAction(next,{type:'buy'}) : next
         s=applyAction(landed,{type:'end'})
@@ -210,7 +281,7 @@ for (const webgl of [false, true]) {
     })
     assert.ok(layout)
     assert.deepEqual(errors,[])
-    console.log(webgl?'WebGL':'Canvas', 'passed all 36 rendered dice pairs, animated landing, all 40 picks and resize.')
+    console.log(webgl?'WebGL':'Canvas', 'passed 36 rendered dice pairs, animated pips, pawn landings, all 40 picks on both routes and resize.')
   } finally {
     await browser.close()
   }

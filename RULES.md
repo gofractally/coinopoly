@@ -1,5 +1,7 @@
 # How to play Cryptopoly
 
+At the end of a turn, the shortcuts show available moves. **Trade** opens the offer editor. **Buy / sell** lists property offers, share lots, bank sales and mortgages. **Stake** shows which networks can add or release a stake. **IPO** lists networks eligible to go public. Opening a shortcut only previews options. In multiplayer, others see a short status while you review these choices. They do not see the draft.
+
 When **End turn** appears, the bar beneath it counts down seven seconds. Tap to finish immediately. Opening a dialog to read a card or manage a trade freezes this countdown. After a signed change, the new end position gets seven seconds. The same applies to **Take extra turn**, which leaves rolling the next pair of dice to the player. The countdown uses the regular signed action and creates no separate transaction.
 
 
@@ -15,7 +17,7 @@ The game credits track the match. The ante and settlement token are separate ter
 Modern tables begin with **opening rolls**. Each player rolls two dice without moving a piece. The highest total goes first. Tied players reroll within their group until all positions are resolved. The opening order governs play, and seat IDs, pieces and share ledgers stay the same. A round ends once the last active player finishes all of their rolls.
 
 1. **Manage assets** before rolling, while deciding whether to buy, or before ending your turn. You have up to eight portfolio moves per turn. Sending an offer uses a move even if the recipient declines.
-2. **Roll two dice** and follow the track clockwise. All devices verify the same dice. Passing or landing on Block Reward mines a block worth up to 45 credits.
+2. **Roll two dice** and follow the track clockwise. All devices verify the same dice. The signed move determines how the dice tumble once both values have been verified. Changing animation speed or skipping the animation has no effect on the result. Passing or landing on Block Reward mines a block worth up to 45 credits.
 3. **Resolve the space.** Buy an unowned property at list price or send it to auction. You pay rent on an active rival property. Visiting a listed network costs its rent less your own share of the dividend. Visiting your wholly owned asset is free.
 4. **End your turn** when you’re done. On a modern table, doubles give you another turn after you resolve the space. Three consecutive doubles trigger **Double Spend Attack** and send you directly to Cold Storage before movement or a payout. Entering Cold Storage cancels an extra roll.
 
@@ -29,39 +31,40 @@ Practice turn idle time defaults to **120 seconds** and can be turned off or set
 
 ## Price, rent and risk
 
-The 40 spaces include 27 networks, four exchanges, two mining pools and seven other spaces. In **Market caps**, rank 1 means the largest USD market cap among the 27 networks in the [fixed snapshot](README.md#snapshot-sources). The light-blue, violet and gold sets have fixed locations. The other six sets run clockwise from smaller to larger networks.
+The 40 spaces include 22 networks in eight color sets, four exchanges, two mining pools, six card spaces, two fees and four corners. Dots on a network’s stripe show the size of its set. The cyan line connects the exchanges at the middle of each side. Open any property or auction card to see what a visitor would pay at each level of development.
 
-The first network costs 80 credits and charges 32 base rent. Each successive network costs 10 more and charges 4 more, up to Bitcoin at 340 and 136. A network’s price follows its position on the board. For example, Ethereum ranks second by market cap and costs 320, while Bitcoin Cash ranks 13th and costs 330.
+Board position sets the purchase price. Base rent is 40% of that price. In **Market caps**, rank 1 means the largest USD market cap among the 22 networks in the [fixed snapshot](README.md#snapshot-sources). The featured color starts at Copper in round one and cycles through all eight colors in order.
 
-Each color covers three adjacent networks. No group crosses a corner. The featured color rotates down the table, starting with Light blue in round one and repeating every nine rounds.
+| Color | Spaces | Networks in clockwise order | Market cap ranks | Prices |
+| --- | --- | --- | --- | --- |
+| Copper | 1, 3 | Peercoin, Litecoin | 21, 13 | 60–70 |
+| Light blue | 6, 8, 9 | BitShares, Hive, EOS | 22, 20, 19 | 80–100 |
+| Orchid | 11, 13, 14 | Cosmos, Polkadot, Algorand | 18, 17, 16 | 130–150 |
+| Orange | 16, 18, 19 | Cardano, Chainlink, Monero | 11, 10, 9 | 170–190 |
+| Coral | 21, 23, 24 | Dogecoin, Zcash, TRON | 8, 7, 6 | 210–230 |
+| Gold | 26, 27, 29 | NEAR, Solana, XRP Ledger | 14, 5, 4 | 250–270 |
+| Green | 31, 32, 34 | Avalanche, BNB Chain, Ethereum | 15, 3, 2 | 290–310 |
+| Cobalt | 37, 39 | Bitcoin Cash, Bitcoin | 12, 1 | 330–340 |
 
-| Color | Board spaces | Networks in clockwise order | Market cap ranks | Prices |
-| --- | --- | --- | --- | ---: |
-| Light blue | 1–3 | BitShares, Hive, EOS | 27, 24, 23 | 80–100 |
-| Violet | 7–9 | Peercoin, Namecoin, Litecoin | 26, 25, 14 | 110–130 |
-| Mint | 11–13 | Cosmos, Polygon, Arbitrum | 22, 21, 20 | 140–160 |
-| Orange | 16–18 | Polkadot, Algorand, Sui | 19, 18, 17 | 170–190 |
-| Cobalt | 21–23 | Avalanche, NEAR, Stellar | 16, 15, 12 | 200–220 |
-| Rose | 24–26 | Cardano, Chainlink, Monero | 11, 10, 9 | 230–250 |
-| Lime | 27–29 | Dogecoin, Zcash, TRON | 8, 7, 6 | 260–280 |
-| Coral | 31–33 | Solana, XRP Ledger, BNB Chain | 5, 4, 3 | 290–310 |
-| Gold | 37–39 | Ethereum, Bitcoin Cash, Bitcoin | 2, 13, 1 | 320–340 |
+**Income Tax Due** on space 4 charges 10% of your cash, rounded up to a maximum of 100 credits. **Gas Fee** on space 38 charges 75 credits. Both payments go to the bank.
 
 ### Network rent bonuses
 
 | Factor | Rent added to the base |
 | --- | ---: |
 | Current round's featured group | 50% |
-| Two active networks of that color | 25% |
-| All three active networks of that color | 100% in place of the two-network bonus |
+| Two active networks of a trio | 25% |
+| Complete active pair or trio | 100% in place of the two-network bonus |
 | Each of the five stakes | 75% |
 | Validator hub, in addition to all five stakes | 100% |
 
-All bonuses add together. A network listed at 120 charges 48 base rent. If you own two networks in that group and it is featured, rent rises to 84. Completing the set raises rent to 120. Adding one node raises it to 156.
+All bonuses add together. Hive charges 36 base rent. If Light blue is featured and you operate two of its networks, Hive charges 63. Completing the set raises that to 90. One node on Hive brings the total to 117.
 
 ### Nodes and Validator hubs
 
-**You must own 100% of all three networks of a color, with none mortgaged, to build.** The game checks before every stake, including the hub upgrade. If you trade a network or sell even a single share, existing buildings stay in place. You can build again once you own the whole set outright and have redeemed any mortgages.
+**You must own 100% of every network in the pair or trio, with none mortgaged, to build.** The game checks before every stake, including the hub upgrade. If you trade a network or sell even a single share, existing buildings stay in place. You can build again once you own the whole set outright and have redeemed any mortgages.
+
+A player who buys one Hive share receives a portion of Hive’s existing rent and can negotiate a buyback. Even that single share blocks new construction across Light blue. To add another node, the operator must buy back the last share and meet the other building requirements. The node costs 45 credits and adds 27 per paying visit. The displayed share price changes only when a qualifying trade or IPO sets a price.
 
 Each of your first four stakes builds one node on the selected network. The fifth stake converts the four nodes into a **Validator hub**. Each stake costs half the list price in game credits. The bank holds the full principal in reserve until release.
 
@@ -71,7 +74,7 @@ A 100% owner of an unmortgaged network can **Unstake** to release the most recen
 
 ### Taking a network public
 
-To open an initial public offering (IPO), operate all three active networks in one color with at least one node on each. Select one private network, choose **1 to 99 shares** and set a positive opening price for the entire lot. Other players bid for the lot. The issuer cannot bid.
+To open an initial public offering (IPO), operate every network in the color set with at least one node on each. Select one private network, choose **1 to 99 shares** and set a positive opening price for the entire lot. Other players bid for the lot. The issuer cannot bid.
 
 - **Winning bid.** The winner pays the issuer directly. The network issues exactly 100 shares. The winner gets the offered shares and the issuer keeps the rest. There is no second issuance, even after a complete buyback.
 - **No bids.** The network stays private and no credits move. Each player can attempt one IPO on their turn, successful or otherwise. Starting an IPO counts as one portfolio move.
@@ -108,8 +111,8 @@ Exchanges and pools support buying, auctions, offers, mortgages and sales. Their
 
 | Asset class | Spaces | Price each | Fee for a visit |
 | --- | --- | ---: | --- |
-| Exchanges | Mt. Gox (5), Kraken (15), Bullish (19), Coinbase (35) | 180 | 20, 45, 80 or 125 credits for one, two, three or four active exchanges |
-| Mining pools | Foundry USA (6), AntPool (34) | 140 | Three times the visitor’s dice total for one active pool, eight times for both |
+| Exchanges | Mt. Gox (5), Kraken (15), Bullish (25), Coinbase (35) | 180 | 20, 45, 80 or 125 credits for one, two, three or four active exchanges |
+| Mining pools | Foundry USA (12), AntPool (28) | 140 | Three times the visitor’s dice total for one active pool, eight times for both |
 
 Count only the active holdings of the player who owns the space. For example, landing on Foundry USA with a total of 9 costs 72 if its owner also runs AntPool. If someone else owns AntPool, the fee drops to 27.
 
@@ -125,7 +128,7 @@ Count only the active holdings of the player who owns the space. For example, la
 
 ### Historical and reward tables
 
-Earlier fixed-round tables retain seat-order play without opening rolls or extra turns for doubles. They sell assets to cover shortfalls without mortgaging. Their auctions rotate eligible seats, a pass withdraws, and the high bidder wins when nobody can raise or on the twentieth bid. These rules also apply to the fixed schedules required by free PoWeR Play. Replaying an older proof uses the rules and board it signed.
+Older signed games keep the board they started on, including their original prices, exchanges, events and sets. The 27-network board includes Namecoin, Arbitrum, Polygon, Sui and Stellar. Earlier fixed-round tables retain seat-order play without opening rolls or extra turns for doubles. They sell assets to cover shortfalls without mortgaging. Their auctions rotate eligible seats, a pass withdraws, and the high bidder wins when nobody can raise or on the twentieth bid. These rules also apply to the fixed schedules required by free PoWeR Play. Replaying an older proof uses the rules and board it signed.
 
 ## Other spaces
 
@@ -135,7 +138,7 @@ Earlier fixed-round tables retain seat-order play without opening rolls or extra
 
 ### Chance and Community
 
-Spaces 4 and 36 draw from the same ten **Chance** cards. Space 14 draws from nine **Community** cards. Each draw is derived from the previous and current dice, round, seat and landing space. A card can repeat. On modern tables, about one in ten eligible favorable draws for the first active seat flips to an adverse card, and about one in ten eligible adverse draws for the last active seat flips to a favorable card. Middle seats and Rocket to the Moon are unaffected. The adjustment leaves the signed dice unchanged. Historical Chance has nine cards and no adjustment. Open a deck on the board, browse both in Help or read [the cards and their sources](HISTORY.md).
+Spaces 7, 22 and 36 draw from the same ten **Chance** cards. Spaces 2, 17 and 33 draw from nine **Community** cards. Each draw is derived from the previous and current dice, round, seat and landing space. A card can repeat. On modern tables, about one in ten eligible favorable draws for the first active seat flips to an adverse card, and about one in ten eligible adverse draws for the last active seat flips to a favorable card. Middle seats and Rocket to the Moon are unaffected. The adjustment leaves the signed dice unchanged. Historical Chance has nine cards and no adjustment. Open a deck on the board, browse both in Help or read [the cards and their sources](HISTORY.md).
 
 The bank reserves the credits it owes for guaranteed asset sales. **Block Reward** and ordinary bank payouts use only the surplus and can pay zero. Three special rules apply to cards.
 
@@ -145,7 +148,7 @@ The bank reserves the credits it owes for guaranteed asset sales. **Block Reward
 
 ## Integrating a strategy
 
-The engine in `src/engine.js` supports two to four seats, elimination (`maxRounds: 0`) and one to 32 fixed rounds. Pass `{ openingRoll: true }` as the third argument to `createGame(names, maxRounds, options)` or `createIpoGame(names, maxRounds, options)` for modern rules. `legalActions(state)` lists available intents. The actor can differ from the turn owner during trade or a historical auction. For live auctions, use `auctionAsk(state)` and `auctionCanBid(state, seat)` to get the exact ask and eligible seats. Use `botAuctionBid(state, seat)` for a local bidder and `botAction(state)` for a local move. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
+The engine in `src/engine.js` supports two to four seats, elimination (`maxRounds: 0`) and one to 32 fixed rounds. Pass `{ openingRoll: true }` as the third argument to `createGame(names, maxRounds, options)` or `createIpoGame(names, maxRounds, options)` for modern rules. Use `boardFor(state)` to look up persistent tile IDs. Translate between visible positions and IDs with `tileAtSlot(state, slot)` and `boardSlot(state, id)`. Use `setsFor(state)` for the correct version of the color sets. `legalActions(state)` lists available intents. The actor can differ from the turn owner during trade or a historical auction. For live auctions, use `auctionAsk(state)` and `auctionCanBid(state, seat)` to get the exact ask and eligible seats. Use `botAuctionBid(state, seat)` for a local bidder and `botAction(state)` for a local move. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
 
 A different strategy can pick an intent from the same public state and send it through the normal match protocol. The protocol supplies the dice for a roll. Keep secrets and signing keys outside the strategy. `applyAction(state, action)` validates the completed action and returns a fresh state. `ownershipMasks(state)` returns compact bitsets for bank holdings and the assets operated by each seat. On modern tables it includes a mortgage mask. For public networks use `sharesOf(state, id, seat)` for ownership, `canIPO(state, id, seat)` for offering eligibility and `splitShares(state, id, amount)` for per-seat payouts. Bit i maps to space i on the board. Each mask is an exact 40-bit nonnegative integer, including Bitcoin at bit 39. Use `Math.floor(mask / 2 ** i) % 2` to read a bit without JavaScript’s 32-bit truncation.
 

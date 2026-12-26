@@ -586,6 +586,9 @@ function privateDeals(s,{emit,direct,connected,state,blocked,open,fail}) {
   return {clear,commit,receive,checkConsent}
 }
 
+const activityKinds=new Set(['','trade','market','stake','portfolio','ipo','review','bank'])
+const activityLifetime=12000
+
 // Peer and mesh timers are local UI state. Only the subsequent legal
 // action enters the transcript. A pause never stops a ledger deadline.
 export function tableControls(s,{emit,send,direct,connected,state,closed,blocked,fail}) {
@@ -594,11 +597,49 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
   let auctionUntil=0, auctionFrozen=0, intent=null
   // A duel uses its public fields for invitations until prepare() supplies defaults.
   if (s.group || s.recovery) s.idleSeconds??=DEFAULT_IDLE_SECONDS
-  Object.assign(s,{paused:false, pauseVotes:[], messages:[],
+  Object.assign(s,{paused:false, pauseVotes:[], messages:[], activity:'',setActivity,
     bidPending:false,raise,auctionRemaining,closeAuction,
     idleRemaining,expireTurn,offerRemaining,expireOffer,requestPause,declinePause,resume,chat,chatActivity})
   const deals=privateDeals(s,{emit,direct,connected,state,blocked,open:sidebandOpen,fail})
+  // A hint is only valid while its sender is the current actor on the
+  // verified link. No hints enter the move history or affect any play clock.
+  let activityTimer, sentActivity=''
+  function activeSeat(i) {
+    if (local || !s.ready || !s.connected || !sidebandOpen() || s.paused) return false
+    const game=state().data.state
+    return i===game.actor && !game.players[i].out
+  }
+  function setActivity(kind) {
+    if (!activityKinds.has(kind) || !activeSeat(me()) || (!kind && !sentActivity)) return false
+    // Older peers already tolerate social items without chat or voice fields.
+    try {
+      send({type:'social',item:{activity:kind,parent:state().proof.hash}})
+      sentActivity=kind
+      return true
+    } catch { return false } // A channel closing must never interrupt play.
+  }
+  function clearActivity() {
+    clearTimeout(activityTimer)
+    s.activity=sentActivity=''
+  }
+  function receiveActivity(i,item) {
+    if (i===me() || !activeSeat(i) || item.parent!==state().proof.hash ||
+        Object.keys(item).length!==2 || !activityKinds.has(item.activity)) return
+    const changed=s.activity!==item.activity
+    clearTimeout(activityTimer)
+    s.activity=item.activity
+    if (s.activity) activityTimer=setTimeout(()=>{
+      s.activity=''
+      emit('activity')
+    },activityLifetime)
+    if (changed) emit('activity')
+  }
+  function clearDeals() {
+    clearActivity()
+    deals.clear()
+  }
   function commit() {
+    clearActivity()
     clearPause()
     s.pauseVotes=s.state.players.map(()=>false)
     // A package between two other seats is not activity by the turn owner.
@@ -690,6 +731,13 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (!local && s.pauseVotes[me()]) sendPause('decline')
   }
   function receive(i,m) {
+    if (m.type==='social') {
+      if (s.finished) return true
+      const item=m.item
+      if (item && typeof item==='object' && Object.hasOwn(item,'activity')) receiveActivity(i,item)
+      else s.social?.receive(item,i)
+      return true
+    }
     if (deals.receive(i,m)) return true
     if (m.type==='bid-intent') {
       // i comes from the authenticated data channel, never the payload.
@@ -774,7 +822,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
         offerFrozen=Math.max(0,offerUntil-now)
         auctionFrozen=Math.max(0,auctionUntil-now)
         s.paused=true
-        deals.clear()
+        clearDeals()
       }
     } else clearPause()
     emit('clock')
@@ -872,7 +920,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     return true
   }
 
-  return {commit,checkAction,checkProposal,receive,clearPause,clearBid,clearDeals:deals.clear}
+  return {commit,checkAction,checkProposal,receive,clearPause,clearBid,clearDeals}
 }
 
 function makeSession(options,callbacks,local,recovery=false) {
@@ -1177,7 +1225,7 @@ function makeSession(options,callbacks,local,recovery=false) {
           waits.get(m.nonce)?.(true)
         } else {
           check(s.ready,'Peer sent data before connectivity check')
-          if(m.type==='social') { if(!s.finished)s.social?.receive(m.item); return }
+          if(m.type==='social') { clocks.receive(other(),m); return }
           // Work messages may arrive after the final exit. Expensive checks
           // and worker callbacks must never block signatures or gameplay.
           if(m.type==='power' && work) {

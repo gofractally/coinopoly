@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const sdk=process.argv[2]
 const files=new Map()
-for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','bot-history','share-prices','events','market','network'])
+for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','bot-history','share-prices','events','market','network',
+  'chat-guard','chat-safety','chat-review','chat-blocks','chat-moderation'])
   files.set('/'+f+'.js',await readFile(new URL('../src/'+f+'.js',import.meta.url)))
 for (const name of ['peer-preview.mjs','peer-codec.mjs']) files.set('/'+name,await readFile(join(sdk,name)))
 files.set('/schema',await readFile(new URL('../ui/message-schema',import.meta.url)))
@@ -236,16 +237,23 @@ try {
           await players[0].declineExit()
           await wait(()=>players.every(s=>!s.exitVotes.some(Boolean)))
         }
+        let rolls=0
         for (let step=0;players[0].state.phase!=='over' && step<60;step++) {
           const s=players[players[0].state.actor], actions=legalActions(s.state)
           const action=['roll','buy','auction','pass','end'].map(type=>actions.find(m=>m.type===type)).find(Boolean)
           check(action,'missing action')
           await s.play(action)
           await wait(signed)
-          if (action.type==='roll' && mode==='earn') now+=420
-          if (mode==='last' && queued===n) break
+          if (action.type==='roll') {
+            ++rolls
+            if (mode==='earn') now+=420
+            // Jobs queue asynchronously. Stop on the signed last roll
+            // before issuing an end-turn action, even on a fast machine.
+            if (mode==='last' && rolls===count) break
+          }
         }
         if (mode==='last') {
+          await wait(()=>queued===count)
           delayed.forEach(fn=>fn())
           await wait(()=>players.every(s=>s.work.verified===n))
           check(players.every(s=>s.state.phase!=='over'),'mistook rolls for a completed game')
