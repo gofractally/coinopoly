@@ -1,7 +1,7 @@
 // Named Home introductions. The dock authenticates and routes the account
 // and instance of each frame. Never read either sender label from its body.
 import { encodeEnvelope, decodeEnvelope } from './invitation-codec.js'
-import { canonical, check, hex, hex32, random } from './receipts.js'
+import { canonical, check, hex, hex32, random, RANKED_BITS } from './receipts.js'
 
 const write = new TextEncoder()
 const read = new TextDecoder('utf-8', { fatal: true })
@@ -15,7 +15,8 @@ const fragment = 3500
 const keys = ['token', 'tokenId', 'ante', 'anteUnits', 'maxRounds', 'funded']
 const cfgOf = (s) => ({
   ...Object.fromEntries(keys.map((k) => [k, s[k]])),
-  ...(s.earn === true ? { earn: true } : {}),
+  ...(s.earn === true ? { earn: true, allSeatBits:s.allSeatBits } : {}),
+  ...(s.marketMode === true ? { marketMode: true, marketVersion:s.marketVersion } : {}),
 })
 const exact = (obj, ...names) =>
   !!obj &&
@@ -32,14 +33,16 @@ export { validAccount, validInstance, validKey, exact, cfgOf, validTerms, json,
 
 function validTerms(s) {
   const earn = s?.earn === true
+  const market = s?.marketMode === true
   return (
-    exact(s, ...(earn ? [...keys, 'earn'] : keys)) &&
+    exact(s, ...keys, ...(earn ? ['earn','allSeatBits'] : []), ...(market ? ['marketMode','marketVersion'] : [])) &&
+    (!market || (s.marketVersion===2 && !earn && !s.funded)) &&
     typeof s.funded === 'boolean' &&
     typeof s.token === 'string' &&
     /^[A-Z0-9.-]{1,16}$/.test(s.token) &&
     Number.isInteger(s.tokenId) &&
     (earn
-      ? !s.funded && s.tokenId === 0 && s.token === 'CPL' && s.ante === 100000
+      ? s.allSeatBits === RANKED_BITS && !s.funded && s.tokenId === 0 && s.token === 'OPLY' && s.ante === 100000
       : s.tokenId > 0) &&
     s.tokenId <= 0xffffffff &&
     (!s.funded || s.token === String(s.tokenId)) &&
@@ -304,8 +307,9 @@ export async function invitations(
   async function accept(offer, table) {
     const slot = pending(offer)
     check(
-      table.funded === offer.funded && !!table.earn === !!offer.earn,
-      'Choose the same wallet mode as the host.',
+      table.funded === offer.funded && !!table.earn === !!offer.earn &&
+        !!table.marketMode === !!offer.marketMode && table.marketVersion===offer.marketVersion,
+      'Choose the same wallet and market settings as the host.',
     )
     slot.step = 'accepting'
     slot.table = table

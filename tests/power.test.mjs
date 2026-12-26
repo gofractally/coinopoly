@@ -3,6 +3,7 @@ import { Worker as NodeWorker } from 'node:worker_threads'
 import { resolveObjectURL } from 'node:buffer'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { register } from 'node:module'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPower, verifyPower } from '../src/power.js'
@@ -114,5 +115,155 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     p.stop()
     for (const job of pending) await assert.rejects(job,{name:'AbortError'})
     assert.equal(updates.filter(m=>m.phase==='done').length,1)
+  })
+
+  // Only these two test imports see synthetic network settings. Exercise the
+  // shipped protocol in both build modes without an app switch or a live node.
+  const entry=new URL('../src/protocol.js',import.meta.url).href
+  const fixture='000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc'
+  const native='7c'.repeat(32)
+  const moduleURL=source=>'data:text/javascript,'+encodeURIComponent(source)
+  const config=network=>moduleURL(`export const CHAIN_ID='${network}',TEST_NETWORK=${network===fixture},NATIVE_POWER=${network===native}`)
+  register(moduleURL(`
+    export function resolve(id,context,next) {
+      if (id==='./network.js') {
+        if (context.parentURL===${JSON.stringify(entry+'?native')}) return {shortCircuit:true,url:${JSON.stringify(config(native))}}
+        if (context.parentURL===${JSON.stringify(entry+'?fixture')}) return {shortCircuit:true,url:${JSON.stringify(config(fixture))}}
+      }
+      return next(id,context)
+    }
+  `))
+  const {rewardSession}=await import(entry+'?native')
+  const {rewardSession:fixtureSession}=await import(entry+'?fixture')
+  const session='ab'.repeat(32), accounts=['18446744073709551614','2']
+  const rolls=['cd'.repeat(32),'01'.repeat(32)]
+  const round={window:57,app:'5507708022037610496',difficulty:14,target:13,
+    seed:'c3e689ac577a1dc0eb8eb1547f22c5e893b6597c27caed90bb5e0124cff295b8',
+    program:'804239daa9c9304c2e4bcdd68d46767343466bbbaed8c2ca2b5cc5eb941ef9b3'}
+  // Fixed offline vectors. Both the sender and recipient verify the actual
+  // WASM result, including the full decimal account above JS integer precision.
+  const ticketSeeds=['2f8b7f18d2c208fd3ff6bbb5ae60a9bb0162456903d52438b9925ca765ca9a8f',
+    '45698706366123c540f5423ec7c6a552ecb3237bd245b8a1eea5427760c48b71',
+    'db627e45e470db0cc245a1fcb532589439d5291bba0423f28e67929dfb2960ad',
+    '5b4e3144c64a64ee7df27e4bfcc21a14e32d9821a24b7e04706b8da50f027dd5']
+  const nonces=['50999432484751601','13195401649732449','113323407604450838','128452126102786063']
+  const proveFor=(i,seat=0)=>({session,index:i,window:57,nonce:nonces[2*i+seat],hash:rolls[i]})
+  const proofFor=(i,seat=0)=>({index:i,window:57,hash:rolls[i],nonce:nonces[2*i+seat],account:accounts[seat],difficulty:14,target:13})
+  const keys=await Promise.all(accounts.map(()=>crypto.subtle.generateKey(
+    {name:'ECDSA',namedCurve:'P-256'},false,['sign','verify'])))
+  async function until(fn) {
+    const deadline=performance.now()+5000
+    while (!fn()) {
+      assert.ok(performance.now()<deadline,'Timed out waiting for a proof event')
+      await delay(5)
+    }
+  }
+  function player(seat,{local=false,send=()=>{},prove=async()=>{},onSettle=async()=>{}}={}) {
+    const s={sessionId:session,earn:true,local:false}
+    const calls=[],jobs=[]
+    const work=(local?fixtureSession:rewardSession)({
+      s,seat,rounds:1,send,changed(){},onSettle,
+      key:keys[seat].privateKey,publicKeys:keys.map(k=>k.publicKey),
+      terms:{network:local?fixture:native,accounts,token:0,ante:'100000'},
+      info:async()=>({now:57*420+12,room:{session,accounts,token:0,rounds:1,status:'active',started:57*420}}),
+      callbacks:{verifyPower,createPower:()=>({queue(job){
+        jobs.push(job)
+        return local?'50999432484783612':nonces[job.index*2+seat]
+      }})},
+      rewards:{
+        workRound(window){ calls.push(['round',window]); return round },
+        prove(item){ calls.push(['prove',item]); return prove(item) },
+        award(){ calls.push(['unexpected award']) }
+      }
+    })
+    function commit(count,final=false) {
+      const index=count-1
+      work.commit({proof:{session,sequence:count+Number(final),final,signatures:['a','b'],
+        hash:final?'aa'.repeat(32):rolls[index],balances:[500,1500]},
+        action:{type:final?'exit':count?'roll':'start'},
+        data:{earn:true,rolls:count,state:{phase:final?'over':'roll'}}},index)
+    }
+    commit(0)
+    return {view:s.work,work,commit,calls,jobs}
+  }
+
+  test('each miner submits once before settlement, even the losing seat, without a pooled award',async()=>{
+    const peers=[]
+    let settled=0
+    for (const i of [0,1]) peers.push(player(i,{
+      send(packet){
+        peers[1-i].work.receive(i,packet)
+        peers[1-i].work.receive(i,packet) // duplicate packet delivery
+      },
+      onSettle:async()=>{ settled++ }
+    }))
+    // Seat 0 proves roll 0 before seat 1 commits it. Delivery is duplicated.
+    peers[0].commit(1)
+    await until(()=>peers[0].view.verified===1)
+    assert.equal(peers[1].jobs.length,0)
+    assert.equal(peers[1].view.verified,0)
+    peers[1].commit(1)
+    await until(()=>peers.every(p=>p.view.verified===2))
+    assert.deepEqual(peers[0].view.lastProof,proofFor(0))
+    assert.deepEqual(peers[1].view.lastProof,proofFor(0,1))
+    assert.deepEqual(peers.map(p=>p.view.submitted),[1,1])
+    for (const p of peers) p.commit(2)
+    await until(()=>peers.every(p=>p.view.verified===4))
+    assert.equal(settled,0)
+    for (const p of peers) p.commit(2,true)
+    await until(()=>peers[0].view.status==='settled' && peers[1].work.certificate())
+    await peers[0].work.settle()
+    assert.equal(settled,1)
+    for (const [i,p] of peers.entries()) {
+      assert.equal(p.view.submitted,2)
+      assert.deepEqual(p.view.lastProof,proofFor(1,i))
+      assert.equal(p.jobs.length,2)
+      assert.deepEqual(p.jobs.map(job=>job.round.ticketSeed),[ticketSeeds[i],ticketSeeds[2+i]])
+      assert.deepEqual(p.calls.filter(([type])=>type!=='round'),[['prove',proveFor(0,i)],['prove',proveFor(1,i)]])
+      assert.deepEqual(p.work.certificate().nonces,nonces)
+    }
+  })
+
+  test('a peer cannot reuse another miner’s result for the same roll',async()=>{
+    const p=player(0)
+    p.commit(1)
+    await until(()=>p.view.mine===1)
+    p.work.receive(1,{type:'ticket',index:0,window:57,nonce:nonces[0]})
+    await until(()=>p.view.status==='ineligible')
+    assert.equal(p.view.verified,1)
+    assert.equal(p.work.certificate(),null)
+  })
+
+  test('late confirmation survives an early exit without resuming play or claiming OPLY',async()=>{
+    const tx=Promise.withResolvers(),sent=[]
+    const p=player(0,{prove:()=>tx.promise,send:m=>sent.push(m)})
+    p.commit(1)
+    await until(()=>p.calls.some(([type])=>type==='prove'))
+    assert.equal(p.view.lastProof,null)
+    p.commit(1,true)
+    tx.resolve('confirmed')
+    await until(()=>p.view.submitted===1)
+    assert.deepEqual(p.view.lastProof,proofFor(0))
+    assert.equal(p.view.status,'ineligible')
+    assert.equal(p.work.certificate(),null)
+    assert.deepEqual(sent,[{type:'stop'}])
+  })
+
+  test('a rejected native proof never appears as submitted',async()=>{
+    const p=player(0,{prove:async()=>{ throw Error('Round closed') }})
+    p.commit(1)
+    await until(()=>p.view.status==='ineligible')
+    assert.equal(p.view.error,'Round closed')
+    assert.equal(p.view.submitted,0)
+    assert.equal(p.view.lastProof,null)
+  })
+
+  test('the fixture displays a verified proof without calling native services',async()=>{
+    const p=player(0,{local:true})
+    p.commit(1)
+    await until(()=>p.view.mine===1)
+    assert.equal(p.view.submitted,0)
+    assert.deepEqual(p.view.lastProof,{...proofFor(0),nonce:'50999432484783612'})
+    assert.deepEqual(p.calls,[])
   })
 }

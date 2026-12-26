@@ -34,7 +34,9 @@ export function walletToken(row, requested) {
     precision,
     eligible: reason === '',
     reason,
-    balance: amount || null,
+    // Wallet reports an unopened token balance as the literal "0".
+    // Preserve the distinction between that and a denied read (empty).
+    balance: amount === '0' && precision ? '0.' + '0'.repeat(precision) : amount || null,
   })
 }
 

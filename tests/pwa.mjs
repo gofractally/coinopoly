@@ -137,7 +137,7 @@ async function manifestChecks() {
   }, manifestURL)
   for (const field of ['id', 'start_url', 'scope']) assert.equal(manifest[field], './', field)
   assert.equal(manifest.display, 'standalone')
-  assert.match(manifest.name, /Cryptopoly/i)
+  assert.match(manifest.name, /Coinopoly/i)
   for (const [size, purpose] of [
     [192, 'any'],
     [512, 'any'],

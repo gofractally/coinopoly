@@ -12,7 +12,7 @@ let offset=0
 Date.now=()=>actualNow()+offset*1000
 const lab=sdk&&release ? await createSandbox(sdk,release) : null
 const server=http.createServer(async(req,res)=>{
-  const allowed=['/protocol.js','/receipts.js','/engine.js','/events.js','/network.js','/market.js']
+  const allowed=['/protocol.js','/receipts.js','/engine.js','/auction.js','/agent-bid.js','/relay.js','/events.js','/network.js','/market.js']
   const fixture=req.url.match(/^\/other-(board|exchange|pool)\//)?.[1]
   const file=fixture ? req.url.slice(('/other-'+fixture).length) : req.url
   if (!allowed.includes(file)) return res.end('<!doctype html><title>WebRTC test</title>')
@@ -62,14 +62,15 @@ async function start(mismatch=false,choices=[4,4]) {
   for (const [i,p] of pages.entries()) {
     await p.evaluate(async ({i,funded,mismatch,piece})=>{
       window.s?.close()
-      const other=mismatch && mismatch!=='piece' && i===1
+      const other=mismatch && !['piece','auction'].includes(mismatch) && i===1
       const protocol=window.protocol=await import(other?'/other-'+mismatch+'/protocol.js':'/protocol.js')
       window.bot=(await import('/engine.js')).botAction
       window.escrow=funded ? Object.fromEntries(
         ['info','join','submit','claim','cancel','respond','finalize'].map(k=>[k,data=>window.wallet(k,data)])
       ) : null
       window.s=protocol.peer({name:['Alice','Bob'][i],piece,maxRounds:2,ante:1,escrow:window.escrow},
-        {onChange(s,event){ if(event==='error' && !mismatch) console.error(s.status) }})
+        {liveAuction:mismatch==='auction' && i===1,
+         onChange(s,event){ if(event==='error' && !mismatch) console.error(s.status) }})
     },{i,funded:!!lab,mismatch,piece:choices[i]})
     await assert.rejects(p.evaluate(()=>s.funded?s.fund():s.accept()),/Connect/)
   }
@@ -136,6 +137,7 @@ try {
   const variants=['board','exchange','pool']
   for (const key of variants) await start(key)
   await start('piece')
+  await start('auction')
   await start()
   await a.evaluate(()=>s.exit())
   await b.waitForFunction(()=>s.exitVotes[0])

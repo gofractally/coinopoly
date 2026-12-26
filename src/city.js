@@ -116,7 +116,7 @@ function sign(scene) {
       else
         path[command](
           ...args.map((x, i) =>
-            i % 2 ? x * 0.00127 : (x - 4440) * 0.00102 + args[i + 1] * 0.00016,
+            i % 2 ? x * 0.00127 : x * 0.00112 + args[i + 1] * 0.00016,
           ),
         )
     }
@@ -140,6 +140,8 @@ function sign(scene) {
     bevelThickness: 0.048,
     bevelSize: 0.041,
   })
+  cap.computeBoundingBox()
+  title.position.x = -(cap.boundingBox.min.x + cap.boundingBox.max.x) / 2
   obj(title, edge, mat('#391357', 0.28), 0, 0, -0.014)
   obj(title, cap, [lit('#fff9ff'), mat('#b76aff', 0.18)], 0, 0, 0)
 }
@@ -217,7 +219,8 @@ export function district(scene) {
   fire(-.19,.052,.38,'#ffffde',.103)
   // Cross in front of the globe during a roll. At rest the ship stays
   // silhouetted against the limb, with no idle rendering or audio.
-  return (t=0)=>{
+  let previous=0
+  return (t=0,speed=0)=>{
     const phase = t + .67
     const u = phase - Math.floor(phase)
     const x = (u-.5)*6.3
@@ -226,7 +229,11 @@ export function district(scene) {
     ship.rotation.set(-.89,0,-1.12-.07*x)
     ship.scale.setScalar(size*.99)
     burner.scale.y=.88+.11*Math.cos(53*t)
-    moon.rotation.y=.11*Math.sin(t*2*pi)
+    // Only advance during an animated roll. Keep the angle across rolls
+    // and leave the Moon still with instant/reduced motion.
+    const elapsed=(t-previous)*1.05*speed
+    moon.rotation.y+=Math.max(0,elapsed)*.012
+    previous=t===1 ? 0 : t
   }
 }
 // Network structures are part of the board and take part in picking and shadows.

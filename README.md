@@ -1,14 +1,26 @@
-# Cryptopoly
+# Coinopoly
 
-![Cryptopoly’s 40-space board with the light-blue network trio beside Block Reward](appstore/screenshots/screenshot-1.webp)
+**New game → Market Mode** enables continuous share trading, rent dividends, bull and bear Chance cards and a portfolio showing closing claims. Available for solo, LAN and signed WebRTC practice. See [Market Mode](MARKET.md) for the rules and verification checks.
 
-Build a network, take it public and collect your share of the rent. Cryptopoly is a 3D property trading game built with PsiDE’s native Rust service profile. Its 40 spaces include 27 networks in nine color sets, four exchanges and two mining pools. The game draws its city skyline, pieces and dice locally and synthesizes its sound effects. [Third-party credits](THIRD_PARTY.txt) cover the bundled fonts, WebGL library and interface icons.
+**Select a network on the board.** Its ownership bar uses each player's color. Raise or lower your order by one share with **Buy +1** and **Sell −1**. Four plus taps and a minus make a purchase of three. Nothing leaves the ticket until you press **Send**, even while another piece moves.
+
+**Bid whenever you like during an auction.** A new high bid gives everyone at least five seconds to respond, up to one minute total. The highest affordable bid wins. [Auction rules](RULES.md#managing-assets) explain the tie order and how to hold a bid.
+
+Every network has a maximum of 100 whole shares. Each player can complete one share trade every five seconds across the board. The trade button counts down automatically. You can still roll, check prices and manage your portfolio during that time.
+
+![Coinopoly’s 40-space board with the light-blue network trio beside Block Reward](appstore/screenshots/screenshot-1.webp)
+
+Build a network, take it public and collect your share of the rent. Coinopoly is a 3D property trading game built with PsiDE’s native Rust service profile. Its 40 spaces include 27 networks in nine color sets, four exchanges and two mining pools. The game draws its city skyline, pieces and dice locally and synthesizes its sound effects. [Third-party credits](THIRD_PARTY.txt) cover the bundled fonts, WebGL library and interface icons.
 
 ## Start playing
 
-[Open Cryptopoly inside Home](http://home.cpl.localhost:4876/@cryptopoly/) on this Mac. Run **Open Cryptopoly in Home.command** beside **Cryptopoly-Home.zip** to restart the preview. Sign-ins and tokens in this local fixture are disposable. The app stays in a separate Home iframe. Click the four-corners button and choose **Allow once** to fill the window. Select the account button at the top right to leave full screen.
+[Open Coinopoly inside Home](http://home.oply.localhost:4906/@cryptopoly/) on this Mac. Run **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** to restart the preview. Sign-ins and tokens in this local fixture are disposable. The app stays in a separate Home iframe. Click the four-corners button and choose **Allow once** to fill the window. Select the account button at the top right to leave full screen.
 
-**Offline play.** Install Home, open Cryptopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
+**Solo chat in Home.** Open **Chat**, then address Nova, Atlas or Echo by name. Offer a price for a property or shares. Negotiate in chat, then select **Accept deal** or type **deal** to sign the terms on the card. Enable **Let local AI choose moves** in Game settings to let opponents approach you or each other, negotiate counteroffers, choose auction bids and manage their holdings. In new solo games, opponents can negotiate and trade during any turn, including before the first roll. In Market Mode they also decide whether to buy, sell or hold shares. Each player can post once every three seconds. If you send a binding offer from a property, use **Retract** in Chat to withdraw it before acceptance. See [AI setup](AI.md).
+
+**App identity.** Coinopoly retains service account `@cryptopoly`, storage keys, proof identifiers and payment memos. The local preview uses a fresh ledger and the new named token `cryptopoly.oply`. Archived CPL receipts keep their original labels. Old balances have not been converted.
+
+**Offline play.** Install Home, open Coinopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
 
 Select **Roll dice**. The opening table has three computer opponents and 12 rounds. Under **New game → Solo**, choose one to three opponents, one to 32 rounds and a piece. Choose **Lambo, Anon, Doge, Rocket, Whale, Bull or Bear**. Anon wears a porcelain mask. A hooded Satoshi introduces the Chance and Community cards and hosts the game guide. Each seat gets a different piece.
 
@@ -72,26 +84,28 @@ The two **Chance** spaces (4 and 36) share one nine-card deck. **Community** (14
 Use the local sandbox on this Mac. Its root page previews the [App Store listing](appstore/listing.md). Open one tab per player using the account buttons. Alice can invite `bob, carol, door` together. The two-view PsiDE editor can also run a pair of accounts side by side. Separate peer connections carry the conversation and signed moves. No one needs to share an invite code for a named game.
 
 - **Free practice** is the default. Choose any simulated currency label. No payment, mining or ranking change occurs.
-- **Earn CPL · PoWeR Play** appears on supported networks. Each player opts in separately after WebRTC verification. A background worker searches for one proof per roll. The dice never wait for that search. Pause and resume beside the chat, or open **Exit** to stop and forfeit rewards. Everyone must finish the full schedule and sign the result. Keep the tabs open until each player claims. There is no ante.
-- **PsiDE test wallet** uses existing balances. Each test account can play with test PSI. Alice and Bob also have CHIPS. Pick other eligible tokens by number. The wallet approves the exact amount separately. A game using previously earned CPL redistributes that pot without issuing new tokens.
+- **Ranked OPLY · PoWeR Play** appears on supported networks. Each player opts in separately after WebRTC verification. All players mine every signed roll at the same time, even during other players’ turns. Up to six CPU workers per player adapt to device speed and load. The dice never wait for a proof. Open **PoWeR Play** to see progress by player. Pause and resume beside the chat, or open **Exit** to stop and forfeit rewards. Everyone must finish the full schedule and sign the result. Keep the tabs open until each player claims. There is no ante.
+- **PsiDE test wallet** uses existing balances. Each test account can play with test PSI. Alice and Bob also have CHIPS. Pick other eligible tokens by number. The wallet approves the exact amount separately. A game using previously earned OPLY redistributes that pot without issuing new tokens.
 
-### CPL and ranks
+### OPLY and ranks
 
-A successful free table splits **1,000.00 CPL per seat** according to final cash balances. Practice, bots, unfinished games and failed proofs issue nothing. Different player accounts can still be controlled by the same person or external software. The service trusts unanimous signatures over board transitions. The work requirement deters repeated claims but cannot establish a human identity, prevent collusion or measure a standard computer.
+**Get OPLY** by opening **OPLY ranks → Mint 1,000 OPLY free**. Repeat as often as you like, including before your first game. Each request delivers 1,000.00 OPLY to your account’s inbox. Choose **Collect** to accept the token and move it into your wallet. Use **Send OPLY** for a gift. Transfers to `@ex` are blocked by the issuer. Neither minting nor transferring requires PoWeR Play.
 
-**CPL ranks** shows the public beneficiary totals. Use it to send CPL or collect a transfer. The issuer hook updates a sorted index when the beneficiary changes. Moving an inbox balance to your own wallet counts once. Transfers to @ex are blocked. See [issuance, ranking, wallet powers and the token icon](ESCROW.md#free-games-and-cpl).
+**Play for rank** with **New game → Invite → Ranked OPLY · PoWeR Play**. A completed, verified game splits 1,000.00 OPLY per player in proportion to final cash. Each player’s score changes by their share minus 1,000.00. The service records all results together before anyone claims. A 1,200.00 payout adds 200.00 to that player’s score. An 800.00 payout subtracts 200.00 from theirs. A tie can add zero and still counts as a completed game.
 
-The local ledger checks real work over simulated PoWeR Play rounds. It cannot pay real PSI. A separately configured network requires a compatible PoWeR Play service and a funded PSI round. The game awards qualifying work to the highest finishing account, split for ties. Actual payouts depend on the native round. See [the opt-in build procedure](ESCROW.md#optional-native-power-play-integration).
+**OPLY ranks** lists cumulative net winnings and completed game counts. Minting, gifts, collections, wallet-funded games, practice, solo, LAN, failed proofs and early exits do not change the standings. Each extra account needs its own roll proofs. Multiple accounts can still share one computer, and colluding players can sign false results. See [issuance, ranking and transfer rules](ESCROW.md#free-games-and-oply).
 
-![A private four-seat game with table chat and voice](appstore/screenshots/screenshot-2.webp)
+The local ledger checks real work over simulated PoWeR Play rounds. It cannot pay real PSI. A separately configured network requires a compatible PoWeR Play service and a funded PSI round. Every qualifying submission credits the authenticated miner’s own account. Winning, losing or leaving a match cannot reassign the credit. Open **Signed state → How mining works** or tap **PoWeR Play** at an enrolled table to inspect your work. See [what the work establishes](MINING.md). See [the opt-in build procedure](ESCROW.md#optional-native-power-play-integration).
+
+![Two players at a private WebRTC table](appstore/screenshots/screenshot-5.webp)
 
 
 ### Try a private table with two accounts
 
-1. In the updated PsiDE editor, open the source folder and **Build**. With **@alice** selected, choose **Reset → Reset + CHIPS** if you want a second token for this test. Reset discards the previous test ledger. Then choose **Peer → @bob**. The two Home views share the new ledger. On the development Mac, the separate **Open Cryptopoly Sandbox.command** launcher opens two tabs with the same test asset choices.
+1. In the updated PsiDE editor, open the source folder and **Build**. With **@alice** selected, choose **Reset → Reset + CHIPS** if you want a second token for this test. Reset discards the previous test ledger. Then choose **Peer → @bob**. The two Home views share the new ledger. On the development Mac, the separate **Open Coinopoly Sandbox.command** launcher opens two tabs with the same test asset choices.
 2. In Alice's view, choose **Invite**. Type `bob` or use **Contacts**. Pick a piece, rounds and **PsiDE test wallet**. Choose a token, check its ID and issuer and enter the amount for each player. Try **2.50 CHIPS** per seat. The total pot is 5.00 CHIPS. You can choose **Free practice** instead and label a simulated stake without a payment.
 3. Choose **Send invitation**. Bob has 90 seconds to accept. Choose a piece and **Join room**. A connection check verifies the signed table terms and the two browsers' WebRTC certificates. The host has first choice of piece. Check both assignments in the room.
-4. Type in **Table chat** or choose **Join voice**. Voice is optional. Each player grants microphone permission separately. In a deployed Home dock the account must first allow Cryptopoly under **May use the camera and microphone**. Cryptopoly requests audio only. **Mute** pauses outgoing sound, the speaker icon silences the other player and the red phone leaves voice. **Add contact** suggests the authenticated opponent to Contacts for review. Preview contacts last for this test session only.
+4. Type in **Table chat** or choose **Join voice**. Voice is optional. Each player grants microphone permission separately. In a deployed Home dock the account must first allow Coinopoly under **May use the camera and microphone**. Coinopoly requests audio only. **Mute** pauses outgoing sound, the speaker icon silences the other player and the red phone leaves voice. **Add contact** suggests the authenticated opponent to Contacts for review. Preview contacts last for this test session only.
 5. Check the names, token, amount, pot and round count. Choose **Ready up** on each side, then **Approve test ante** separately. The invitation and ready check never spend a token. To change the terms, leave and propose another table. When both players fund the table, both sign the opening position. **Chat** stays available beside the board.
 6. Keep the tabs open. Private session keys disappear on reload. Choose **Signed state → Export proof** for a signed record. Messages and audio stay out of it. Choose **Exit** to propose an agreed close or open a dispute.
 
@@ -107,13 +121,13 @@ The separate **Host code** and **Join code** options in connected Home are for t
 
 For an agreed close, all players sign the exit. In a wallet match, choose **Submit signed exit** to settle immediately. During a dispute, submit or acknowledge the latest proof within five minutes to keep your share. A newer signed proof restarts the timer. An acknowledgment alone leaves the deadline unchanged. Anyone can finalize after the deadline. Eligible players can then claim their allocations. The entire pot, including the bank’s share and forfeited antes, is divided in proportion to eligible cash balances. If all eligible balances are zero, the split is equal. Practice uses local clocks and moves no tokens.
 
-Use **Signed state → Verify saved proof** for a current match. The separate **Verify Cryptopoly.html** viewer also supports the earlier 36-space, 40-space staking and 40-space IPO editions. Open the viewer and choose an exported JSON proof. Replay checks the signed history and balances. It cannot establish whether a newer checkpoint exists or funds were transferred. Keep all players on the same version during a match. Wallet recovery uses the current rules only. See [the protocol guide](PROTOCOL.md) for details.
+Use **Signed state → Verify saved proof** for a current match. The separate **Verify Coinopoly.html** viewer also supports the earlier 36-space, 40-space staking and 40-space IPO editions. Open the viewer and choose an exported JSON proof. Replay checks the signed history and balances. It cannot establish whether a newer checkpoint exists or funds were transferred. Keep all players on the same version during a match. Wallet recovery uses the current rules only. See [the protocol guide](PROTOCOL.md) for details.
 
 ## Use the PsiDE project
 
 The source folder is ready for PsiDE's **Open folder**, **Build** and **Test UI** commands. Use an SDK supporting the native `service-v1` profile. The release ZIP includes the source under `source/`, compiled service, Home client, query service and site. Run **Verify** in PsiDE to rebuild it. A byte match establishes reproducibility only.
 
-For a wallet exercise, use **Open Cryptopoly Sandbox.command** beside **Cryptopoly-PsiDE.zip** on the development Mac. It opens Alice and Bob on one disposable ledger. Select **PsiDE test wallet** in both tables. Approve each test transfer separately. Keep the launcher running until both players claim. Use **New game → Recover test escrow** after a reload. Recovery lets you settle from the latest backup or submit newer evidence. It cannot resume play.
+For a wallet exercise, use **Open Coinopoly Sandbox.command** beside **Coinopoly-PsiDE.zip** on the development Mac. It opens Alice and Bob on one disposable ledger. Select **PsiDE test wallet** in both tables. Approve each test transfer separately. Keep the launcher running until both players claim. Use **New game → Recover test escrow** after a reload. Recovery lets you settle from the latest backup or submit newer evidence. It cannot resume play.
 
 **No live deployment is included.** The service, client and UI pin the supplied release to the local fixture. The browser checks use both disposable PSI and custom CHIPS. The source also accepts eligible numeric token IDs, in minimum units, subject to the asset checks in the contract. The separate network-target build tool accepts a chain ID supplied by the developer. It writes a new project without publishing, signing or funding it. See [ESCROW.md](ESCROW.md) for the commands, network restrictions and review still needed. Do not rely on the demo for custody of real assets.
 
@@ -139,9 +153,9 @@ Use current Node.js and esbuild 0.28.2 in a separate tools directory. The script
 node --test tests/*.test.mjs
 npm install --prefix ../build-tools esbuild@0.28.2
 ESBUILD_MODULE="$PWD/../build-tools/node_modules/esbuild/lib/main.js" \
-  node tools/standalone.mjs ../Cryptopoly-rebuilt.html
+  node tools/standalone.mjs ../Coinopoly-rebuilt.html
 ```
 
 The standalone edition embeds its fonts, graphics code and WebGL dependency. Keep third-party licenses with redistributed copies. For the full PsiDE build and browser tests, follow the linked guides. The standard PsiDE editor test uses `tests/home.json`. The supplied `tests/pside-home.mjs` also invokes those checks directly in Chrome and verifies the compiled plugin's identity.
 
-With Playwright Core and Chrome available, run `node tests/pieces-ui.mjs ../Cryptopoly.html` from this folder. It checks piece selection, node and hub controls, IPOs, share trading and signed history in WebGL and Canvas. You can point `PLAYWRIGHT_MODULE` at the absolute path to Playwright Core’s `index.mjs`.
+With Playwright Core and Chrome available, run `node tests/pieces-ui.mjs ../Coinopoly.html` from this folder. It checks piece selection, node and hub controls, IPOs, share trading and signed history in WebGL and Canvas. You can point `PLAYWRIGHT_MODULE` at the absolute path to Playwright Core’s `index.mjs`.

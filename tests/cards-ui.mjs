@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import { BOARD } from '../src/engine.js'
 import { cardRule } from '../src/events.js'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
-const [game = '../Cryptopoly.html', folder] = process.argv.slice(2)
+const [game = '../Coinopoly.html', folder] = process.argv.slice(2)
 if (folder) await mkdir(folder, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome' })
 try {

@@ -1,7 +1,7 @@
 import { portraits as avatars } from './sprites.js'
 // Canvas fallback for machines without a usable WebGL2 context. The table
 // surface is cached separately from the projected dice and moving pieces.
-import { BOARD } from './engine.js'
+import { BOARD, listPrice } from './engine.js'
 import { arenaArt, tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
 import { sound } from './audio.js'
 
@@ -382,14 +382,19 @@ export function canvasBoard(host, onPick) {
     previous = faces
     flight = 1
     surface.dataset.faces = faces.join(',')
+    updateTiles(s)
+  }
+  // Rebuild only the painted board when a trade settles during a roll.
+  function updateTiles(s) {
     let changed = false
     tiles.forEach((tile, id) => {
       const t = s.tiles[id]
-      const key = JSON.stringify([t, s.players[t.owner]?.name])
+      const price = s.marketMode && BOARD[id].kind==='property' ? listPrice(s,id) : undefined
+      const key = JSON.stringify([t, s.players[t.owner]?.name,price])
       if (key === tile.key) return
       tile.key = key
-      tile.art = tileArt(id, t, s.players)
-      tile.edge = colors[t.owner] || '#524d73'
+      tile.art = tileArt(id, t, s.players,260,212,true,price)
+      tile.edge = BOARD[id].kind === 'property' ? '#524d73' : colors[t.owner] || '#524d73'
       changed = true
     })
     if (changed) drawTable()
@@ -414,7 +419,7 @@ export function canvasBoard(host, onPick) {
   surface.addEventListener('pointerleave', () => hover(-1))
   surface.addEventListener('click', (e) => {
     const id = pick(e)
-    if (!busy && id >= 0) onPick(id)
+    if (id >= 0) onPick(id)
   })
   async function roll(prev, s, speed = 1) {
     hover(-1)
@@ -480,6 +485,7 @@ export function canvasBoard(host, onPick) {
   return {
     avatars,
     refresh,
+    updateTiles,
     roll,
     resize,
     view: () => {

@@ -1,4 +1,9 @@
 import { icon } from './icons.js'
+import { soloConversation } from './solo-chat.js'
+import { dealCards } from './deal-card.js'
+import { messageClock } from './message-clock.js'
+import { makeQuote } from './negotiation.js'
+import { BOARD, purchaseRequest } from './engine.js'
 
 // RTC carries table chat and voice. Entries remain in this tab for one match
 // and are kept out of the signed game state and saved recovery documents.
@@ -17,7 +22,8 @@ function rate() {
     return true
   }
 }
-export function createSocial(pc, s, send, { notice, changed }) {
+export function createSocial(pc, s, send, { notice, changed, model, execute }) {
+  const solo = s.local && model
   const connections = Array.isArray(pc) ? pc : s.me === 0 ? [null, pc] : [pc, null]
   const peers = connections.map((connection, id) => {
     if (!connection || id === s.me) return null
@@ -39,6 +45,7 @@ export function createSocial(pc, s, send, { notice, changed }) {
   const others = peers.filter(Boolean)
   const preview = globalThis.psiPreview?.dock?.peer
   const supported =
+    !solo &&
     !s.lan &&
     others.every((peer) => peer.channel) &&
     !!(navigator.mediaDevices?.getUserMedia || preview?.microphone)
@@ -55,7 +62,48 @@ export function createSocial(pc, s, send, { notice, changed }) {
     tools = get('.calltools'),
     form = get('form'),
     compose = get('input')
-  const outgoing = rate()
+  const clock = messageClock()
+  let paceTimer
+  let response = ''
+  const status = (line) => {
+    response = line
+    update()
+  }
+  const deals =
+    solo && model.decisions && execute
+      ? dealCards(s, {
+          execute,
+          lines,
+          compose,
+          record: (text) => replies.record(text),
+          notice,
+          status,
+        })
+      : null
+  const replies =
+    solo &&
+    soloConversation(s, model, {
+      show(from, body, quote) {
+        clock.posted(from)
+        append(from, body)
+        if (quote) deals?.mount(quote)
+      },
+      pending: (seat) => deals?.get(seat),
+      supersede: (seat) => deals?.dismiss('Replaced', seat),
+      waiting: (seat, cancel, q) => deals?.waiting(seat, cancel, q),
+      deliver: clock.deliver,
+      execute,
+      status,
+    })
+  if (solo) {
+    get('.chatstart span').textContent =
+      'Mention ' +
+      s.names.slice(1).join(' or ') +
+      ' to choose who replies. Your recent chat and board go to the local model.' +
+      (deals ? ' Trade anytime. Accept a card or type “@Nova accept”. One message every 3s.' : '')
+    compose.placeholder = deals ? 'Ask or propose a trade…' : 'Ask an opponent…'
+    tools.setAttribute('role', 'status')
+  }
   let unread = 0,
     localTrack,
     entering = false,
@@ -65,7 +113,46 @@ export function createSocial(pc, s, send, { notice, changed }) {
     rev = 0,
     sentState = ''
   const voice = () => (localTrack ? (muted ? 'muted' : 'on') : 'off')
+  function updateJump() {
+    const jump = tools.querySelector('.jump-offer')
+    if (!jump) return
+    const cards = [...lines.querySelectorAll('.deal-card:not(.past)')]
+    if (!cards.length) return jump.remove()
+    // Walk backwards from the latest message through every open deal.
+    // Use the bottom of each card so the action buttons stay in reach.
+    const bottom = lines.getBoundingClientRect().bottom
+    const earlier = cards
+      .reverse()
+      .find((card) => card.getBoundingClientRect().bottom < bottom - 12)
+    const latest = !earlier && lines.scrollHeight - lines.scrollTop - lines.clientHeight > 8
+    const target = earlier || cards[0]
+    jump.textContent = latest
+      ? 'Latest ↓'
+      : cards.length === 1
+        ? 'View offer'
+        : s.names[target.dataset.seat] + ' ↑'
+    jump.onclick = () => {
+      if (latest) lines.scrollTop = lines.scrollHeight
+      else focusOffer(Number(target.dataset.seat))
+    }
+  }
+  if (solo) lines.addEventListener('scroll', updateJump, { passive: true })
   const update = () => {
+    if (solo) {
+      tools.textContent = stopped ? 'Table closed' : response || model.label
+      const card = lines.querySelector('.deal-card:not(.past)')
+      if (card && !deals.sending) {
+        const jump = document.createElement('button')
+        jump.type = 'button'
+        jump.className = 'jump-offer'
+        tools.append(jump)
+        updateJump()
+      }
+      compose.disabled = stopped || !!deals?.sending
+      pace()
+      changed()
+      return
+    }
     const btn = (id, ic, text, hint = text) =>
       `<button type="button" data-chat="${id}" title="${hint}" aria-label="${hint}">${icon(ic, 15)}${text}</button>`
     const inCall = others.filter((p) => p.remote !== 'off')
@@ -99,7 +186,7 @@ export function createSocial(pc, s, send, { notice, changed }) {
     tools.innerHTML = `<span class="voice-caption ${both ? 'green' : ''}">${icon(localTrack && !muted ? 'mic' : 'mic-off', 14)}${text}${state}</span>
       ${blocked && localTrack ? btn('play', 'volume-2', 'Listen') : ''}${controls}`
     compose.disabled = stopped
-    form.querySelector('button').disabled = stopped
+    pace()
     changed()
   }
   async function playOne(p) {
@@ -150,6 +237,7 @@ export function createSocial(pc, s, send, { notice, changed }) {
     } catch {}
   }
   function leave() {
+    if (solo) return update()
     rev++
     entering = false
     localTrack?.stop()
@@ -194,7 +282,7 @@ export function createSocial(pc, s, send, { notice, changed }) {
           e.name === 'NotFoundError'
             ? 'No microphone found. Text chat is still available.'
             : globalThis.cryptopolyDock && !globalThis.psiPreview
-              ? 'Enable Cryptopoly under May use the camera and microphone in Home, reopen it and allow microphone access.'
+              ? 'Enable Coinopoly under May use the camera and microphone in Home, reopen it and allow microphone access.'
               : 'Microphone unavailable. Check browser permission or keep using text chat.',
         )
     } finally {
@@ -231,10 +319,15 @@ export function createSocial(pc, s, send, { notice, changed }) {
     text.textContent = body
     el.append(who, stamp, text)
     lines.append(el)
-    while (lines.children.length > 101) lines.children[1].remove()
+    while (lines.children.length > 101) {
+      const first = lines.querySelector('.chat-entry,.deal-card.past')
+      if (!first) break
+      first.remove()
+    }
     if (!root.isConnected || !root.offsetWidth || document.hidden) unread++
     if (scroll) lines.scrollTop = lines.scrollHeight
     changed()
+    return el
   }
   // An isolated Home frame has no form-submission permission. These
   // controls send only over the data channel, without navigating the frame.
@@ -245,20 +338,78 @@ export function createSocial(pc, s, send, { notice, changed }) {
   const sendButton = form.querySelector('button')
   sendButton.type = 'button'
   sendButton.addEventListener('click', sendText)
+  const sendIcon = sendButton.innerHTML
+  function pace() {
+    clearTimeout(paceTimer)
+    const left = clock.remaining(s.me)
+    const secs = Math.ceil(left / 1000)
+    sendButton.disabled = stopped || compose.disabled || left > 0
+    sendButton.title = left ? 'Send again in ' + secs + 's' : 'Send message'
+    if (left) {
+      sendButton.textContent = secs + 's'
+      if (!stopped) paceTimer = setTimeout(pace, left - (secs - 1) * 1000)
+    } else sendButton.innerHTML = sendIcon
+  }
+  function publishText(text, q) {
+    if (!text || stopped || deals?.sending) return false
+    // The retraction command operates the card directly even if the
+    // author's next conversational turn has not arrived yet.
+    if (solo && !q && /^(?:@\w+[, ]+)?retract(?:\s+@\w+)?[.!]?$/i.test(text) && deals?.handle(text))
+      return true
+    if (clock.remaining(s.me)) {
+      notice('Next message in ' + Math.ceil(clock.remaining(s.me) / 1000) + 's')
+      return false
+    }
+    const last = lines.lastElementChild
+    if (solo) {
+      if (q || !deals?.handle(text)) {
+        if (replies.send(text, q) === false) return false
+      }
+    } else send({ text })
+    clock.posted(s.me)
+    pace()
+    const created = lines.lastElementChild
+    append(s.me, text)
+    if (solo && last !== created && created?.matches('.deal-card.outgoing:not(.past)')) {
+      lines.append(created)
+      lines.scrollTop = lines.scrollHeight
+      updateJump()
+    }
+    return true
+  }
   function sendText(e) {
     e.preventDefault()
-    const text = normalize(compose.value)
-    if (!text || stopped) return
-    if (!outgoing()) return notice('Please slow down and send again.')
     try {
-      send({ text })
+      if (!publishText(normalize(compose.value))) return
+      compose.value = ''
+      compose.focus()
     } catch (e) {
       notice(e.message)
-      return
     }
-    append(s.me, text)
-    compose.value = ''
-    compose.focus()
+  }
+  function sendOffer(a) {
+    if (!deals || !s.soloDeals) throw Error('Start a new solo game to send a live offer.')
+    const buy = purchaseRequest(a.type)
+    const q = makeQuote(s, a.to, {
+      side: buy ? 'buy' : 'sell',
+      id: a.id,
+      price: a.price,
+      shares: a.shares ?? 100,
+    })
+    const lot = a.shares ? a.shares + (a.shares === 1 ? ' share of ' : ' shares of ') : ''
+    if (replies.busy(a.to)) throw Error('Finish or retract the previous request first.')
+    const text =
+      '@' +
+      s.names[q.seat] +
+      ', I’ll ' +
+      q.terms.side +
+      ' ' +
+      lot +
+      BOARD[a.id].name +
+      ' for ' +
+      a.price +
+      ' credits total.'
+    return publishText(text, q)
   }
   function receive(item, from = 1 - s.me) {
     const peer = peers[from]
@@ -270,17 +421,43 @@ export function createSocial(pc, s, send, { notice, changed }) {
       update()
     } else {
       const text = normalize(item.text)
-      if (text && peer.incoming()) append(from, text)
+      if (!text || !peer.incoming() || peer.deferred) return
+      if (clock.take(from)) append(from, text)
+      else {
+        // Ordered RTC delivery can compress an honest sender's 3s gap.
+        // Buffer at most one message per peer and pace it locally.
+        peer.deferred = new AbortController()
+        clock.deliver(from, peer.deferred.signal).then(
+          () => {
+            peer.deferred = null
+            if (!stopped) append(from, text)
+          },
+          () => {},
+        )
+      }
     }
   }
   function stop() {
     if (stopped) return
     stopped = true
+    clearTimeout(paceTimer)
+    if (replies) replies.stop()
+    deals?.stop()
     leave()
-    for (const { sound } of others) {
+    for (const { sound, deferred } of others) {
+      deferred?.abort()
       sound.pause()
       sound.srcObject = null
     }
+  }
+  function focusOffer(seat) {
+    const cards = [...lines.querySelectorAll('.deal-card:not(.past)')]
+    const card = Number.isInteger(seat)
+      ? cards.find((e) => e.dataset.seat === String(seat))
+      : cards.at(-1)
+    if (card)
+      lines.scrollTop +=
+        card.getBoundingClientRect().bottom - lines.getBoundingClientRect().bottom + 8
   }
   function mount(parent) {
     if (!parent || root.parentElement === parent) return
@@ -288,8 +465,68 @@ export function createSocial(pc, s, send, { notice, changed }) {
     unread = 0
     lines.scrollTop = lines.scrollHeight
     update()
+    if (deals?.pending || deals?.outgoing.length) focusOffer()
   }
+  if (solo) tools.textContent = model.label
   return {
+    refreshDeal() {
+      const count = deals?.all.length
+      deals?.refresh()
+      if (count !== deals?.all.length) update()
+    },
+    get pendingDeal() {
+      return deals?.pending
+    },
+    get pendingDeals() {
+      return deals?.all || []
+    },
+    get outgoing() {
+      return deals?.outgoing || []
+    },
+    get outboundQuotes() {
+      return deals?.outboundQuotes || []
+    },
+    focusOffer,
+    sendOffer,
+    speakRemaining: clock.remaining,
+    busyWith: (seat) => !!(stopped || !deals || deals.get(seat) || replies.busy(seat)),
+    propose(q, text) {
+      if (
+        !deals ||
+        stopped ||
+        replies.busy(q.seat) ||
+        deals.get(q.seat) ||
+        compose.value.trim() ||
+        !clock.take(q.seat) ||
+        !replies.initiate(q, text)
+      )
+        return false
+      if (!root.isConnected || !root.offsetWidth)
+        notice(s.names[q.seat] + ' sent you an offer · Open Chat')
+      return true
+    },
+    withdraw(q) {
+      if (stopped || !deals?.withdraw(q)) return false
+      update()
+      return true
+    },
+    announce(seat, text) {
+      if (!solo || stopped || seat === s.me || !s.names[seat] || !clock.take(seat)) return false
+      replies.observe(seat, text)
+      const el = append(seat, text)
+      if (deals?.pending) update()
+      return (label) => {
+        let note = el.querySelector('small')
+        if (!note) {
+          note = document.createElement('small')
+          el.append(note)
+        }
+        note.textContent = label === 'open' ? 'Open offer' : label[0].toUpperCase() + label.slice(1)
+      }
+    },
+    get thinking() {
+      return !!replies?.thinking
+    },
     receive,
     mount,
     stop,

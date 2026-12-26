@@ -1,4 +1,6 @@
-# How to play Cryptopoly
+# How to play Coinopoly
+
+These are the standard rules. Turn on [Market Mode](MARKET.md) during practice setup for continuous trading, pro-rata reserve payouts and two additional Chance cards.
 
 **Finish with the most credits.** Each seat starts at Block Reward with 1,000 credits. A round gives every player one turn. At the end of the last round, the bank automatically buys back every asset. The proceeds of each public network go to its shareholders. The largest closing balance wins. Equal leaders share first place.
 
@@ -6,7 +8,7 @@ Game credits are units of score. The ante and settlement token are separate matc
 
 ## Your turn
 
-1. **Manage assets** before rolling, when deciding whether to buy, or before ending your turn. You can make up to eight portfolio moves per turn. A declined offer counts as one move.
+1. **Manage assets** before rolling, when deciding whether to buy, or before ending your turn. You can make up to eight portfolio moves per turn. A declined turn-based offer counts as one move. New solo games in Home handle [chat deals](AI.md#negotiate-in-chat) separately from those eight moves.
 2. **Roll two dice** and follow the track clockwise. The same dice determine your move on every device. Passing or landing on Block Reward mines a block worth up to 45 credits.
 3. **Resolve the space.** Buy an unowned network, exchange or mining pool for its list price or open an auction. Rent is automatic on other players’ assets. Visiting a public network costs the rent less your share of the dividend. Visiting your wholly owned asset is free.
 4. **End your turn** when you're done managing your portfolio. Keep some cash on hand for other players' auctions.
@@ -65,6 +67,10 @@ In the practice IPO scenario, the first player spends 270 credits on BitShares, 
 
 ### Trading shares and collecting dividends
 
+**One trade every five seconds per player.** Trade whole shares only, up to 100 total per network. A completed share sale starts a five-second wait for both parties across all networks. IPO awards and sales of all 100 listed shares count. The same rule applies to computer players. Unsuccessful offers and automatic sales to pay rent leave the timer unchanged. You can still roll and take other actions.
+
+**Reading the board.** The bar on the inner edge of a property shows ownership in seat colors. One solid color means one owner. Segments show proportions and small dots mark holdings under 5%. The outer stripe marks the color group. Select a network to check exact amounts.
+
 **Trading.** Offer to sell any whole number of shares you own or ask another shareholder to sell you some of theirs. Set a single price for the whole lot within the buyer’s balance. The other player can accept or decline. Trades move existing shares between players. They preserve the network’s listing and nodes.
 
 **Control.** The issuer operates the network while holding at least one share. If the operator sells out, control moves to the largest remaining holder, with ties going to the earliest seat. Control determines color-set rent bonuses. Releasing a stake or selling one network requires 100% ownership of that network only.
@@ -84,9 +90,18 @@ Count only the active holdings of the player who owns the space. For example, la
 
 ### Managing assets
 
-**Auctions.** A bank auction starts at half the list price. An IPO starts at the issuer’s chosen minimum. The next eligible seat bids first. Each raise must add at least 10% of the high bid rounded up, with a minimum increase of 5 credits. Passing withdraws you from that auction. Players who cannot meet the minimum automatically pass. The high bidder wins when no challenger remains or on the twentieth bid. For a bank sale, the player who triggered the auction can bid too. The winner pays the bank. If nobody bids, the bank keeps the asset.
+**Live auctions.** Everyone can bid at once, including the visitor who opened a bank auction. The minimum is half the list price. An IPO uses the issuer’s minimum for the lot and excludes the issuer.
 
-**Transfers.** Offer a wholly owned asset to another seat for a positive whole number of credits within the buyer’s balance. The buyer can accept or decline. All stakes and the original bank valuation transfer with the asset.
+1. Enter an amount and press **Bid** or Enter. You can raise repeatedly. Beat the displayed high bid by at least one credit in standard play or 0.01 credit in Market Mode.
+2. Choose **Pass** to leave without bidding, or **Hold bid** to make your existing offer final. A bid cannot be lowered or withdrawn.
+3. Bidding starts with ten seconds. A new high bid leaves at least five seconds to respond, up to one minute from opening. Your clock locks your last bid or passes for you. If all challengers finish, the leader locks automatically.
+4. The highest affordable bid wins. Simultaneous ties start with the turn owner in round one, then shift one extra seat clockwise per round. The first tied player in that order wins. The winner pays the bank for a title or the issuer for an IPO. If nobody bids, nothing changes hands.
+
+Every player confirms the same result. A missing connection can delay confirmation beyond the bidding timer. Older saves keep their original turn-by-turn bidding.
+
+**Live offers in solo Home games.** Players can negotiate throughout the round. Each player can post one message every three seconds. The latest card with each opponent shows the terms. A chat suggestion alone cannot move your assets. Accept a card or send a binding offer from a property. The proposer can retract until the other player accepts, including while the chat timer runs. A counter replaces the prior offer. A completed agreement leaves the current turn and any auction in progress. Bids still reserve cash, and the five-second share timer applies to both parties.
+
+**Transfers.** Offer a wholly owned asset to another seat for a positive whole number of credits within the buyer’s balance. The buyer can accept or decline. In [solo chat](AI.md#negotiate-in-chat), you can also request a whole asset from a computer player. The player selling it must agree to the price. All stakes and the original bank valuation transfer with the asset.
 
 **Sales.** The bank guarantees 80% of the original bank purchase or auction price, capped at 80% of list and rounded down. A sale returns this amount plus the refunds for any stakes. The bank clears all stakes on sale. If a listed network returns to the bank, the next buyer receives all 100 existing shares.
 
@@ -110,7 +125,7 @@ The bank reserves the credits it owes for guaranteed asset sales. **Block Reward
 
 ## Integrating a strategy
 
-The engine in `src/engine.js` supports two to four seats and one to 32 rounds. `legalActions(state)` returns valid intents for `state.actor`, who can differ from the turn owner during a trade or auction. The suggested bid is the minimum. A buyer may receive a custom offer up to their balance. Call `botAction(state)` for a local decision. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
+The engine in `src/engine.js` supports two to four seats and one to 32 rounds. `legalActions(state)` returns valid intents for `state.actor`, who can differ from the turn owner during a trade or auction. During a live auction, use the [session bidding API](PROTOCOL.md#live-auctions). The sequential bid and pass intents are for older games and simulations. `botAuctionBid(state, seat)` provides an independent computer bid and `auctionWinner(state, bids)` checks the full vector and returns the winning seat or −1. A buyer may receive a custom offer up to their balance. Call `botAction(state)` for a local decision. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
 
 A different strategy can pick an intent from the same public state and send it through the normal match protocol. The protocol supplies the dice for a roll. Keep secrets and signing keys outside the strategy. `applyAction(state, action)` validates the completed action and returns a fresh state. `ownershipMasks(state)` returns compact bitsets for bank holdings and the assets operated by each seat. For public networks use `sharesOf(state, id, seat)` for ownership, `canIPO(state, id, seat)` for offering eligibility and `splitShares(state, id, amount)` for per-seat payouts. Bit i maps to space i on the board. Each mask is an exact 40-bit nonnegative integer, including Bitcoin at bit 39. Use `Math.floor(mask / 2 ** i) % 2` to read a bit without JavaScript’s 32-bit truncation.
 

@@ -55,10 +55,10 @@ function disc(c, x, y, r, color, stroke = 0) {
     c.fill()
   }
 }
-function text(c, t, x, y, size, color = '#fff', font = 'Space', weight = 700) {
+function text(c, t, x, y, size, color = '#fff', font = 'Space', weight = 700, maxWidth) {
   c.font = weight + ' ' + size + 'px ' + font + ', sans-serif'
   c.fillStyle = color
-  c.fillText(t, x, y)
+  c.fillText(t, x, y, maxWidth)
 }
 function grad(c, x, y, X, Y, ...colors) {
   const g = c.createLinearGradient(x, y, X, Y)
@@ -397,7 +397,58 @@ export function coin(c, t, x, y, r) {
   }
   c.restore()
 }
-export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
+// Color sets occupy the outside edge. Read the inner ownership track from
+// left to right or top to bottom, in seat order, on all four sides.
+function ownership(c, side, W, H, tile, players) {
+  const horizontal = side === 'top' || side === 'bottom'
+  const length = (horizontal ? W : H) - 20
+  const depth = horizontal ? 26 : 24
+  const shares = tile.shares ?? players.map((_, i) => (i === tile.owner ? 100 : 0))
+  c.save()
+  if (horizontal) c.translate(10, side === 'top' ? H - depth - 6 : 6)
+  else {
+    c.translate(side === 'left' ? W - 6 : 6 + depth, 10)
+    c.rotate(Math.PI / 2)
+  }
+  box(c, -4, -4, length + 8, depth + 8, 8, '#080919')
+  // The bank holds the unissued 80-share lot. Count those shares, even
+  // before anyone claims the title. The relay inventory is a lighter gray.
+  c.save()
+  box(c, 0, 0, length, depth, 4, '#393c56')
+  c.clip()
+  const tiny = []
+  let start = 0
+  for (const [i, quantity] of shares.entries()) {
+    if (!quantity) continue
+    c.fillStyle = colors[i]
+    c.fillRect((length * start) / 100, 0, (length * quantity) / 100, depth)
+    if (quantity < 5) tiny.push({ x: (length * (start + quantity / 2)) / 100, color: colors[i] })
+    start += quantity
+  }
+  if (tile.inventory) {
+    c.fillStyle = '#777b95'
+    c.fillRect((length * start) / 100, 0, (length * tile.inventory) / 100, depth)
+  }
+  c.fillStyle = grad(c, 0, 0, 0, depth, '#ffffff33', '#ffffff00', '#10142a24')
+  c.fillRect(0, 0, length, depth)
+  for (const x of [0.25, 0.5, 0.75]) {
+    c.fillStyle = '#0e0c2875'
+    c.fillRect(length * x - 1.5, 0, 3, x === 0.5 ? depth * 0.55 : depth * 0.32)
+  }
+  c.restore()
+  // A one-share slice is narrower than one CSS pixel on a small board.
+  // Pin a matching pip to the rim without changing the segment's width.
+  const rim = side === 'top' || side === 'right' ? -3 : depth + 3
+  let previous = -10
+  for (const [i, pin] of tiny.entries()) {
+    const x = Math.max(previous + 17, Math.min(pin.x, length - 7 - (tiny.length - i - 1) * 17))
+    disc(c, x, rim, 9, '#080919')
+    disc(c, x, rim, 6, pin.color)
+    previous = x
+  }
+  c.restore()
+}
+export function tileArt(id, tile, players, W = 260, H = 212, markers = true, price) {
   const t = BOARD[id],
     c = canvas(W, H, 1.6),
     center = W / 2,
@@ -445,30 +496,32 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
         '#00000016',
       ),
     )
+    const held = owner || tile.shares?.some((v) => v > 0)
+    if (held) ownership(c, side, W, H, tile, players)
     c.save()
     c.translate(
       side === 'left' ? 9 : side === 'right' ? -9 : 0,
       side === 'top' ? 10 : side === 'bottom' ? -10 : 0,
     )
+    if (held)
+      c.translate(
+        side === 'left' ? -14 : side === 'right' ? 14 : 0,
+        side === 'top' ? -17 : side === 'bottom' ? 17 : 0,
+      )
     const size = Math.min(H / 212, W / 225)
-    coin(c, t, center, H * 0.285, 42.5 * size)
-    text(c, '#' + t.rank, W * 0.17, H * 0.194, 24 * size, tint, 'Space', 700)
-    text(c, t.name, center, H * 0.63, (t.name.length >= 10 ? 27 : 31) * size, '#fff', 'Body', 800)
-    const cost = owner ? players[tile.owner].name.slice(0, 8) : '◈ ' + t.price
-    text(c, cost, center, H * 0.82, 28 * size, owner || '#d7d7f4')
-    if (tile.shares && owner) {
-      let x = 40
-      for (const [i, v] of tile.shares.entries()) {
-        if (v) box(c, x, H - 16, 1.82 * v, 10, 2, colors[i])
-        x += v * 1.82
-      }
-    }
+    const compact = held && !vertical
+    const maxWidth = held && vertical ? W - 68 : W - 16
+    coin(c, t, center, H * (compact ? 0.326 : 0.285), (compact || tile.level ? 35 : 42.5) * size)
+    text(c, '#' + t.rank, center - maxWidth * 0.345, H * (compact ? 0.275 : 0.194), 24 * size, tint)
+    text(c, t.name, center, H * (compact ? 0.584 : 0.63), (t.name.length >= 10 ? 27 : 31) * size, '#fff', 'Body', 800, maxWidth)
+    const cost = owner ? players[tile.owner].name.slice(0, 8) : '◈ ' + (price??t.price)
+    text(c, cost, center, H * (compact ? 0.749 : 0.82), 28 * size, owner || '#d7d7f4', 'Space', 700, maxWidth)
     if (tile.level && markers) {
       const n = tile.level
       const x = W * 0.8
       for (let i = 0; i < (n === 5 ? 1 : n); i++) {
         const cx = x + (n === 5 ? 0 : ((i % 2) - 0.5) * 25),
-          y = H * 0.29 - Math.floor(i / 2) * 26
+          y = H * (compact ? 0.345 : 0.29) - Math.floor(i / 2) * 26
         box(
           c,
           cx - (n === 5 ? 19 : 11),
@@ -527,7 +580,7 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true) {
       800,
     )
   }
-  if (owner) {
+  if (owner && !group) {
     box(c, 5, 5, W - 10, H - 10, 18, '#ffffff01')
     c.strokeStyle = owner
     c.lineWidth = 8
@@ -740,7 +793,7 @@ export function arenaArt() {
   c.translate(mid, 377)
   c.transform(1, -0.041, -0.145, 1, 0, 0)
   c.font = '900 131px Display, sans-serif'
-  const title = 'CRYPTOPOLY',
+  const title = 'COINOPOLY',
     scale = 1330 / c.measureText(title).width
   c.scale(scale, 1.12)
   c.lineJoin = 'round'

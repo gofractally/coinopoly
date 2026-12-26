@@ -101,7 +101,7 @@ const popup = () => p.locator('.sim-modal[open]')
 const read = (user, selector = 'body', scroll = false) =>
   p.evaluate(([user, s, b]) => window.measure.get(user)?.(s, b), [user, selector, scroll])
 async function wait(user, selector, pattern) {
-  const until = Date.now() + 20000
+  const until = Date.now() + (selector === '#powerStatus' ? 95000 : 20000)
   while (Date.now() < until) {
     const m = await read(user, selector)
     if (m?.found && !m.disabled && (!pattern || pattern.test(m.text))) return m
@@ -131,7 +131,7 @@ async function fill(user, selector, value) {
 async function next(selector, value) {
   if ((await read(alice, selector)).value === value) return
   await click(alice, selector)
-  await p.keyboard.type(value === 'earn' ? 'e' : value === 'sandbox' ? 'ps' : 'ch')
+  await p.keyboard.type(value === 'earn' ? 'r' : value === 'sandbox' ? 'ps' : 'ch')
   await p.waitForTimeout(140)
   assert.equal((await read(alice, selector)).value, value)
 }
@@ -215,12 +215,12 @@ try {
   await action(alice, 'roll')
   await Promise.all([alice, bob].map((user) => wait(user, '#receipt code', /#001/)))
   await wait(bob, 'body', /rolled/)
-  if (earn) await Promise.all([alice, bob].map((u) => wait(u, '#powerStatus', /1\/2 proofs/)))
+  if (earn) await Promise.all([alice, bob].map((u) => wait(u, '#powerStatus', /2\/4 proofs/)))
   await screen('roll')
   assert.deepEqual(errors, [])
   console.log(
     earn
-      ? 'Verified an opted-in Wasm roll on both opaque previews.'
+      ? 'Verified both miners’ proofs of the first roll in both opaque previews.'
       : 'Named invitation, acceptance, WebRTC, chat, contact, both approvals and opening roll passed.',
   )
 } catch (e) {

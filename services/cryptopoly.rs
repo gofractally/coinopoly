@@ -3,8 +3,7 @@
 mod power;
 #[psibase::service_tables]
 pub mod tables {
-    // Primary key makes each balance change a direct lookup. Ordering by
-    // complemented total and then account makes ties unique and deterministic.
+    // Reserved for historical CPL holdings. Neither read nor updated by OPLY.
     #[table(name = "LeaderTable", index = 1)]
     #[derive(
         Debug,
@@ -55,8 +54,8 @@ pub mod tables {
         }
     }
 
-    // Verification can span several transactions. No reward exists until
-    // one jointly signed digest has passed every scheduled roll.
+    // Game completion can span several transactions. Native work credit
+    // is independent and belongs to each miner as soon as prove succeeds.
     #[table(name = "WorkTable", index = 3)]
     #[derive(
         Debug,
@@ -79,7 +78,37 @@ pub mod tables {
         }
     }
 
-    #[table(name = "ShareTable", index = 4)]
+    // Keep the old physical table reserved. A v1 roll proof, especially
+    // the one at index zero, must never count as a v2 per-seat proof.
+    #[table(name = "LegacyShareTable", index = 4)]
+    #[derive(
+        Debug,
+        Clone,
+        psio::PsszPack,
+        psio::PsszUnpack,
+        psio::PsszView,
+        psio::ToPsszSchema,
+        psio::JsonText,
+        psio::Serde,
+    )]
+    pub struct LegacyShare {
+        pub session: String,
+        pub index: u32,
+        pub hash: String,
+        pub window: u32,
+        pub nonce: u64,
+        pub weight: u64,
+    }
+    impl LegacyShare {
+        #[primary_key]
+        fn pk(&self) -> (String, u32) {
+            (self.session.clone(), self.index)
+        }
+    }
+
+    // V2 uses a flat roll-major slot as its key. The nonce and ticket
+    // instead bind the roll itself, so neither exceeds the high byte.
+    #[table(name = "ShareTable", index = 6)]
     #[derive(
         Debug,
         Clone,
@@ -104,6 +133,37 @@ pub mod tables {
             (self.session.clone(), self.index)
         }
     }
+
+    // Only fully attested games affect this table. Keep zero-net rows so
+    // an even result is distinguishable from never having played.
+    #[table(name = "ScoreTable", index = 5)]
+    #[derive(
+        Debug,
+        Clone,
+        psio::PsszPack,
+        psio::PsszUnpack,
+        psio::PsszView,
+        psio::ToPsszSchema,
+        psio::JsonText,
+        psio::Serde,
+    )]
+    pub struct Score {
+        pub account: u64,
+        pub units: i64,
+        pub rank_key: u64,
+        pub games: u32,
+    }
+    impl Score {
+        #[primary_key]
+        fn pk(&self) -> u64 {
+            self.account
+        }
+        #[secondary_key(1)]
+        pub fn by_net(&self) -> (u64, u64) {
+            (self.rank_key, self.account)
+        }
+    }
+
     #[table(name = "RoomTable", index = 0)]
     #[derive(
         Debug,
@@ -134,8 +194,7 @@ pub mod tables {
         pub payouts: Vec<u64>,
     }
     impl Room {
-        // The only transition from an active free session into settlement
-        // is a successfully verified attestation. No winner on a paid path.
+        // Scoreboard only. Native work never depends on a game's standings.
         pub fn winners(&self) -> Vec<String> {
             if self.token != 0 || self.status != "settled" {
                 return vec![];
@@ -168,9 +227,9 @@ pub mod tables {
 pub mod service {
     use crate::tables::*;
     use cryptopoly_core::{
-        active_round, block, memo, native_installed, session_id, Ui, ALLOWED_NETWORK, APP,
-        CPL_INBOX, CPL_UNITS, EX, GAME_BITS, NATIVE_POWER, PSIDE_FIXTURE, PWP, START_CREDITS,
-        WINDOW, WORK_BATCH,
+        active_round, block, memo, native_installed, session_id, Ui, ALLOWED_NETWORK, APP, EX,
+        GAME_BITS, NATIVE_POWER, OPLY_INBOX, OPLY_UNITS, PSIDE_FIXTURE, PWP, START_CREDITS, WINDOW,
+        WORK_BATCH,
     };
     use psibase::services::tokens::{Address, Kind, Proxies, Terms, TokenSettings, TransferFlags};
     use psibase::services::{
@@ -246,98 +305,108 @@ pub mod service {
             "Evidence window closed",
         );
     }
-    fn cpl_id() -> Option<u32> {
-        tokens::Wrapper::call().getNamed(APP, TokenName::from_exact("cpl").unwrap())
+    fn oply_id() -> Option<u32> {
+        tokens::Wrapper::call().getNamed(APP, TokenName::from_exact("oply").unwrap())
     }
-    fn cpl() -> u32 {
-        let id = cpl_id().unwrap_or_else(|| abort_message("Open CPL first"));
+    fn legacy_cpl(token: u32) -> bool {
+        tokens::Wrapper::call().getNamed(APP, TokenName::from_exact("cpl").unwrap()) == Some(token)
+    }
+    fn oply() -> u32 {
+        let id = oply_id().unwrap_or_else(|| abort_message("Open OPLY first"));
         asset(id);
         id
     }
     fn destination(receiver: AccountNumber) -> Address {
-        Address::held(APP, receiver, CPL_INBOX)
+        Address::held(APP, receiver, OPLY_INBOX)
     }
     fn inbox_terms() -> Terms {
         Terms::BENEFICIARY_WITHDRAWS | Terms::ANYONE_DEPOSITS
     }
-    /// @action openCpl
+    /// @action openOply
     /// @brief Register the game token, display metadata, transfer hook and beneficiary-only inboxes once.
     /// @auth Any account on the configured network can initialize the fixed public configuration.
     #[action]
-    fn openCpl() {
+    fn openOply() {
         time();
-        create_cpl();
+        create_oply();
     }
-    fn create_cpl() {
-        if let Some(token) = cpl_id() {
+    fn create_oply() -> u32 {
+        if let Some(token) = oply_id() {
             asset(token);
-            return;
+            return token;
         }
         let id = tokens::Wrapper::call().createNamed(
             Precision::new(2).unwrap(),
             Quantity::new(u64::MAX),
             TokenSettings::ISSUER_SEES_ALL,
             Proxies::TRANSFER,
-            TokenName::from_exact("cpl").unwrap(),
+            TokenName::from_exact("oply").unwrap(),
         );
         tokens::Wrapper::call().setProxies(id, Proxies::TRANSFER);
-        tokens::Wrapper::call().setOffer(id, Kind::from(CPL_INBOX), Some(inbox_terms()));
+        tokens::Wrapper::call().setOffer(id, Kind::from(OPLY_INBOX), Some(inbox_terms()));
         tokens::Wrapper::call().describe(
             id,
-            "CPL".into(),
-            "Cryptopoly. Public beneficiary totals. No transfers to @ex.".into(),
-            "CRYPTOPOLY".into(),
+            "OPLY".into(),
+            "Coinopoly. Free to request. No transfers to @ex.".into(),
+            "COINOPOLY".into(),
         );
         asset(id);
+        id
     }
 
-    /// @action iconCpl
+    // The beneficiary can withdraw without giving the app control of
+    // their inbox. Minting never draws on funds held for paid games.
+    fn deposit_game_token(token: u32, amount: u64, issue: bool, label: String) {
+        let receiver = get_sender();
+        check(receiver != EX, "OPLY cannot be sent to @ex");
+        check(receiver != APP, "The game cannot receive an allocation");
+        let _reentry = psibase::recurse();
+        tokens::Wrapper::call().transfer(
+            token,
+            if issue {
+                Address::held(APP, APP, Kind::UNISSUED)
+            } else {
+                Address::own(APP)
+            },
+            destination(receiver),
+            Quantity::new(amount),
+            Memo::try_from(label).unwrap(),
+            vec![],
+            TransferFlags::NONE,
+            inbox_terms(),
+        );
+    }
+
+    /// @action faucetOply
+    /// @brief Request 1,000.00 free OPLY in the caller's inbox. Repeatable and unranked.
+    /// @auth Only the calling account receives the grant. The game and @ex are excluded.
+    #[action]
+    fn faucetOply() {
+        time();
+        let token = create_oply();
+        deposit_game_token(token, OPLY_UNITS, true, "Coinopoly free OPLY".into());
+    }
+
+    /// @action iconOply
     /// @brief Attach the exact distribution PNG once its content ID is stored in Files.
     /// @auth Anyone may complete setup. The caller cannot choose a file, token or issuer.
     #[action]
-    fn iconCpl() {
+    fn iconOply() {
         time();
         let handle: PackageHandle = [
-            1, 85, 18, 32, 147, 208, 242, 37, 96, 180, 27, 116, 27, 151, 88, 101, 93, 161,
-            121, 148, 73, 249, 89, 145, 1, 31, 89, 162, 209, 185, 189, 201, 28, 243, 22, 239,
+            1, 85, 18, 32, 147, 208, 242, 37, 96, 180, 27, 116, 27, 151, 88, 101, 93, 161, 121,
+            148, 73, 249, 89, 145, 1, 31, 89, 162, 209, 185, 189, 201, 28, 243, 22, 239,
         ];
-        tokens::Wrapper::call().setIcon(cpl(), handle);
-    }
-
-    fn adjust(account: u64, amount: u64, credit: bool) {
-        if account == APP.value {
-            return;
-        } // the bank, unissued and retired
-        let table = LeaderTable::read_write();
-        let prior = table
-            .get_index_pk()
-            .get(&account)
-            .map_or(0, |r| !r.inverted);
-        let units = if credit {
-            prior.checked_add(amount)
-        } else {
-            prior.checked_sub(amount)
-        }
-        .unwrap_or_else(|| abort_message("CPL total out of bounds"));
-        if units == 0 {
-            table.erase(&account);
-        } else {
-            table
-                .put(&Leader {
-                    account,
-                    inverted: !units,
-                })
-                .unwrap();
-        }
+        tokens::Wrapper::call().setIcon(oply(), handle);
     }
 
     /// @action onTransfer
-    /// @brief Apply the CPL transfer rule and update beneficiary totals in the same transaction.
-    /// @param token_id Must identify the official game token.
+    /// @brief Enforce the exchange restriction on OPLY and legacy CPL without changing game scores.
+    /// @param token_id Must identify an official game token.
     /// @param sender Initiator verified by Tokens.
     /// @param from Source address including beneficiary.
     /// @param to Intended recipient. Waiting transfers have the same beneficiary.
-    /// @param amount Quantity in hundredths of CPL.
+    /// @param amount Quantity in hundredths of OPLY.
     /// @param memo Native transfer memo.
     /// @param data Native transfer data.
     /// @param flags Native transfer flags.
@@ -358,29 +427,32 @@ pub mod service {
     ) -> bool {
         check(
             get_sender() == tokens::SERVICE,
-            "Only Tokens may call the CPL hook",
+            "Only Tokens may call the OPLY hook",
         );
         time();
-        check(cpl_id() == Some(token_id), "Not cryptopoly.cpl");
+        check(
+            oply_id() == Some(token_id) || legacy_cpl(token_id),
+            "Unknown game token",
+        );
         // The sender may become the trustee of a transfer waiting for acceptance.
         check(
             sender != EX && to.trustee != EX && to.beneficiary != EX,
-            "CPL cannot be sent to @ex",
+            "OPLY cannot be sent to @ex",
         );
-        if from.beneficiary != to.beneficiary {
-            adjust(from.beneficiary.value, amount.value, false);
-            adjust(to.beneficiary.value, amount.value, true);
-        }
-        // Continue, never override. Tokens checks the actual sender, debit,
-        // arrival, and every other rule. Failure reverts these writes too.
+        // Continue, never override the native authorization and transfer rules.
         false
     }
 
     fn asset(token: u32) {
+        check_asset(token, false);
+    }
+    // Legacy CPL remains withdrawable for old escrow games, but the
+    // transfer hook does not make it eligible for newly funded tables.
+    fn check_asset(token: u32, payout: bool) -> bool {
         let info = tokens::Wrapper::call()
             .getToken(token)
             .unwrap_or_else(|| abort_message("Unknown token"));
-        if info.issuer == APP && cpl_id() == Some(token) {
+        if info.issuer == APP && (oply_id() == Some(token) || (payout && legacy_cpl(token))) {
             check(
                 token != 1
                     && info.precision == 2
@@ -388,9 +460,9 @@ pub mod service {
                     && info.proxies == Proxies::TRANSFER
                     && info.may_proxy == Proxies::TRANSFER
                     && info.flags == TokenSettings::ISSUER_SEES_ALL,
-                "Unexpected CPL policy",
+                "Unexpected OPLY policy",
             );
-            return;
+            return true;
         }
         check(
             info.cancelled == 0 && info.proxies.0 == 0,
@@ -415,6 +487,7 @@ pub mod service {
                 "Use an irrevocable token with no issuer overrides",
             );
         }
+        false
     }
     /// @action prepare
     /// @brief Enable direct deposits to the escrow before the Wallet transfer.
@@ -492,7 +565,7 @@ pub mod service {
     }
 
     /// @action enroll
-    /// @brief Join a free game with two to four accounts. This neither issues CPL nor transfers a stake.
+    /// @brief Join a free game with two to four accounts. This neither issues OPLY nor transfers a stake.
     /// @param network The pinned disposable chain ID.
     /// @param accounts Two to four distinct numeric account strings.
     /// @param token Zero distinguishes this table from every paid asset.
@@ -524,13 +597,13 @@ pub mod service {
         check(
             (2..=4).contains(&accounts.len())
                 && token == 0
-                && ante == CPL_UNITS
+                && ante == OPLY_UNITS
                 && (1..=32).contains(&rounds),
             "Invalid free game terms",
         );
         check(
             !accounts.contains(&EX.value.to_string()),
-            "CPL cannot be sent to @ex",
+            "OPLY cannot be sent to @ex",
         );
         register(
             network,
@@ -625,7 +698,7 @@ pub mod service {
         );
         check(room.joined & bit == 0, "Already funded");
         if token == 0 {
-            create_cpl();
+            create_oply();
             let table = AwardTable::read_write();
             let mut award = table
                 .get_index_pk()
@@ -697,8 +770,36 @@ pub mod service {
         room.deadline = 0;
     }
 
-    fn scope(session: &str) -> [u8; 32] {
-        decode(session, 32).try_into().unwrap()
+    // Called only on the active -> settled transition in attest. The
+    // rounded payouts sum to the original pot, so these deltas sum to zero.
+    fn record_scores(room: &Room) {
+        check(
+            room.token == 0 && room.ante == OPLY_UNITS && room.status == "settled",
+            "Expected a completed free game",
+        );
+        let table = ScoreTable::read_write();
+        for (id, payout) in room.accounts.iter().zip(&room.payouts) {
+            let account = id.parse::<u64>().unwrap();
+            let mut row = table.get_index_pk().get(&account).unwrap_or(Score {
+                account,
+                units: 0,
+                rank_key: 0,
+                games: 0,
+            });
+            let delta = i64::try_from(*payout).unwrap() - OPLY_UNITS as i64;
+            row.units = row.units.checked_add(delta).expect("OPLY score overflow");
+            // The index requires fields. Flip the sign bit for unsigned
+            // ordering and complement for descending net, then ascending ID.
+            row.rank_key = !(row.units as u64 ^ (1u64 << 63));
+            row.games = row.games.checked_add(1).expect("OPLY game count overflow");
+            table.put(&row).unwrap();
+        }
+    }
+
+    // PWP seals a scope when its weight is assigned. Each account needs
+    // its own scope for every roll, including rolls in the same window.
+    fn miner_scope(session: &str, index: u32, owner: AccountNumber) -> Checksum256 {
+        sha256(format!("coinopoly/miner/v1|{session}|{index}|{}", owner.value).as_bytes())
     }
     // Direct PSSZ for the separately pinned PWP interface. Neither user
     // input nor a network response selects the destination service or code.
@@ -713,13 +814,13 @@ pub mod service {
             .unwrap_or_else(|_| abort_message("Invalid PowerPlay response"))
     }
     /// @action prove
-    /// @brief Send a live share to the pinned PoWer Play service before its window closes.
+    /// @brief Verify a live share and immediately assign any native weight to its miner.
     /// @param session Enrolled free game ID.
-    /// @param index Zero-based turn index.
+    /// @param index Zero-based roll index, regardless of who took the turn.
     /// @param hash State hash after the roll.
     /// @param window Active or immediately preceding round.
     /// @param nonce Unsigned decimal work nonce.
-    /// @auth Only the assigned account may post a share. The native service runs the round program.
+    /// @auth Any enrolled participant may prove its own work once for each roll.
     #[action]
     fn prove(session: String, index: u32, hash: String, window: u32, nonce: String) -> u64 {
         let now = time();
@@ -729,10 +830,7 @@ pub mod service {
         );
         let room = load(&session);
         let i = seat(&room);
-        check(
-            room.token == 0 && room.status == "active" && index as usize % room.accounts.len() == i,
-            "Not the scheduled free turn",
-        );
+        check(room.token == 0, "Expected a free game");
         let award = AwardTable::read()
             .get_index_pk()
             .get(&session)
@@ -761,27 +859,45 @@ pub mod service {
                 && (value >> 24) as u32 == u32::from_be_bytes(challenge[..4].try_into().unwrap()),
             "Nonce belongs to another turn",
         );
+        let slot = index * room.accounts.len() as u32 + i as u32;
         let shares = ShareTable::read_write();
-        if let Some(prior) = shares.get_index_pk().get(&(session.clone(), index)) {
+        if let Some(prior) = shares.get_index_pk().get(&(session.clone(), slot)) {
             check(
                 prior.hash == hash && prior.window == window && prior.nonce == value,
-                "Turn already proved",
+                "Seat already proved this roll",
             );
-            return prior.weight;
+            return prior.weight; // Exact retry, including after game completion.
+        }
+        check(room.status == "active", "Table is not active");
+        if index as usize % room.accounts.len() == i {
+            check(
+                LegacyShareTable::read()
+                    .get_index_pk()
+                    .get(&(session.clone(), index))
+                    .is_none(),
+                "This seat already proved the roll before the upgrade",
+            );
         }
         check(
             active_round(window).is_some(),
             "PSI work round closed or unavailable",
         );
         asset(1);
+        let scope = miner_scope(&session, index, owner);
         let weight = pwp(
             "proveWork",
-            psio::to_pssz(&(scope(&session), challenge, window, owner, value, GAME_BITS)),
+            psio::to_pssz(&(scope, challenge, window, owner, value, GAME_BITS)),
         );
+        // The game's lower target can yield zero native weight. For a native
+        // win, assignment and proof must succeed or roll back together.
+        if weight != 0 {
+            let credited = pwp("awardWork", psio::to_pssz(&(scope, window, vec![owner])));
+            check(credited == weight, "PowerPlay weight assignment mismatch");
+        }
         shares
             .put(&Share {
                 session: session.clone(),
-                index,
+                index: slot,
                 hash,
                 window,
                 nonce: value,
@@ -793,10 +909,10 @@ pub mod service {
     }
 
     /// @action award
-    /// @brief Assign the attested game's native winning weight to its top finishing seats.
-    /// @param session Completed free game.
-    /// @param window A round in which the game proved work.
-    /// @auth Anyone can deliver the award. The caller cannot supply an account or amount.
+    /// @brief Compatibility no-op. Native weight is assigned during prove.
+    /// @param session Legacy game ID, ignored.
+    /// @param window Legacy work round, ignored.
+    /// @auth Anyone may call on a native deployment. No weight is moved.
     #[action]
     fn award(session: String, window: u32) -> u64 {
         time();
@@ -804,23 +920,8 @@ pub mod service {
             native_installed(),
             "Native PowerPlay is disabled or unavailable",
         );
-        let winners: Vec<AccountNumber> = load(&session)
-            .winners()
-            .iter()
-            .map(|id| AccountNumber::new(id.parse::<u64>().unwrap()))
-            .collect();
-        check(!winners.is_empty(), "Game has no verified winners");
-        check(
-            ShareTable::read()
-                .get_index_pk()
-                .range((session.clone(), 0)..=(session.clone(), 127))
-                .any(|share| share.window == window),
-            "No proved turns in this window",
-        );
-        pwp(
-            "awardWork",
-            psio::to_pssz(&(scope(&session), window, winners)),
-        )
+        let _ = (session, window);
+        0
     }
 
     /// @action attest
@@ -829,10 +930,10 @@ pub mod service {
     /// @param hash Digest of the completed game state.
     /// @param balances Final cash credits in seat order.
     /// @param rolls Distinct signed post-roll state hashes in turn order.
-    /// @param windows PowerPlay window number per roll.
-    /// @param nonces One canonical unsigned decimal nonce per roll.
+    /// @param windows PowerPlay window per proof, ordered first by roll, then by seat.
+    /// @param nonces One canonical unsigned decimal nonce per seat for each roll, in the same order.
     /// @param signatures All seats' signatures over the complete results and proof list.
-    /// @auth Any participant may relay the signatures. A paid or incomplete table cannot earn CPL.
+    /// @auth Any participant may relay the signatures. A paid or incomplete table cannot earn OPLY.
     #[action]
     fn attest(
         session: String,
@@ -860,26 +961,29 @@ pub mod service {
             .get(&session)
             .unwrap_or_else(|| abort_message("Not a free game"));
         let rounds = award.rounds;
-        let count = rounds as usize * seats;
+        let roll_count = rounds as usize * seats;
+        let count = roll_count * seats;
         check(
-            rolls.len() == count
+            rolls.len() == roll_count
                 && windows.len() == count
                 && nonces.len() == count
                 && signatures.len() == seats
                 && balances.len() == seats
                 && lower_hex(&hash, 32),
-            "Complete every scheduled roll",
+            "Complete every scheduled roll with work from every seat",
         );
         check(
             balances.iter().map(|b| *b as u64).sum::<u64>() <= seats as u64 * START_CREDITS as u64,
             "Balances exceed total credits",
         );
-        let mut values = Vec::with_capacity(count);
-        for i in 0..count {
+        for i in 0..roll_count {
             check(
                 lower_hex(&rolls[i], 32) && !rolls[..i].contains(&rolls[i]),
                 "Invalid or repeated roll",
             );
+        }
+        let mut values = Vec::with_capacity(count);
+        for i in 0..count {
             check(
                 windows[i] >= award.started / 420 && windows[i] <= now / 420,
                 "PowerPlay round outside this game",
@@ -892,7 +996,7 @@ pub mod service {
         }
         let numbers = |x: &Vec<u32>| x.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
         let message = format!(
-            "cryptopoly/completed/v1|{session}|{rounds}|{hash}|{}|{}|{}|{}",
+            "cryptopoly/completed/v2|{session}|{rounds}|{GAME_BITS}|{hash}|{}|{}|{}|{}",
             numbers(&balances),
             rolls.join(","),
             numbers(&windows),
@@ -924,6 +1028,7 @@ pub mod service {
             (start + WORK_BATCH).min(count)
         };
         for i in start..end {
+            let roll = i / seats;
             let player = room.accounts[i % seats].parse::<u64>().unwrap();
             check(
                 if NATIVE_POWER {
@@ -931,10 +1036,17 @@ pub mod service {
                         .get_index_pk()
                         .get(&(session.clone(), i as u32))
                         .is_some_and(|r| {
-                            r.hash == rolls[i] && r.window == windows[i] && r.nonce == values[i]
+                            r.hash == rolls[roll] && r.window == windows[i] && r.nonce == values[i]
                         })
                 } else {
-                    crate::power::qualifies(&session, &rolls[i], i, player, windows[i], values[i])
+                    crate::power::qualifies(
+                        &session,
+                        &rolls[roll],
+                        roll,
+                        player,
+                        windows[i],
+                        values[i],
+                    )
                 },
                 "PowerPlay work is missing, invalid or bound to another roll",
             );
@@ -951,10 +1063,11 @@ pub mod service {
         award.completed = id;
         awards.put(&award).unwrap();
         room.hash = hash;
-        room.sequence = count as u32;
+        room.sequence = roll_count as u32;
         room.balances = balances;
         room.responded = mask(seats);
         settle(&mut room);
+        record_scores(&room);
         save(room);
     }
 
@@ -1096,7 +1209,7 @@ pub mod service {
     /// @action claim
     /// @brief Withdraw this participant's token allocation once.
     /// @param session The table ID.
-    /// @auth Only the participant may withdraw. CPL goes to that account’s beneficiary-only inbox.
+    /// @auth Only the participant may withdraw. OPLY goes to that account’s beneficiary-only inbox.
     #[action]
     fn claim(session: String) {
         time();
@@ -1118,7 +1231,7 @@ pub mod service {
                 "A completed work certificate is required",
             );
         }
-        let token = if issue { cpl() } else { room.token };
+        let token = if issue { oply() } else { room.token };
         let amount = room.payouts[i];
         check(
             amount > 0 && room.claimed & (1 << i) == 0,
@@ -1126,23 +1239,8 @@ pub mod service {
         );
         room.claimed |= 1 << i;
         save(room);
-        asset(token);
-        if cpl_id() == Some(token) {
-            let _reentry = psibase::recurse();
-            tokens::Wrapper::call().transfer(
-                token,
-                if issue {
-                    Address::held(APP, APP, Kind::UNISSUED)
-                } else {
-                    Address::own(APP)
-                },
-                destination(get_sender()),
-                Quantity::new(amount),
-                Memo::try_from(memo(&session)).unwrap(),
-                vec![],
-                TransferFlags::NONE,
-                inbox_terms(),
-            );
+        if check_asset(token, true) {
+            deposit_game_token(token, amount, issue, memo(&session));
             return;
         }
         let from = Address::own(APP);

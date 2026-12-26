@@ -6,7 +6,7 @@ import {
   initial, advance, signPing, checkPing, checkReveal, signProof, checkSignature,
   replay, calculatePayouts
 } from './receipts.js'
-import { assignPieces, certificate, rewardSession } from './protocol.js'
+import { assignPieces, certificate, rewardSession, orderBook, tradeGate, auctionChannel } from './protocol.js'
 import { validTerms } from './invitations.js'
 
 const copy=x=>structuredClone(x)
@@ -20,6 +20,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   const seats=Array.from({length:n},(_,i)=>i), others=seats.filter(i=>i!==me)
   const names=lan ? [...mesh.names] : mesh.names.map(name=>'@'+name)
   const ledger=cfg.earn ? rewards : cfg.funded ? escrow : null
+  if (cfg.marketMode) check(!ledger && !cfg.funded && !cfg.earn,'Market tables use practice credits only')
   const empty=()=>Array(n).fill(false)
   check((lan ? [2,3,4] : [3,4]).includes(n) && seats.includes(me) && validTerms(cfg) && validPiece(piece) &&
     mesh.numbers.length===n && mesh.pcs.length===n && (lan || mesh.instances?.length===n),
@@ -31,7 +32,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   const intro=lan ? null : {id:mesh.id,accounts:[...mesh.names],instances:[...mesh.instances]}
   check(!(cfg.earn || cfg.funded) || ledger?.info,'The named table requires a signed-in wallet')
   check(!cfg.earn || ((TEST_NETWORK || NATIVE_POWER) && rewards.enroll && rewards.attest),
-    'Free CPL rewards are unavailable on this network')
+    'Ranked OPLY games are unavailable on this network')
   const network=ledger ? CHAIN_ID : '0'.repeat(64)
   const s={
     ...cfg,me,names:[...names],pieces:[piece],local:false,recovery:false,group:true,
@@ -44,6 +45,13 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     export:exportBundle,close
   }
   let closed=false, queue=Promise.resolve(), work=null, current=null, meta=null, genesis=null
+  let auction=null
+  const trades=tradeGate(s,()=>closed ? null : current)
+  const book=orderBook(s,()=>closed ? null : current,()=>secret.sign,
+    event=>emit(event),()=>playing?.resolve(),()=>play({type:'market'},book),send,reason=>{
+      disconnected(null,reason)
+      mesh.close()
+    })
   let keys, session, asset, history=[], poll, polling=false, accepting=false, playing=null
   const challenges=Array(n), confirmed=empty(), seatsByIndex=Array(n).fill(null)
   const stages=new Map(), pings=new Map()
@@ -76,11 +84,12 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       try { send(i,{type:'ledger'}) } catch { /* Other seats can refresh manually. */ }
     }
   }
-  function disconnected(i) {
+  function disconnected(i,reason) {
     if (closed || s.connectionLost) return
+    auction?.close()
     s.connected=s.ready=s.busy=false
     s.connectionLost=true
-    const message='Connection lost to '+names[i]
+    const message=reason || 'Connection lost to '+names[i]
     work?.stop(message,false)
     s.social?.stop()
     for (const p of pings.values()) p.reject(Error(message))
@@ -90,6 +99,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   function close() {
     if (closed) return
     closed=true
+    auction?.close()
+    book.clear()
     s.connected=s.ready=false
     clearInterval(poll)
     work?.stop('Table closed')
@@ -111,16 +122,23 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     const pieces=assignPieces(roster)
     const terms={network,accounts:[...mesh.numbers],token:cfg.tokenId,ante:cfg.anteUnits,
       keys:roster.map(p=>p.key),commitments:roster.map(p=>p.commitment),nonce:mesh.id}
+    if (cfg.marketMode) terms.marketMode=true
     session=await termsId(terms)
     meta={terms,publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,
       token:cfg.token,ante:cfg.ante}
+    if (callbacks.liveAuction===true) meta.liveAuction=true
     if (intro) meta.introduction=intro
-    if (cfg.earn) meta.earn=true
+    if (cfg.marketMode) Object.assign(meta,{marketMode:true,marketVersion:cfg.marketVersion})
+    if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
     // Never sign or disclose a local wallet balance with the token metadata.
     if (asset) meta.asset=copy(asset)
     keys=await importKeys(meta.publicKeys,terms)
     genesis=await initial(meta)
     Object.assign(s,{pieces:Object.freeze([...pieces]),sessionId:session,terms:copy(terms)})
+    if (meta.liveAuction) {
+      s.liveAuction=true
+      auction=auctionChannel(s,()=>closed?null:current,all,play,emit)
+    }
     if (cfg.earn) work=rewardSession({
       s,callbacks,rewards,terms,rounds:cfg.maxRounds,seat:me,key:secret.sign,publicKeys:keys,
       send:item=>all({type:'power',item}),onSettle:postCompletion,info,changed:()=>emit('work')
@@ -239,6 +257,9 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       if (!x.signatures[i]) x.signatures[i]=m
     } else if (m.type==='reveal') {
       if (!x.reveals[i] && hex32(m.value)) x.reveals[i]=m
+    } else if (m.type==='orderCommit' || m.type==='orderAgree' || m.type==='orderOpen') {
+      check(cfg.marketMode,'Unexpected market message')
+      book.receive(x,i,m)
     } else if (m.type==='proposal') {
       // Check the actor again when the predecessor commits.
       x.proposals??=new Map()
@@ -263,7 +284,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       const proposal=x.proposals?.get(actor)
       if (proposal && !x.action) {
         check(proposal.parent===parent && typeof proposal.action?.type==='string' &&
-          proposal.action.type!=='exit' && !Object.hasOwn(proposal.action,'dice'),'Invalid group proposal')
+          proposal.action.type!=='exit' && !Object.hasOwn(proposal.action,'dice') &&
+          !Object.hasOwn(proposal.action,'orders'),'Invalid group proposal')
         x.action=proposal.action
         s.busy=true
         s.exitVotes=empty()
@@ -279,6 +301,16 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         s.busy=true
       }
       let reveals=[]
+      if (x.action.type==='award') {
+        check(auction && current.auctionOpening,'Unexpected auction award')
+        if (!auction.validate(x.action)) return
+      }
+      if (cfg.marketMode && x.action.type==='market') {
+        check(Object.keys(x.action).length===1,'Unexpected trade proposal')
+        const orders=await book.seal(x,m=>all({...m,sequence:x.sequence}))
+        if (!orders) return
+        x.action={type:'market',orders}
+      }
       if (x.action.type==='roll') {
         check(current.data.state.phase==='roll' && Object.keys(x.action).length===1,'Unexpected roll')
         // The actor must expose its own committed link first.
@@ -294,10 +326,11 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         check(x.reveals.every(m=>m.parent===parent),'Conflicting dice proposal')
         reveals=x.reveals.map(m=>m.value)
       }
-      x.next=await advance(current,x.action,reveals)
+      x.next=await advance(current,x.action,reveals,x.certificate)
     }
     const p=x.next.proof
     if (!x.signatures[me]) {
+      await trades.beforeSign(x.next)
       const sig=await signProof(secret.sign,p)
       x.signatures[me]=packet(x,'signature',{hash:p.hash,sig})
       all(x.signatures[me])
@@ -352,6 +385,12 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (m.type==='power') { work?.receive(i,m.item); return }
     if (m.type==='ledger' && ledger) { await refresh(); return }
     if (s.finished) return
+    if (m.type==='auctionBid') {
+      auction?.receive(i,m)
+      await progress()
+      return
+    }
+    if (m.type==='orderRequest') { book.schedule(m.parent);return }
     if (m.type==='ready' && !current) {
       s.checkedIn[i]=true
       emit()
@@ -362,7 +401,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       emit()
     } else if (m.type==='dispute' && current && !ledger) {
       if (m.parent===current.proof.hash) openDispute(i)
-    } else if (['signature','proposal','reveal','exit','continue'].includes(m.type)) transition(i,m)
+    } else if (['signature','proposal','reveal','exit','continue','orderCommit','orderAgree','orderOpen'].includes(m.type)) transition(i,m)
     await progress()
   }
   const early=[]
@@ -377,21 +416,30 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     live()
     check(current && !s.finished && !s.busy && !s.deadline && !playing,'Wait for all move signatures')
   }
-  async function play(action) {
+  async function play(action,source) {
     movable()
+    check(action?.type!=='market' || source===book,'Use submitOrder for market trades')
     check(current.data.state.actor===me && !s.exitVotes[me],'Wait for your turn')
     const input=copy(action)
-    check(typeof input?.type==='string' && input.type!=='exit' && !Object.hasOwn(input,'dice'),
-      'The table generates its own dice')
+    if (input?.type==='award') {
+      check(auction,'No live auction')
+      auction.authorize(input,source)
+    }
+    trades.localAction(input)
+    check(typeof input?.type==='string' && input.type!=='exit' && !Object.hasOwn(input,'dice') &&
+      !Object.hasOwn(input,'orders'),'The table generates its own dice and collects market orders')
     if (input.type==='roll') check(current.data.state.phase==='roll' &&
       Object.keys(input).length===1,'Cannot roll now')
+    else if (cfg.marketMode && input.type==='market')
+      check(current.data.state.phase!=='over' && Object.keys(input).length===1,'Cannot clear the market now')
     else await advance(current,input)
     movable()
     const x=stage()
     const proposal=packet(x,'proposal',{action:input})
     s.busy=true
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>done(Error('Missing a group signature. Preserve the latest signed state.')),20000)
+      const wait=cfg.marketMode && input.type==='market' ? timeout+30000 : 20000
+      const timer=setTimeout(()=>done(Error('Missing a group signature. Preserve the latest signed state.')),wait)
       function done(error) {
         clearTimeout(timer)
         playing=null
@@ -434,14 +482,19 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     s.payouts=s.payoutUnits.map(v=>Number(v)/scale)
   }
   function commit(next) {
+    const previous=current
     const actor=current?.data.state.actor
     const p=next.proof
+    trades.commit(next)
+    book.committed(next)
     current=next
-    history.push({action:next.action,reveals:next.reveals,signatures:p.signatures})
+    history.push({action:next.action,reveals:next.reveals,signatures:p.signatures,
+      ...(next.batch?{batch:next.batch}:{}),...(next.tradeWitness ? {tradeWitness:next.tradeWitness} : {})})
     Object.assign(s,{state:copy(next.data.state),lastAction:copy(next.action),stateHash:p.hash,
       evidence:copy(p),finished:p.final,busy:false,error:'',exitVotes:Array(n).fill(p.final)})
     payout(p.balances)
     if (p.final) { s.deadline=null; s.social?.stop() }
+    auction?.commit(next,previous)
     work?.commit(next,actor)
     persist()
     playing?.resolve()
@@ -537,7 +590,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     emit('dispute','Five-minute response window')
   }
   async function dispute() {
-    check(!closed && !s.finished && !cfg.earn,'Only completed matches can earn CPL')
+    check(!closed && !s.finished && !cfg.earn,'Only completed matches can earn OPLY')
     if (cfg.funded) {
       const room=await refresh()
       check(['active','disputed'].includes(room?.status),'Escrow is not active')
@@ -575,7 +628,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (cfg.funded) { await refresh(); wake() }
   }
   async function finalize() {
-    check(!cfg.earn,'A timed-out game does not earn CPL')
+    check(!cfg.earn,'A timed-out game does not earn OPLY')
     if (cfg.funded) {
       check((await refresh())?.status==='disputed','No open dispute')
       await escrow.finalize(session)
@@ -592,7 +645,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   async function claim() {
     const room=await refresh()
     check(finished(room) && !bit(room.claimed,me) && Number(room.payouts[me])>0,'No unclaimed payout')
-    if (cfg.earn) await rewards.acceptCpl()
+    if (cfg.earn) await rewards.acceptOply()
     await ledger.claim(session)
     await refresh()
   }

@@ -1,6 +1,6 @@
 # Named WebRTC invitations
 
-Cryptopoly uses Home's authenticated `dock.peer` service, the same introduction mechanism used by Chat. Messages are scoped to Cryptopoly. No Chat thread, persistent Chat keys or public matchmaking service is involved. Home routes invitations and encrypted connection descriptions. The browsers exchange game actions, messages, work proofs and optional audio through WebRTC.
+Coinopoly uses Home's authenticated `dock.peer` service, the same introduction mechanism used by Chat. Messages are scoped to Coinopoly. No Chat thread, persistent Chat keys or public matchmaking service is involved. Home routes invitations and encrypted connection descriptions. The browsers exchange game actions, messages, work proofs and optional audio through WebRTC.
 
 ## Joining a private table
 
@@ -12,7 +12,7 @@ A two-seat table uses one connection, three seats use three and four seats use s
 
 ## Trust and privacy
 
-Home assigns each frame its app, signed-in account and device instance. Cryptopoly reads sender information from the dock envelope. It rejects unexpected accounts, changed devices after selection, expired invitations and repeated invitation IDs during setup. Wallet and reward tables resolve each account to its numeric ledger ID. Practice uses local seat numbers.
+Home assigns each frame its app, signed-in account and device instance. Coinopoly reads sender information from the dock envelope. It rejects unexpected accounts, changed devices after selection, expired invitations and repeated invitation IDs during setup. Wallet and reward tables resolve each account to its numeric ledger ID. Practice uses local seat numbers.
 
 Each seat generates a temporary P-256 ECDH key pair for the invitation. Every pair derives separate confirmation and description keys with HKDF-SHA-256. The inputs bind the invitation, terms, addresses and public keys. A `dock.peer.call` challenge with a matching reply ID and role-specific HMAC proves key possession before WebRTC signaling. AES-GCM authenticates each description fragment with a fresh IV and context covering the direction and fragment numbering.
 

@@ -32,6 +32,7 @@ const click = (p, key, sel = 'dialog') =>
     .first()
     .click()
 const title = (p, name) => p.getByRole('heading', { name, exact: true }).waitFor()
+const scores = () => a.evaluate(() => globalThis.cryptopolyEscrow.leaderboard())
 const errors = [],
   approvals = []
 try {
@@ -50,7 +51,7 @@ try {
         if (
           payment === 'earn' &&
           msg.includes('test token #3') &&
-          (msg.includes('Accept CPL') || msg.includes('Receive this CPL in your wallet?'))
+          (msg.includes('Accept OPLY') || msg.includes('Receive this OPLY in your wallet?'))
         )
           return d.accept()
         if (
@@ -81,6 +82,7 @@ try {
     await p.goto('http://127.0.0.1:' + port + '/' + users[i])
     await p.locator('#peerHome button').waitFor()
   })
+  const initial = await scores()
   await click(a, 'mode-account', 'header')
   await a.fill('#opponent', users.slice(1).join(', '))
   assert.equal(await a.inputValue('#payment'), 'practice')
@@ -164,8 +166,18 @@ try {
     await p.locator('#decision button[data-do=buy],#decision button[data-do=end]').waitFor()
     if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
     if (i === 0 && payment === 'earn') {
-      assert((await p.locator('#powerStatus').innerText()).includes('0/' + users.length))
+      // The paused roller must still receive every other seat’s work.
+      await p.locator('#powerStatus').getByText(new RegExp((users.length-1)+'/'+(users.length**2)+' proofs')).waitFor({timeout:125000})
+      console.log('Off-turn proofs verified before roller resumed',users.length-1)
       await click(p, 'pauseWork', '#powerStatus')
+      await click(p, 'mining', '#powerStatus')
+      const receipt = p.locator('#minerReceipt')
+      await receipt.getByText('Your last proof · roll 1').waitFor({ timeout: 125000 })
+      assert.match(await receipt.innerText(), /Test network · no PSI/)
+      assert.match(await receipt.innerText(), /13 required/)
+      assert.match(await receipt.innerText(), /tries · .* ms CPU/)
+      await shot(p, 'personal-proof')
+      await click(p, 'close', '.modal-head')
     }
     if (await p.locator('#decision button[data-do=buy]').count()) await click(p, 'buy', '#decision')
     await click(p, 'end', '#decision')
@@ -173,11 +185,23 @@ try {
   }
   await all((p) => title(p, 'Game over'))
   for (const p of pages) await click(p, 'agree')
-  await all((p) => title(p, 'Final payouts'))
+  await all((p) => p.getByRole('heading',{name:'Final payouts',exact:true}).waitFor({timeout:125000}))
   const values = await all((p) => p.locator('dialog .payout b').allTextContents())
   for (const v of values) assert.deepEqual(v, values[0])
   const total = values[0].reduce((sum, x) => sum + Number(x.replaceAll(',', '')), 0)
   assert.equal(total.toFixed(2), ((payment === 'sandbox' ? 1 : 1000) * users.length).toFixed(2))
+  const settled = await scores()
+  if (payment === 'earn') {
+    for (const [i, user] of users.entries()) {
+      const prior = initial.rows.find((r) => r.user === user)
+      const row = settled.rows.find((r) => r.user === user)
+      const paid = Math.round(Number(values[0][i].replaceAll(',', '')) * 100)
+      assert.equal(Number(row.units), Number(prior?.units ?? 0) + paid - 100000)
+      assert.equal(row.net, (Number(row.units) / 100).toFixed(2))
+      assert.equal(row.games, (prior?.games ?? 0) + 1)
+    }
+    assert.equal(settled.rows.reduce((total, r) => total + BigInt(r.units), 0n), 0n)
+  } else assert.deepEqual(settled, initial)
   await shot(a, 'settled')
   if (payment !== 'practice')
     for (const p of pages) {
@@ -185,19 +209,30 @@ try {
       await p
         .getByText(
           payment === 'earn'
-            ? 'Your test CPL payout has been claimed.'
+            ? 'Your test OPLY payout has been claimed.'
             : 'Your test payout has been claimed.',
           { exact: true },
         )
         .waitFor()
     }
   await click(a, 'close', '.modal-head')
+  assert.deepEqual(await scores(), settled)
   if (payment === 'earn') {
     await click(a, 'leaders', 'header')
     await a
       .locator('#holders .rank-row')
-      .nth(users.length - 1)
+      .nth(settled.rows.length - 1)
       .waitFor()
+    assert.equal(await a.locator('#oplyGames').innerText(), String(settled.me.games))
+    assert.deepEqual(
+      await a.locator('#holders .rank-games').allTextContents(),
+      settled.rows.map((r) => String(r.games)),
+    )
+    const rendered = await a.locator('#holders .rank-net').allTextContents()
+    assert.deepEqual(
+      rendered.map((n) => n.replaceAll(',', '').replace(/^\+/, '')),
+      settled.rows.map((r) => r.net),
+    )
     await shot(a, 'leaders')
     await click(a, 'close', '.modal-head')
   }
@@ -210,6 +245,14 @@ try {
   assert.deepEqual(data.meta.introduction.accounts, users)
   assert.deepEqual(data.meta.pieces, [5, 6, 1, 2].slice(0, users.length))
   assert.equal(data.proof.signatures.length, users.length)
+  if (payment==='earn') {
+    assert.equal(data.meta.allSeatBits,13)
+    assert.equal(data.completion.rolls.length,users.length)
+    assert.equal(data.completion.nonces.length,users.length**2)
+    assert.equal(data.completion.windows.length,users.length**2)
+    for(const [k,nonce] of data.completion.nonces.entries())
+      assert.equal(BigInt(nonce)>>56n,BigInt(Math.floor(k/users.length)))
+  }
   assert(!proof.includes('saving up for Bitcoin') && !proof.includes('a=fingerprint'))
   if (dir) await file.saveAs(join(dir, 'group.json'))
   await click(a, 'verify')

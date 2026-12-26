@@ -7,7 +7,7 @@ import { verifyProof } from '../src/receipts.js'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const server = http.createServer(async (req, res) => {
   if (
-    !/^\/(lan|table|protocol|receipts|engine|events|network|market|invitations|invitation-codec)\.js$/.test(
+    !/^\/(lan|table|protocol|receipts|engine|auction|agent-bid|relay|events|network|market|invitations|invitation-codec)\.js$/.test(
       req.url,
     )
   )

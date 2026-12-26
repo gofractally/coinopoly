@@ -17,7 +17,7 @@ export function formatUnits(units, precision) {
 }
 export const symbol = (s) => s.asset?.symbol || s.token
 export function anteText(s, seats = 1) {
-  if (s.earn) return seats === 1 ? 'Free' : (seats * 1000).toLocaleString('en-US') + ' CPL'
+  if (s.earn) return seats === 1 ? 'Free' : (seats * 1000).toLocaleString('en-US') + ' OPLY'
   const amount = s.asset
     ? formatUnits(BigInt(s.anteUnits) * BigInt(seats), s.asset.precision)
     : (s.ante * seats).toLocaleString('en-US')
@@ -25,20 +25,20 @@ export function anteText(s, seats = 1) {
 }
 // The native token number is assigned by Tokens. A different issuer may use
 // the very same name, so use the issuer and token metadata to recognize the game icon.
-export const isCpl = (t) =>
+export const isOply = (t) =>
   !!t &&
-  t.symbol === 'CPL' &&
+  t.symbol === 'OPLY' &&
   t.issuer === 'cryptopoly' &&
   t.precision === 2 &&
   Number.isSafeInteger(t.id) &&
   t.id > 0 &&
   t.eligible !== false
 export const label = (t) =>
-  (t.symbol === '#' + t.id || t.symbol === 'CPL' ? t.label : t.symbol) + ' · #' + t.id
-export async function officialCpl(wallet = globalThis.cryptopolyEscrow) {
-  const token = await wallet.cpl()
-  if (token && (!isCpl(token) || !token.eligible || token.label !== 'cryptopoly.cpl'))
-    throw Error('Wallet did not return the official Cryptopoly token.')
+  (t.symbol === '#' + t.id || t.symbol === 'OPLY' ? t.label : t.symbol) + ' · #' + t.id
+export async function officialOply(wallet = globalThis.cryptopolyEscrow) {
+  const token = await wallet.oply()
+  if (token && (!isOply(token) || !token.eligible || token.label !== 'cryptopoly.oply'))
+    throw Error('Wallet did not return the official Coinopoly token.')
   return token
 }
 export function transferDetails(name, amount) {
@@ -105,8 +105,8 @@ export async function selectedStake(parent, funded) {
   const choice = parent.querySelector('#token').value.trim().toUpperCase()
   if (!funded) return { token: choice, ante: exactUnits(text, 0) }
   const asset =
-    choice === 'CPL'
-      ? await officialCpl()
+    choice === 'OPLY'
+      ? await officialOply()
       : await globalThis.cryptopolyEscrow.token(
           Number(choice === 'CUSTOM' ? parent.querySelector('#assetId').value : choice),
         )

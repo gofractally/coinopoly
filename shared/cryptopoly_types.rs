@@ -10,7 +10,7 @@ pub const ALLOWED_NETWORK: &str = PSIDE_FIXTURE;
 pub const NATIVE_POWER: bool = false;
 pub const PWP: AccountNumber = AccountNumber::new(psibase::account_raw!("pwp"));
 pub const PWP_CODE: &str = "480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a";
-pub const GAME_BITS: u8 = 10;
+pub const GAME_BITS: u8 = 13;
 pub type WorkRound = (u32, [u8; 32], u8, [u8; 32], u32);
 
 pub fn native_installed() -> bool {
@@ -48,10 +48,10 @@ pub fn active_round(window: u32) -> Option<WorkRound> {
     Some((number, seed, difficulty, program, token))
 }
 
-pub const CPL_UNITS: u64 = 100_000;
+pub const OPLY_UNITS: u64 = 100_000;
 pub const WORK_BATCH: usize = 8;
-pub const CPL_INBOX: u8 = 16;
-pub const CPL_LABEL: &str = "cryptopoly.cpl";
+pub const OPLY_INBOX: u8 = 16;
+pub const OPLY_LABEL: &str = "cryptopoly.oply";
 pub const EX: AccountNumber = AccountNumber::new(psibase::account_raw!("ex"));
 
 pub const WINDOW: u32 = 300;
@@ -116,7 +116,8 @@ pub mod query {
         fn work(&self, window: u32) -> String {
             self.0.work(window)
         }
-        /// Positive CPL beneficiary totals, highest first. Pass the previous page's next cursor.
+        /// Cumulative net OPLY from fully attested games, highest first.
+        /// Includes zero and negative scores. Pass the previous page's next cursor.
         fn leaderboard(&self, account: String, after: String, first: u32) -> String {
             self.0.leaderboard(account, after, first)
         }

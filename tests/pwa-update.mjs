@@ -18,7 +18,7 @@ const next = new Map(original)
 const html = original
   .get('index.html')
   .toString()
-  .replace('<title>Cryptopoly</title>', '<title>Cryptopoly 2</title>')
+  .replace('<title>Coinopoly</title>', '<title>Coinopoly 2</title>')
 next.set('index.html', Buffer.from(html))
 build.files['index.html'] = 'sha256-' + createHash('sha256').update(html).digest('base64')
 build.version = 'test-upgrade'
@@ -79,11 +79,11 @@ try {
   const res = await page.reload()
   assert(res.fromServiceWorker())
   await page.locator('#offlineButton[data-ready=true]').waitFor()
-  assert.equal(await page.title(), 'Cryptopoly')
+  assert.equal(await page.title(), 'Coinopoly')
   await context.setOffline(false)
   mountPwa(assets, next)
   assert.equal(await upgrade(), 'installed')
-  assert.equal(await page.title(), 'Cryptopoly')
+  assert.equal(await page.title(), 'Coinopoly')
   const client = await context.newPage()
   await client.goto(new URL('/observer', url).href)
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting)
@@ -97,7 +97,7 @@ try {
     { timeout: 6500 },
   )
   await ready(client)
-  assert.equal(await client.title(), 'Cryptopoly 2')
+  assert.equal(await client.title(), 'Coinopoly 2')
   const keys = await client.evaluate(() => caches.keys())
   assert.deepEqual(
     keys.sort(),

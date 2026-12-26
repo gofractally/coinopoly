@@ -8,6 +8,8 @@ test('decimal token input and the combined pot use exact indivisible units', () 
     assert.equal(exactUnits(text,precision),raw)
     assert.equal(formatUnits(raw,precision),text)
   }
+  assert.equal(walletToken(['23','oply','cryptopoly.oply','cryptopoly','2','','0']).balance,'0.00')
+  assert.equal(walletToken(['23','oply','cryptopoly.oply','cryptopoly','2','','']).balance,null)
   const asset=walletToken(['87','cedar','issuer.cedar','issuer','3','',''],87)
   assert.equal(anteText({asset,anteUnits:'2041'},2),'4.082 CEDAR')
   assert.equal(asset.balance,null)

@@ -379,10 +379,9 @@ impl Ticket {
     }
 }
 
-// No external round descriptor is trusted. This generator and the token
-// reward path are limited to the disposable fixture until a network source
-// of authenticated PWP rounds has been integrated.
-use cryptopoly_core::{ALLOWED_NETWORK, PSIDE_FIXTURE};
+// The disposable fixture reconstructs its own program. Native deployments
+// use the pinned PWP service and check its per-seat receipts instead.
+use cryptopoly_core::{ALLOWED_NETWORK, GAME_BITS, PSIDE_FIXTURE};
 use psibase::sha256;
 pub fn qualifies(
     session: &str,
@@ -411,5 +410,5 @@ pub fn qualifies(
     let mut round = Reference::new(&seed, |page| sha256(page));
     let (lo, hi) = round.run(ticket.input(nonce));
     let digest = ticket.digest(nonce, lo, hi);
-    digest[0] == 0 && digest[1] < 64 // game threshold, ten leading zero bits
+    u16::from_be_bytes([digest[0], digest[1]]).leading_zeros() >= GAME_BITS as u32
 }

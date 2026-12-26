@@ -42,16 +42,17 @@ const methods = new Set([
   'resolve',
   'token',
   'tokens',
-  'cpl',
-  'accept_cpl',
+  'oply',
+  'accept_oply',
+  'faucet_oply',
   'enroll',
   'attest',
   'work_round',
   'prove',
   'award',
-  'collect_cpl',
-  'send_cpl',
-  'cpl_inbox',
+  'collect_oply',
+  'send_oply',
+  'oply_inbox',
   'leaderboard',
   'read_wallet',
   'join',
@@ -155,14 +156,14 @@ function bridge(makePeer) {
           let question
           if (a.what === 'balances') {
             question =
-              'Allow Cryptopoly to read your balances, pending transfers and accepted or rejected tokens on this device?'
+              'Allow Coinopoly to read your balances, pending transfers and accepted or rejected tokens on this device?'
           } else if (a.what === 'accept') {
             question =
-              'Accept CPL (test token #' +
+              'Accept OPLY (test token #' +
               a.token +
               ') in @' +
               a.user +
-              '’s wallet?\nCPL totals are public. The issuer @cryptopoly can see and restrict transfers, recall, freeze or cancel this game token. Transfers to @ex are blocked.'
+              '’s wallet?\nRanked results are public. The issuer @cryptopoly can see and restrict transfers, recall, freeze or cancel this game token. Transfers to @ex are blocked.'
           } else if (a.what === 'payment') {
             const incoming = a.from.trustee === 'cryptopoly' && a.to.beneficiary === a.user
             const account = (who) =>
@@ -181,7 +182,7 @@ function bridge(makePeer) {
               method === 'join'
                 ? 'Approve this one-time ante?'
                 : incoming
-                  ? 'Receive this CPL in your wallet?'
+                  ? 'Receive this OPLY in your wallet?'
                   : 'Approve this one-time transfer?',
             ].join('\n')
           } else throw Error('Unexpected test Wallet approval.')

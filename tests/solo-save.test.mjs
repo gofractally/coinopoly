@@ -45,7 +45,7 @@ test(
   async (t) => {
     const { chromium } = await import(process.env.PLAYWRIGHT_MODULE)
     const server = http.createServer(async (req, res) => {
-      if (!/^\/(protocol|receipts|engine|market|events|network|solo-save)\.js$/.test(req.url))
+      if (!/^\/(protocol|receipts|engine|auction|agent-bid|relay|market|events|network|solo-save)\.js$/.test(req.url))
         return res.end('<!doctype html><title>Offline practice</title>')
       res.setHeader('Content-Type', 'application/javascript')
       res.end(await readFile(new URL('../src' + req.url, import.meta.url)))
@@ -62,7 +62,7 @@ test(
         window.api = await import('/protocol.js')
         window.engine = await import('/engine.js')
         window.resume = async () => {
-          const restored = await api.restorePractice({ onChange: () => window.changes++ })
+          const restored = await api.restorePractice({ liveAuction: true, onChange: () => window.changes++ })
           if (!restored) return null
           window.s = restored
           return { bundle: s.export(), state: s.state, changes: window.changes }
@@ -81,7 +81,7 @@ test(
       window.s = await api.practice({
         names: ['You', 'Nova'],
         piece: 6,
-        token: 'CPL',
+        token: 'OPLY',
         preset: 'ipo',
         maxRounds: 2,
         autoSave: true,
@@ -130,6 +130,28 @@ test(
       return s.export()
     })
     assert.equal((await verifyProof(final, ipo.bundle.proof.session)).final, true)
+    assert.equal(await reload(), null)
+
+    // A legacy save above retains serial bidding even with an opted-in UI.
+    // New saves reconstruct the signed auction opening and a fresh timer.
+    const opening = await page.evaluate(async () => {
+      window.s = await api.practice(
+        { names: ['You', 'Nova', 'Atlas'], preset: 'ipo', autoSave: true },
+        { liveAuction: true },
+      )
+      await s.play({ type: 'ipo', id: 1, shares: 25, price: 24 })
+      return s.auction.hash
+    })
+    const auction = await reload()
+    assert.equal(auction.bundle.meta.liveAuction, true)
+    assert.equal(auction.bundle.proof.hash, opening)
+    assert.equal(await page.evaluate(() => s.auction.hash), opening)
+    await page.waitForFunction(() => s.lastAction?.type === 'award')
+    const completed = await page.evaluate(async () => {
+      await s.exit()
+      return s.export()
+    })
+    assert.equal((await verifyProof(completed)).final, true)
     assert.equal(await reload(), null)
 
     // Tamper directly with copies kept in this isolated browser profile.

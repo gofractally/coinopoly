@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const sdk=process.argv[2]
 const files=new Map()
-for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','events','market','network'])
+for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','auction','agent-bid','relay','events','market','network'])
   files.set('/'+f+'.js',await readFile(new URL('../src/'+f+'.js',import.meta.url)))
 for (const name of ['peer-preview.mjs','peer-codec.mjs']) files.set('/'+name,await readFile(join(sdk,name)))
 files.set('/schema',await readFile(new URL('../ui/message-schema',import.meta.url)))
@@ -114,6 +114,7 @@ try {
     // worker, live ledger, wallet or proof search runs in this test.
     async function game(n,mode) {
       const paid=['wallet','dispute'].includes(mode), earn=!paid && mode!=='practice'
+      const liveAuction=paid || ['practice','earn'].includes(mode)
       const rounds=mode==='earn' && n===4?3:1, count=n*rounds
       const cfg=tableOptions(earn ? {maxRounds:rounds,earn:true} :
         paid ? {maxRounds:1,escrow:{},token:'1',tokenId:1,ante:123} : {maxRounds:1})
@@ -133,8 +134,9 @@ try {
         }
         const post=c=>{
           check(c.session===room.session && c.signatures.length===n,'invalid certificate')
-          if (earn) check(c.nonces.length===count && c.rolls.every((h,i)=>jobs[i]?.hash===h &&
-            jobs[i].round.window===c.windows[i]),'missing roll')
+          if (earn) check(c.nonces.length===count*n && c.nonces.every((nonce,k)=>
+            jobs[k]?.hash===c.rolls[Math.floor(k/n)] && jobs[k].account===String(500+k%n) &&
+            jobs[k].round.window===c.windows[k] && nonce===String(100+k)),'missing seat proof')
           posted++
           Object.assign(room,{status:'settled',hash:c.hash,balances:c.balances,payouts:calculatePayouts(room.ante,c.balances)})
         }
@@ -158,26 +160,31 @@ try {
             room.payouts=calculatePayouts(room.ante,room.balances,room.accounts.map((_,j)=>!!(room.responded&(1<<j))))
           },
           attest:async c=>{check(earn,'unexpected award');post(c)},
-          acceptCpl:async()=>{confirmed++},
+          acceptOply:async()=>{confirmed++},
           claim:async()=>{room.claimed|=1<<i}
         })
       }
       const options=i=>({piece:i<2?6:5,rewards:wallets[i],escrow:paid?wallets[i]:null,
-        callbacks:{
+        callbacks:{liveAuction,
           onChange(s,event){if(event==='error') faults.push(s.status)},
           createPower:()=>({
             queue(job) {
-              check(job.index%n===i && job.account===String(500+i) &&
+              check(job.round.target===13 && job.account===String(500+i) &&
                 job.round.window>=2 && job.round.window<=Math.floor(now/420),'wrong job')
-              jobs[job.index]=job
+              const k=job.index*n+i
+              check(!jobs[k],"duplicate seat job")
+              jobs[k]=job
               queued++
               if (mode==='fail') throw Error('worker failed')
-              return new Promise(resolve=>delayed.push(()=>resolve(String(100+job.index))))
+              return new Promise(resolve=>delayed.push(()=>resolve(String(100+k))))
             },
             stop(){}
           }),
-          verifyPower:async job=>mode!=='invalid' && job.nonce===String(100+job.index) &&
-            jobs[job.index].hash===job.hash && jobs[job.index].account===job.account
+          verifyPower:async job=>{
+            const k=job.index*n+Number(job.account)-500
+            return mode!=='invalid' && job.nonce===String(100+k) &&
+              jobs[k].hash===job.hash && jobs[k].account===job.account
+          }
         }})
       if (n===2) {
         guests.length=0
@@ -203,6 +210,7 @@ try {
       for (const s of players) await (paid?s.fund():s.accept())
       await wait(()=>players.every(s=>s.state))
       check(enrolled===((earn||paid)?n:0),'incorrect enrollment count')
+      check(players.every(s=>!!s.export().meta.liveAuction===liveAuction),'wrong auction agreement')
       const signed=()=>players.every(s=>s.stateHash===players[0].stateHash)
       check(signed(),'different initial states')
       if (mode==='dispute') {
@@ -233,18 +241,28 @@ try {
           await players[0].declineExit()
           await wait(()=>players.every(s=>!s.exitVotes.some(Boolean)))
         }
+        let awarded=false
         for (let step=0;players[0].state.phase!=='over' && step<60;step++) {
           const s=players[players[0].state.actor], actions=legalActions(s.state)
-          const action=['roll','buy','auction','pass','end'].map(type=>actions.find(m=>m.type===type)).find(Boolean)
+          if (liveAuction && s.state.phase==='auction') {
+            const bidder=players.find(p=>p.me!==s.me && p.auction.limit>=p.auction.minimum)
+            if (bidder) bidder.bid(bidder.auction.minimum)
+            players.forEach(p=>p.bid(0))
+            await wait(()=>signed() && players.every(p=>p.lastAction?.type==='award'))
+            awarded=true
+            continue
+          }
+          const choice=liveAuction && !awarded ? ['roll','auction','end'] : ['roll','buy','auction','pass','end']
+          const action=choice.map(type=>actions.find(m=>m.type===type)).find(Boolean)
           check(action,'missing action')
           await s.play(action)
           await wait(signed)
           if (action.type==='roll' && mode==='earn') now+=420
-          if (mode==='last' && queued===n) break
+          if (mode==='last' && queued===count*n) break
         }
         if (mode==='last') {
           delayed.forEach(fn=>fn())
-          await wait(()=>players.every(s=>s.work.verified===n))
+          await wait(()=>players.every(s=>s.work.verified===count*n))
           check(players.every(s=>s.state.phase!=='over'),'mistook rolls for a completed game')
         } else check(players.every(s=>s.state.phase==='over'),'match did not finish')
       }
@@ -252,21 +270,29 @@ try {
       await wait(()=>players.every(s=>s.finished))
       check(signed(),'different final states')
       if (mode==='earn' || mode==='invalid') {
-        check(queued===count && !posted && players.every(s=>s.work.status==='finishing'),'work blocked moves')
+        check(queued===count*n && !posted && players.every(s=>s.work.status==='finishing'),'work blocked moves')
+        // Even after everyone has signed the exit, one missing off-turn
+        // proof keeps this table unranked. Release it last.
+        const withheld=delayed.splice(1,1)[0]
         delayed.reverse().forEach(fn=>fn())
+        if (mode==='earn') {
+          await wait(()=>players.every(s=>s.work.verified===count*n-1))
+          check(!posted && players.every(s=>!s.export().completion),'partial schedule attested')
+        }
+        withheld()
       }
       if (mode==='earn' || paid) {
         await wait(()=>players.every(s=>s.room.status==='settled'))
         check(posted===1,'posted more than once')
         if (earn) {
           await wait(()=>players.every(s=>s.export().completion))
-          check(players.every(s=>s.work.status==='settled' && s.work.verified===count && s.work.mine===rounds),'bad proof count')
+          check(players.every(s=>s.work.status==='settled' && s.work.verified===count*n && s.work.mine===count),'bad proof count')
           const altered=players[0].export()
           altered.completion.nonces[0]='1234'
           await verifyProof(altered).then(()=>{throw Error('modified completion accepted')},()=>{})
         }
         for (const s of players) if (Number(s.payoutUnits[s.me])) await s.claim()
-        check(!earn || confirmed>0,'CPL acceptance omitted')
+        check(!earn || confirmed>0,'OPLY acceptance omitted')
       } else if (earn) {
         await wait(()=>players.every(s=>s.work.status==='ineligible'))
         check(!posted,'ineligible match paid')

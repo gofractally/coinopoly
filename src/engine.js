@@ -1,6 +1,8 @@
-// Cryptopoly consensus rules. No wall clock, ambient random generator or I/O.
+// Coinopoly consensus rules. No wall clock, ambient random generator or I/O.
 // An authenticated caller supplies the actor and the dice via the match protocol.
-import { chance, community, cardRule } from './events.js'
+import * as relay from './relay.js'
+export {listPrice,marketSpot,marketClaim,marketScores,settlementBalances,quoteOrder,validateOrder,marketBotOrder,bidLimit, audit as auditMarket,marketCash,marketShares,MARKET_BATCH_LIMIT} from './relay.js'
+import { chance, community, cardRule, marketChance } from './events.js'
 import { MARKETS } from './market.js'
 
 export const GROUPS = Object.freeze([
@@ -78,7 +80,13 @@ function validName(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 32 &&
     name.trim() === name && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(name)
 }
-export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12) {
+export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, options = {}) {
+  if (names && !Array.isArray(names) && typeof names==='object' && names.marketMode===true) {
+    options=names
+    names=options.names ?? ['You','Nova','Atlas']
+    maxRounds=options.maxRounds ?? 12
+  }
+  if (options.marketMode===true) return relay.initialize(createGame(names,maxRounds))
   requireRule(Array.isArray(names) && names.length >= 2 && names.length <= 4 &&
     Array.from(names).every(validName), 'Use 2 to 4 player names of 1 to 32 characters.')
   requireRule(Number.isInteger(maxRounds) && maxRounds >= 1 && maxRounds <= 32,
@@ -95,8 +103,9 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12) {
 
 // The practice preset pays the ordinary list and stake prices from seat
 // zero's starting credits. No free funds or altered runtime rules.
-export function createIpoGame(names, maxRounds) {
-  const s = createGame(names,maxRounds)
+export function createIpoGame(names, maxRounds, options = {}) {
+  const s = createGame(names,maxRounds,options)
+  if (s.marketMode) return relay.initialize(s,true)
   const set = BOARD.filter(place => place.group===0)
   for (const t of set) {
     deposit(s,0,t.price)
@@ -128,7 +137,7 @@ export function rent(s, id, total = s.dice[0] + s.dice[1] || 7) {
   // Additive boosts, evaluated in quarters to stay in integer credits.
   const quarters = 4 + 3 * tile.level + (tile.level === 5 ? 4 : 0) + (s.hotGroup === place.group ? 2 : 0) +
     (count === 3 ? 4 : count === 2 ? 1 : 0)
-  return place.rent * quarters / 4
+  return s.marketMode ? relay.marketRent(s,id,quarters) : place.rent * quarters / 4
 }
 
 // Stakes use game credits. Keep all principal out of the free bank pool
@@ -145,20 +154,24 @@ export function ownedInSet(s, id, seat = s.actor) {
   const place = BOARD[id]
   if (place?.kind !== 'property') return []
   return BOARD.filter(t => t.group === place.group && s.tiles[t.id].owner === seat &&
-    sharesOf(s,t.id,seat) === 100)
+    (s.marketMode ? sharesOf(s,t.id,seat)>80 : sharesOf(s,t.id,seat)===100))
 }
 export function stakeCost(s, id, seat = s.actor) {
+  if (s.marketMode) return relay.stakePrice(s,id,seat)
   const t = s.tiles[id]
   return t && t.level < 5 && ownedInSet(s,id,seat).length === 3 ? stakeUnit(id) : 0
 }
 export function unstakeValue(s, id) {
+  if (s.marketMode) return relay.stakeRefund(s,id,s.tiles[id]?.owner)
   const t = s.tiles[id]
   return t && t.level > 0 && sharesOf(s, id, t.owner) === 100 ? stakeRefund(id) : 0
 }
 export function totalStaked(s, id) {
+  if (s.marketMode) return relay.staked(s,id)
   return (s.tiles[id]?.level || 0) * stakeUnit(id)
 }
 export function sellValue(s, id) {
+  if (s.marketMode) return relay.liquidation(s,id)
   const t = s.tiles[id]
   if (!t || t.owner < 0) return 0
   return Math.floor(8 * t.basis / 10) + t.level * stakeRefund(id)
@@ -167,9 +180,62 @@ export function sellValue(s, id) {
 // A listed network always represents exactly 100 units of equity. While a
 // listed network is with the bank, its zeroed seat vector keeps it listed.
 export function sharesOf(s, id, seat) {
+  if (s.marketMode && BOARD[id]?.kind==='property') return s.tiles[id].shares[seat] || 0
   const tile = s.tiles[id]
   if (!tile || tile.owner < 0 || !s.players[seat]) return 0
   return tile.shares ? tile.shares[seat] : tile.owner === seat ? 100 : 0
+}
+
+// The bank's unpurchased title, player holdings and relay inventory describe
+// the same fixed supply. Pending offers reserve existing shares, never issue
+// new ones. Standard games use an implicit 100 until a successful IPO.
+export function assertShareSupply(s) {
+  for (const {id,kind} of BOARD) {
+    if (kind!=='property') continue
+    const t=s.tiles[id]
+    if (!s.marketMode && t.shares==null) continue
+    requireRule(Array.isArray(t.shares) && t.shares.length===s.players.length,
+      'Expected a share count for each player.')
+    let total=0
+    for (const count of t.shares) {
+      requireRule(Number.isSafeInteger(count) && count>=0 && count<=100,
+        'Holdings must be whole shares from 0 to 100.')
+      total+=count
+    }
+    if (s.marketMode) {
+      requireRule(typeof t.issued==='boolean' && Number.isSafeInteger(t.inventory) &&
+        t.inventory>=(t.issued ? 1 : 2) && t.inventory<=(t.issued ? 99 : 20),
+        'Invalid relay share inventory.')
+      total+=t.inventory+(t.issued ? 0 : 80)
+    } else if (t.owner===-1) total+=100
+    requireRule(total===100,'Each network must have exactly 100 shares.')
+    const issued=s.marketMode ? t.issued : t.owner!==-1
+    requireRule(issued ? Number.isInteger(t.owner) && t.shares[t.owner]>0 : t.owner===-1,
+      'Invalid network operator.')
+  }
+}
+
+// A standard listed network can also transfer all 100 shares via a
+// whole-title offer. Private titles and venues are outside the share market.
+export function offerSeats(s, offer=s.offer) {
+  if (!offer || BOARD[offer.id]?.kind!=='property' || !s.tiles[offer.id].shares) return []
+  return [offer.from,offer.to].sort((a,b)=>a-b)
+}
+
+// Return the seats that actually traded equity in a validated transition.
+// Cooldown clocks live in the session, never in the deterministic board.
+export function tradedSeats(prev, action, next) {
+  if (action.type==='deal') return offerSeats(prev,{...action.action,from:action.from})
+  if (action.type==='accept') return offerSeats(prev)
+  if (action.type==='sell' && prev.tiles[action.id].shares) return [prev.actor]
+  const seats = prev.players.map((_,seat)=>seat)
+  if (prev.marketMode && action.type==='market')
+    return seats.filter(seat=>next.lastBatch[seat]?.filled)
+  // A pass can award an IPO to a different seat, or leave it unsold.
+  if (prev.auction?.kind!=='ipo' || next.auction ||
+    !['bid','pass','award'].includes(action.type)) return []
+  const id=prev.auction.id
+  return seats.filter(seat=>sharesOf(prev,id,seat)!==sharesOf(next,id,seat))
 }
 
 function proportional(weights, amount) {
@@ -184,12 +250,19 @@ function proportional(weights, amount) {
 }
 
 export function splitShares(s, id, amount) {
+  if (s.marketMode) {
+    requireRule(Number.isSafeInteger(Math.round(amount*100)) && Math.round(amount*100)/100===amount && amount>=0,
+      'Dividends require whole credit cents.')
+    if (BOARD[id]?.kind==='property') return relay.rentSplit(s,id,amount)
+    return s.players.map((_,seat)=>s.tiles[id].owner===seat ? amount : 0)
+  }
   requireRule(Number.isSafeInteger(amount) && amount >= 0 && Number.isSafeInteger(amount * 100),
     'Dividends require whole game credits.')
   return proportional(s.players.map((_,seat) => sharesOf(s, id, seat)), amount)
 }
 
 export function canIPO(s, id, seat = s.actor) {
+  if (s.marketMode) return relay.canOffer(s,id,seat)
   const place = BOARD[id]
   return place?.kind === 'property' && s.tiles[id].owner === seat && seat === s.actor &&
     !s.tiles[id].shares && !s.ipoUsed && s.managed < MANAGEMENT_LIMIT &&
@@ -197,24 +270,43 @@ export function canIPO(s, id, seat = s.actor) {
       (s.tiles[t.id].owner === seat && s.tiles[t.id].level >= 1))
 }
 
+// Negotiated purchases are explicit intents. Keep them out of the strategy's
+// default move list so upgrading a client cannot change its choice indices.
+export function canBuyAsset(s,id,to) {
+  return Number.isInteger(id) && isAsset(BOARD[id]) &&
+    Number.isInteger(to) && to>=0 && to<s.players.length && to!==s.actor &&
+    s.actor===s.turn && ['roll','buy','end'].includes(s.phase) &&
+    s.managed<MANAGEMENT_LIMIT && s.players[s.actor].balance>0 &&
+    !(s.marketMode && BOARD[id].kind==='property') &&
+    s.tiles[id].owner===to && sharesOf(s,id,to)===100
+}
+
+export function purchaseRequest(type) {
+  return type==='buyShares' || type==='buyAsset'
+}
+
 export function availableBank(s) {
+  if (s.marketMode) return relay.freeBank(s)
   return s.bank - s.tiles.reduce((sum, t, id) => {
     const pendingFee = totalStaked(s,id) - t.level * stakeRefund(id)
     return sum + sellValue(s, id) + pendingFee
   }, 0)
 }
 export function minBid(s) {
+  if (s.marketMode) return relay.nextMinimum(s)
   if (!s.auction) return 0
   const a = s.auction
   return a.bidder < 0 ? a.price : a.bid + Math.max(5, Math.ceil(a.bid / 10))
 }
 export function rankings(s) {
+  if (s.marketMode) { const scores=relay.marketScores(s); return s.players.map((_,i)=>i).sort((a,b)=>scores[b]-scores[a] || a-b) }
   return s.players.map((_, i) => i).sort((a, b) => s.players[b].balance - s.players[a].balance || a - b)
 }
 
 // Keep at least one credit in circulation, so even a mid-turn settlement
 // always has a positive denominator when all players check out.
 function canSpend(s, seat) {
+  if (s.marketMode) return s.players[seat].balance
   return Math.min(s.players[seat].balance, STARTING_CREDITS * s.players.length - s.bank - 1)
 }
 
@@ -222,17 +314,62 @@ function bidBudget(s, seat) {
   return s.auction.kind === 'ipo' ? s.players[seat].balance : canSpend(s, seat)
 }
 
+// Live auctions collect independent bids and settle one signed seat vector.
+// The older sequential bid/pass path remains available for saved transcripts.
+export function auctionLimit(s,seat) {
+  if (s.phase!=='auction' || !s.auction || !Number.isInteger(seat) ||
+    !s.players[seat] || seat===s.auction.seller) return 0
+  return s.marketMode ? relay.bidLimit(s,seat) : bidBudget(s,seat)
+}
+
+export function auctionCost(s,amount) {
+  return s.marketMode && s.auction?.kind==='ipo' ? relay.ipoCost(amount) : amount
+}
+
+export function auctionWinner(s,bids) {
+  const n=s.players.length, a=s.auction
+  requireRule(s.phase==='auction' && a && !a.bids && a.bidder===-1,
+    'An open auction is required.')
+  requireRule(Array.isArray(bids) && bids.length===n && Object.keys(bids).length===n,
+    'Expected one bid or pass per seat.')
+  // Start with the active turn, advancing one extra seat per round. A tied
+  // amount never displaces the first clockwise seat at the winning price.
+  let best=0, winner=-1
+  for (let offset=0;offset<n;offset++) {
+    const seat=(s.round-1+s.turn+offset)%n, amount=bids[seat]
+    requireRule(Object.hasOwn(bids,seat) && typeof amount==='number' &&
+      (s.marketMode ? Number.isSafeInteger(Math.round(amount*100)) &&
+        Math.round(amount*100)/100===amount : Number.isSafeInteger(amount)),
+      'Invalid auction bid precision.')
+    if (amount===0) continue
+    requireRule(seat!==a.seller,'The seller cannot bid.')
+    requireRule(amount>=a.price && amount<=auctionLimit(s,seat),
+      'Bid exceeds available cash or misses the minimum.')
+    if (amount>best) { winner=seat; best=amount }
+  }
+  return winner
+}
+
+// Choose a single independent ceiling, never a reaction to a competing bid.
+export function botAuctionBid(s,seat) {
+  const limit=auctionLimit(s,seat)
+  if (!limit || limit<s.auction.price) return 0
+  const amount=s.marketMode ? relay.marketBotBid(s,seat) : standardBotBid({...s,actor:seat})
+  return amount>=s.auction.price ? Math.min(amount,limit) : 0
+}
+
 function lotQuote(s, id, shares) {
   return Math.max(1, Math.ceil(sellValue(s, id) * shares / 100))
 }
 
 export function legalActions(s) {
+  if (s.marketMode) return relay.marketActions(s)
   const { actor, phase } = s
   const player = s.players[actor]
   const out = []
   if (phase === 'over') return out
   if (phase === 'offer') {
-    const buyer = s.offer.type === 'buyShares' ? s.offer.from : actor
+    const buyer = purchaseRequest(s.offer.type) ? s.offer.from : actor
     if (s.offer.price <= s.players[buyer].balance) out.push({ type: 'accept' })
     out.push({ type: 'decline' })
     return out
@@ -284,6 +421,14 @@ export function legalActions(s) {
 
 function validateAction(s, action) {
   requireRule(action && typeof action === 'object' && !Array.isArray(action), 'Expected a game action.')
+  if (action.type==='buyAsset') {
+    requireRule(canBuyAsset(s,action.id,action.to),'Whole asset purchase is unavailable.')
+    requireRule(Object.keys(action).length===4 &&
+      ['type','id','to','price'].every(k=>Object.hasOwn(action,k)), 'Unexpected action fields.')
+    requireRule(Number.isSafeInteger(action.price) && action.price>0 &&
+      action.price<=s.players[s.actor].balance,'Choose a price the buyer can afford.')
+    return
+  }
   const choices = legalActions(s)
   const standard = choices.find(a => a.type === action.type && a.id === action.id && a.to === action.to)
   requireRule(standard, 'Action is unavailable.')
@@ -330,6 +475,11 @@ function note(s, text) {
 }
 
 function deposit(s, seat, amount) {
+  if (s.marketMode) {
+    s.players[seat].balance=Math.round((s.players[seat].balance-amount)*100)/100
+    s.bank=Math.round((s.bank+amount)*100)/100
+    return
+  }
   s.players[seat].balance -= amount
   s.bank += amount
 }
@@ -368,6 +518,18 @@ function raiseCash(s, seat, due) {
 // Net the visitor's own dividend before raising cash. This avoids forced
 // sales to fund a payment that would immediately return to the same seat.
 function collectRent(s,id) {
+  if (s.marketMode) {
+    const fundBill=due=>{
+      raiseCash(s,s.turn,due)
+      relay.coverRent(s,s.turn,due)
+    }
+    if (BOARD[id].kind==='property') return relay.payRent(s,id,fundBill)
+    const due=rent(s,id)
+    fundBill(due)
+    const amount=charge(s,s.turn,due,s.tiles[id].owner)
+    note(s,s.players[s.turn].name+' paid '+amount+' on '+BOARD[id].name+'.')
+    return
+  }
   const visitor = s.turn
   const gross = rent(s,id)
   const dividends = splitShares(s,id,gross)
@@ -394,6 +556,7 @@ function charge(s, seat, requested, recipient = -1) {
   const amount = Math.min(requested, s.players[seat].balance)
   s.players[seat].balance -= amount
   s.players[recipient].balance += amount
+  if (s.marketMode) for (const i of [seat,recipient]) s.players[i].balance=Math.round(s.players[i].balance*100)/100
   return amount
 }
 
@@ -408,6 +571,9 @@ function acquire(s, id, owner, amount) {
 
 function trade(s,id,seller,buyer,shares,price) {
   const t=s.tiles[id]
+  requireRule(Number.isSafeInteger(shares) && shares>=1 && shares<=100 &&
+    sharesOf(s,id,seller)>=shares && sharesOf(s,id,buyer)+shares<=100,
+    'The seller must hold those whole shares.')
   s.players[buyer].balance -= price
   s.players[seller].balance += price
   if (t.shares) {
@@ -417,6 +583,49 @@ function trade(s,id,seller,buyer,shares,price) {
   } else t.owner=buyer
   note(s,s.players[buyer].name + ' bought ' + (t.shares ? shares + '% of ' : '') +
     logName(s,id) + ' from ' + s.players[seller].name + ' for ' + price + '.')
+}
+
+// An accepted chat proposal is a single transfer. No temporary turn, offer
+// or auction state is created, so an unrelated pending decision stays open.
+export function validateDeal(state,from,action,logBoard=BOARD) {
+  assertShareSupply(state)
+  requireRule(['roll','buy','end','auction','offer'].includes(state.phase),'The game has ended.')
+  requireRule(action && typeof action==='object' && !Array.isArray(action),'Invalid agreement.')
+  const {type,id,to,shares,price}=action
+  const partial=type==='buyShares' || type==='sellShares'
+  requireRule(partial || type==='offer' || type==='buyAsset','Expected a trade agreement.')
+  const fields=['type','id','to','price']
+  if (partial) fields.push('shares')
+  requireRule(fields.length===Object.keys(action).length && fields.every(k=>Object.hasOwn(action,k)),
+    'Unexpected agreement fields.')
+  requireRule([from,to].every(i=>Number.isInteger(i) && i>=0 && i<state.players.length) && from!==to,
+    'Choose two different players.')
+  requireRule(Number.isInteger(id) && isAsset(BOARD[id]),'Choose a tradable asset.')
+  requireRule(state.offer?.id!==id && state.auction?.id!==id,
+    'That asset is reserved for an offer or auction.')
+  const buyer=purchaseRequest(type) ? from : to, seller=purchaseRequest(type) ? to : from
+  const tile=state.tiles[id]
+  if (partial) {
+    requireRule(tile.shares && BOARD[id].kind==='property' && Number.isInteger(shares) &&
+      shares>0 && shares<=tile.shares[seller],'The seller must hold those shares.')
+  } else {
+    requireRule(!(state.marketMode && BOARD[id].kind==='property') &&
+      tile.owner===seller && sharesOf(state,id,seller)===100,
+      'The seller must own the whole title.')
+  }
+  const s=structuredClone(state)
+  if (state.marketMode) return relay.deal(s,id,seller,buyer,shares,price)
+  let available=state.players[buyer].balance
+  const pending=state.offer
+  if (pending && buyer===(purchaseRequest(pending.type) ? pending.from : pending.to))
+    available-=pending.price
+  if (state.auction?.bidder===buyer) available-=state.auction.bid
+  requireRule(Number.isSafeInteger(price) && price>0 && price<=available,
+    'Choose a price within the buyer’s available cash.')
+  if (logBoard===LEGACY_BOARD) oldLogs.add(s)
+  trade(s,id,seller,buyer,partial ? shares : 100,price)
+  assertShareSupply(s)
+  return s
 }
 
 function nextBidder(s) {
@@ -431,6 +640,11 @@ function nextBidder(s) {
     s.actor = seat
     return
   }
+  closeAuction(s)
+}
+
+function closeAuction(s) {
+  const a=s.auction
   s.auction = null
   s.actor = s.turn
   s.phase = a.returnPhase
@@ -447,17 +661,27 @@ function lock(player) {
   player.locked = true
 }
 
-function draw(s, previous) {
+function draw(s, previous, action) {
   const { players, turn, dice } = s
   const p = players[turn]
   const tile = BOARD[p.position]
   // The 36 ordered previous rolls divide evenly across each nine-card deck.
-  const index = (6 * previous[0] + previous[1] + 5 * (6 * dice[0] + dice[1]) +
+  const marketDraw=s.marketMode && tile.cards===chance
+  const index = marketDraw ? action.marketCard : (6 * previous[0] + previous[1] + 5 * (6 * dice[0] + dice[1]) +
     3 * s.round + 2 * turn + p.position - 1) % tile.cards.length
-  const card = tile.cards[index]
+  const card = (marketDraw ? marketChance : tile.cards)[index]
   const {title, effect, amount, rate} = card
   let text, requested = amount
   switch (effect) {
+    case 'bull':
+    case 'bear': {
+      const face=action.marketDie
+      const percent=relay.moveMarket(s,effect==='bull'?1:-1,face)
+      text='Market die '+face+' · '+(percent>0?'+':'')+percent+'% on all 27 networks.'
+      s.card={space:tile.id,index,title,text,rocket:false,face,percent}
+      note(s,p.name+' drew '+title+'. '+text)
+      return
+    }
     case 'gain':
     case 'staking': {
       if (effect === 'staking') {
@@ -478,6 +702,21 @@ function draw(s, previous) {
       const bank = bonus(s,turn,amount)
       // The community shares any uncovered part evenly in turn order, one credit
       // per seat per pass. Never force a property sale to fund a mining bonus.
+      if (s.marketMode) {
+        let rest=Math.round((amount-bank)*100)
+        while(rest>0) {
+          const before=rest
+          for(let j=1;j<players.length && rest;j++) {
+            const i=(turn+j)%players.length, n=Math.min(100,rest,Math.round(players[i].balance*100))
+            players[i].balance=(Math.round(players[i].balance*100)-n)/100
+            p.balance=(Math.round(p.balance*100)+n)/100
+            rest-=n
+          }
+          if(rest===before) break
+        }
+        text='Collect '+((amount*100-rest)/100)+' credits.'
+        break
+      }
       let rest = amount - bank, last
       const paid = players.map(() => 0)
       do {
@@ -525,7 +764,7 @@ function draw(s, previous) {
   note(s, p.name + ' drew ' + title + '. ' + text)
 }
 
-function roll(s, dice) {
+function roll(s, dice, action) {
   const player = s.players[s.turn], previous = s.dice
   const total = dice[0] + dice[1]
   s.dice = [...dice]
@@ -554,7 +793,7 @@ function roll(s, dice) {
       else if (sharesOf(s,id,s.turn) < 100) collectRent(s,id)
       break
     case 'event':
-      draw(s, previous)
+      draw(s, previous, action)
       break
     case 'lock':
       lock(player)
@@ -571,7 +810,8 @@ function endTurn(s) {
   s.managed = 0
   s.ipoUsed = false
   if (s.turn === s.players.length - 1 && s.round === s.maxRounds) {
-    for (let id = 0; id < s.tiles.length; id++) {
+    if (s.marketMode) relay.closeMarket(s)
+    else for (let id = 0; id < s.tiles.length; id++) {
       if (s.tiles[id].owner !== -1) sell(s, id, true)
     }
     s.phase = 'over'
@@ -594,6 +834,29 @@ function endTurn(s) {
 
 /** Transition a JSON game state. Throws on an illegal or malformed action. */
 export function applyAction(state, action, logBoard = BOARD) {
+  if (action?.type==='deal') {
+    requireRule(!Array.isArray(action) && Object.keys(action).length===3 &&
+      ['type','from','action'].every(k=>Object.hasOwn(action,k)),'Unexpected agreement fields.')
+    return validateDeal(state,action.from,action.action,logBoard)
+  }
+  assertShareSupply(state)
+  if (action?.type==='award') {
+    requireRule(!Array.isArray(action) && Object.hasOwn(action,'type') && Object.hasOwn(action,'bids') &&
+      Object.keys(action).length===2,'Unexpected auction award fields.')
+    const winner=auctionWinner(state,action.bids)
+    const s=JSON.parse(JSON.stringify(state))
+    s.auction.bidder=winner
+    s.auction.bid=winner<0 ? 0 : action.bids[winner]
+    if (state.marketMode) {
+      relay.closeAuction(s)
+      return relay.audit(s)
+    }
+    if (logBoard===LEGACY_BOARD) oldLogs.add(s)
+    closeAuction(s)
+    assertShareSupply(s)
+    return s
+  }
+  if (state.marketMode) return relay.marketApply(state,action,{roll,endTurn,sell})
   validateAction(state, action)
   const s = JSON.parse(JSON.stringify(state))
   if (logBoard === LEGACY_BOARD) oldLogs.add(s)
@@ -660,6 +923,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       note(s, player.name + ' unstaked from ' + BOARD[id].name + ' and received ' + amount + '.')
       break
     }
+    case 'buyAsset':
     case 'offer':
     case 'sellShares':
     case 'buyShares':
@@ -667,14 +931,14 @@ export function applyAction(state, action, logBoard = BOARD) {
       s.offer = { ...action, from: actor, returnPhase: s.phase }
       s.actor = action.to
       s.phase = 'offer'
-      note(s, player.name + (action.type === 'buyShares' ? ' requested ' : ' offered ') +
+      note(s, player.name + (purchaseRequest(action.type) ? ' requested ' : ' offered ') +
         (action.shares ? action.shares + '% of ' : '') + logName(s,id) + ' for ' + action.price + '.')
       break
     case 'accept':
     case 'decline': {
       const o = s.offer
       if (action.type === 'accept') {
-        const buying = o.type === 'buyShares'
+        const buying = purchaseRequest(o.type)
         trade(s,o.id,buying ? actor : o.from,buying ? o.from : actor,o.shares || 100,o.price)
       } else note(s, player.name + ' declined the offer.')
       s.offer = null
@@ -686,6 +950,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       endTurn(s)
       break
   }
+  assertShareSupply(s)
   return s
 }
 
@@ -721,8 +986,22 @@ function ownershipIncome(s, id) {
   return income
 }
 
+function standardBotBid(s) {
+  const {id,kind,shares}=s.auction
+  const optimism=[1.25,1.5,1.1,1.35][s.actor]
+  const budget=Math.max(0,canSpend(s,s.actor)-Math.min(120,(s.maxRounds-s.round)*24))
+  if (kind==='ipo') {
+    const value=sellValue(s,id)+optimism*expectedVisits(s,id)*rent(s,id,7)
+    return Math.min(budget,Math.floor(value*shares/100))
+  }
+  const price=BOARD[id].price
+  const future=optimism*ownershipIncome(s,id)
+  return Math.floor(Math.min(budget,future/0.2,price*0.8+future,price*1.3))
+}
+
 /** Browser-local strategy. The returned roll intent still needs authenticated dice. */
 export function botAction(s) {
+  if (s.marketMode) return relay.marketBotAction(s)
   const actions = legalActions(s)
   const get = type => actions.find(a => a.type === type)
   const spare = Math.min(120, (s.maxRounds - s.round) * 24)
@@ -735,8 +1014,8 @@ export function botAction(s) {
   if (s.phase === 'over') return null
   if (s.phase === 'offer') {
     const { id, price, type, shares } = s.offer
-    if (type === 'buyShares') {
-      const ask = cash < spare ? lotQuote(s,id,shares) : Math.ceil(valueOf(id,shares))
+    if (purchaseRequest(type)) {
+      const ask = cash < spare ? lotQuote(s,id,shares || 100) : Math.ceil(valueOf(id,shares || 100))
       return price >= ask && get('accept') ? get('accept') : get('decline')
     }
     const fair = type === 'sellShares' ? valueOf(id,shares) :
@@ -745,17 +1024,15 @@ export function botAction(s) {
       ? get('accept') : get('decline')
   }
   if (s.phase === 'auction') {
-    const { id, kind, shares } = s.auction
+    const { id, kind } = s.auction
+    const ceiling=standardBotBid(s)
     if (kind === 'ipo') {
-      const limit = Math.min(budget,Math.floor(valueOf(id,shares)))
+      const limit = ceiling
       if (!get('bid') || limit < minBid(s)) return get('pass')
       const step = Math.ceil(limit/8)
       return {type:'bid',amount:Math.min(limit,Math.max(minBid(s),s.auction.bid+step))}
     }
     const price = BOARD[id].price
-    const future = optimism * ownershipIncome(s, id)
-    // Discounted auctions lower the resale reserve as well as the cost.
-    const ceiling = Math.floor(Math.min(budget, future / 0.2, price * 0.8 + future, price * 1.3))
     const limit = get('bid')
     if (!limit || limit.amount > ceiling) return get('pass')
     const step = Math.max(10, Math.round(price / 40) * 5)

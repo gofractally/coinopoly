@@ -22,7 +22,7 @@ const meta = `<meta name="cryptopoly-offline" content="solo">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <meta name="apple-mobile-web-app-title" content="Cryptopoly">
+  <meta name="apple-mobile-web-app-title" content="Coinopoly">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">`
@@ -42,7 +42,7 @@ export async function buildPwa(sdk, project) {
   const inputs = new Map([...project].filter(([key]) => key.startsWith('src/')))
   inputs.set(
     'pside.json',
-    Buffer.from(JSON.stringify({ name: 'Cryptopoly', entry: 'src/main.js' })),
+    Buffer.from(JSON.stringify({ name: 'Coinopoly', entry: 'src/main.js' })),
   )
   inputs.set('release/psibase.json', Buffer.from('{"account":"cryptopoly"}'))
   const template = get('ui/index.html')
@@ -55,8 +55,8 @@ export async function buildPwa(sdk, project) {
     )
     .replace('#0b0b19', '#0f0f1d')
     .replace(
-      '<title>Cryptopoly · Blockchain board game</title>',
-      meta + '\n  <title>Cryptopoly</title>',
+      '<title>Coinopoly · Blockchain board game</title>',
+      meta + '\n  <title>Coinopoly</title>',
     )
   inputs.set('index.html', Buffer.from(template))
   const result = await build(inputs)

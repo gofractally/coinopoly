@@ -135,7 +135,9 @@ test('IPO practice cannot change a peer game, a wallet match or a normal startin
   await assert.rejects(verifyProof(file),/signature/)
 })
 
-test('signers require a complete color to build and only the network itself to unstake',async()=>{
+test('signers require a complete color to build and only the network itself to unstake',async t=>{
+  let now=0
+  t.mock.method(performance,'now',()=>now)
   const s=await practice({names:['Issuer','Investor'],preset:'ipo'})
   const builds=()=>legalActions(s.state).filter(m=>m.type==='stake').map(m=>m.id)
   assert.deepEqual(builds(),[1,2,3])
@@ -150,7 +152,10 @@ test('signers require a complete color to build and only the network itself to u
   await s.play({type:'unstake',id:2})
   assert.equal(s.state.tiles[2].level,0)
   await s.play({type:'buyShares',id:1,to:1,shares:1,price:2})
+  assert.deepEqual(s.botMove({type:'accept'}),{type:'decline'})
+  now+=5000
   await s.play({type:'accept'})
+  await assert.rejects(s.play({type:'sell',id:1}),/five seconds/)
   assert.deepEqual(s.state.tiles[1].shares,[100,0])
   assert.deepEqual(builds(),[1,2,3])
   await s.play({type:'stake',id:2})
@@ -162,7 +167,9 @@ test('signers require a complete color to build and only the network itself to u
   s.close()
 })
 
-test('all seats sign a validator hub, IPO, share trades, locked stakes and an exit',async()=>{
+test('all seats sign a validator hub, IPO, share trades, locked stakes and an exit',async t=>{
+  let now=0
+  t.mock.method(performance,'now',()=>now)
   const s=await practice({names:['Issuer','Investor'],piece:4,preset:'ipo'})
   const lot=()=>s.state.tiles[1]
   const cash=()=>s.state.players.map(p=>p.balance)
@@ -191,10 +198,12 @@ test('all seats sign a validator hub, IPO, share trades, locked stakes and an ex
   assert.deepEqual(s.export(),shared)
   await s.play({type:'sellShares',id:1,to:1,shares:10,price:24})
   assert.deepEqual(lot().shares,[75,25])
+  now+=5000
   await s.play({type:'accept'})
   assert.deepEqual(lot().shares,[65,35])
   assert.deepEqual(cash(),[494,941])
   await s.play({type:'buyShares',id:1,to:1,shares:35,price:45})
+  now+=5000
   await s.play({type:'accept'})
   assert.deepEqual(lot().shares,[100,0])
   await s.play({type:'unstake',id:1})
@@ -213,15 +222,20 @@ test('all seats sign a validator hub, IPO, share trades, locked stakes and an ex
   }
 })
 
-test('a four-seat listed network survives rolls and settles at the round limit',async()=>{
+test('a four-seat listed network survives rolls and settles at the round limit',async t=>{
+  let now=0
+  t.mock.method(performance,'now',()=>now)
   const s=await practice({names:['A','B','C','D'],piece:4,preset:'ipo',maxRounds:1})
   await s.play({type:'ipo',id:3,shares:30,price:25})
   await s.play({type:'bid',amount:25})
   await s.play({type:'pass'})
   await s.play({type:'pass'})
   assert.deepEqual(s.state.tiles[3].shares,[70,30,0,0])
+  assert.deepEqual(s.names.map((_,i)=>s.tradeRemaining(i)),[5000,5000,0,0])
   await s.play({type:'sellShares',id:3,to:2,shares:15,price:10})
+  now+=5000
   await s.play({type:'accept'})
+  assert.deepEqual(s.names.map((_,i)=>s.tradeRemaining(i)),[5000,0,5000,0])
   assert.deepEqual(s.state.tiles[3].shares,[55,30,15,0])
   for (let step=0;s.state.phase!=='over' && step<100;step++) {
     const actions=legalActions(s.state)
@@ -257,13 +271,13 @@ test('both transport and consent are required before an ante', async () => {
 test('the zero-token path requires named, non-solo, deposit-free sessions', async()=>{
   const rewards={enroll(){throw Error('must not enroll')},attest(){throw Error('must not attest')}}
   await assert.rejects(practice({earn:true,rewards}),/Practice/)
-  assert.throws(()=>peer({earn:true,escrow:rewards,rewards}),/free CPL/)
-  assert.throws(()=>peer({earn:true,tokenId:1,rewards}),/free CPL/)
-  assert.throws(()=>peer({earn:true,ante:20,rewards}),/free CPL/)
+  assert.throws(()=>peer({earn:true,escrow:rewards,rewards}),/free OPLY/)
+  assert.throws(()=>peer({earn:true,tokenId:1,rewards}),/free OPLY/)
+  assert.throws(()=>peer({earn:true,ante:20,rewards}),/free OPLY/)
   assert.throws(()=>peer({tokenId:0}),/ante and token/)
   if (TEST_NETWORK) {
     const s=peer({earn:true,rewards})
-    assert.equal(s.token,'CPL')
+    assert.equal(s.token,'OPLY')
     assert.equal(s.tokenId,0)
     assert.equal(s.funded,false)
     await assert.rejects(s.invite(),/account invitation/)
@@ -274,7 +288,7 @@ test('the zero-token path requires named, non-solo, deposit-free sessions', asyn
   const match=await practice({names:['One','Two']})
   const meta=match.export().meta
   meta.earn=true
-  meta.token='CPL'
+  meta.token='OPLY'
   meta.ante=100000
   Object.assign(meta.terms,{token:0,ante:'100000'})
   await assert.rejects(initial(meta),/terms/)
@@ -290,10 +304,12 @@ test('maximum schedule completion binds the exact signed result and each ordered
   const keys=await importKeys(seats.map(s=>s.raw),terms)
   const c={session:await termsId(terms),hash:await sha('finished'),balances:[1200,900,800,1100],
     rolls:await Promise.all(Array.from({length:128},(_,i)=>sha('post-roll-'+i))),
-    windows:Array.from({length:128},(_,i)=>5+Math.floor(i/10)),
-    nonces:Array.from({length:128},(_,i)=>String((BigInt(i)<<56n)+23n))}
+    windows:Array.from({length:512},(_,i)=>5+Math.floor(i/10)),
+    nonces:Array.from({length:512},(_,i)=>String((BigInt(Math.floor(i/4))<<56n)+BigInt(i)))}
+  const old={...c,windows:c.windows.slice(0,128),nonces:c.nonces.slice(0,128)}
+  await assert.rejects(signCompletion(seats[0].sign,old,32),/certificate/)
   const sigs=await Promise.all(seats.map(s=>signCompletion(s.sign,c,32)))
-  const message=['cryptopoly/completed/v1',c.session,32,c.hash,c.balances.join(','),c.rolls.join(','),
+  const message=['cryptopoly/completed/v2',c.session,32,13,c.hash,c.balances.join(','),c.rolls.join(','),
     c.windows.join(','),c.nonces.join(',')].join('|')
   for (let i=0;i<keys.length;i++) {
     await checkCompletion(keys[i],c,32,sigs[i])
@@ -304,7 +320,7 @@ test('maximum schedule completion binds the exact signed result and each ordered
   for (const change of [
     x=>{x.hash=x.session},x=>{x.session=x.hash},x=>x.balances.reverse(),x=>x.rolls.reverse(),
     x=>{x.rolls[2]=x.rolls[1]},x=>x.nonces.pop(),x=>x.windows.pop(),x=>{x.windows[2]++},
-    x=>{x.nonces[7]='0'},x=>{x.nonces[8]='18446744073709551616'},x=>{x.nonces[2]='002'}
+    x=>{[x.nonces[4],x.nonces[5]]=[x.nonces[5],x.nonces[4]]},x=>{x.nonces[7]='0'},x=>{x.nonces[8]='18446744073709551616'},x=>{x.nonces[2]='002'}
   ]) {
     const changed=structuredClone(c)
     change(changed)

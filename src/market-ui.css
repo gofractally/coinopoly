@@ -1,0 +1,512 @@
+.mx-setting,
+.mx-index,
+.mx-index span,
+.mx-item,
+.mx-outcome,
+.mx-shortcuts,
+:is(.mx-odds, .mx-network) summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.mx-setting {
+  cursor: pointer;
+  background: #24243e;
+  border: 1px solid #464467;
+  padding: 12px 14px;
+  gap: 13px;
+  border-radius: 13px;
+  margin: 10px 0;
+}
+.mx-setting:has(:checked) {
+  background: linear-gradient(120deg, #27244a, #16323b);
+  border-color: #60dac3;
+}
+.mx-setting strong {
+  display: block;
+  font: 700 16px Space;
+  color: #f3f2ff;
+}
+.mx-setting small,
+.mx-item small,
+.mx-ticket small,
+.mx-values small,
+.mx-assets p {
+  display: block;
+  font: 500 12px/1.43 Body;
+  color: #c0bed8;
+}
+.mx-setting .mx-glyph {
+  color: #b1a2ff;
+}
+.mx-setting:has(:checked) .mx-glyph,
+.mx-plus,
+.mx-equity b,
+.mx-values b {
+  color: #73ecdb;
+}
+.mx-setting input#marketMode {
+  appearance: none;
+  background: #141527;
+  flex: 0 0 43px;
+  width: 43px;
+  height: 25px;
+  min-height: 25px;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 16px;
+  cursor: pointer;
+}
+.mx-setting input:checked {
+  background: #55dcca !important;
+}
+.mx-setting input:before {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 100%;
+  background: white;
+  transition: transform 0.15s;
+}
+.mx-setting input:checked:before {
+  transform: translateX(18px);
+  background: #14203a;
+}
+.mx-minus,
+.mx-ticket small.mx-minus {
+  color: #ff9b9f;
+}
+.mx-ticket small.mx-warn {
+  color: #ffd894;
+}
+.mx-index {
+  background: linear-gradient(132deg, #30295b, #182a39);
+  border: 1px solid #ffffff19;
+  padding: 12px 13px;
+  border-radius: 12px;
+}
+.mx-index span {
+  font-size: 13px;
+}
+.mx-index b {
+  margin-left: auto;
+  font: 700 21px Space;
+}
+.mx-index span:last-child {
+  font-weight: 800;
+}
+.mx-index svg {
+  color: #bbabff;
+}
+.mx-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 6px 0 13px;
+  gap: 9px;
+}
+.mx-values > div + div {
+  border-left: 1px solid #ffffff17;
+  padding-left: 11px;
+}
+.mx-values b {
+  font: 700 18px Space;
+  letter-spacing: -0.25px;
+  overflow-wrap: anywhere;
+}
+.mx-assets .mx-values b {
+  font-size: 16px;
+}
+.mx-assets .mx-values small {
+  font-size: 12px;
+}
+.mx-assets .mx-values > div + div {
+  padding-left: 7px;
+}
+.mx-assets .wide,
+#feed > .wide {
+  width: 100%;
+  margin: 10px 0;
+}
+.mx-assets p {
+  padding-block: 10px;
+}
+.mx-item {
+  background: none;
+  border: none;
+  border-bottom: 1px solid #ffffff0c;
+  border-radius: 0;
+  padding: 7px 3px 7px 0;
+  min-height: 54px;
+  justify-content: flex-start;
+  width: 100%;
+  font-size: 14px;
+}
+.mx-item:before {
+  content: '';
+  width: 3px;
+  border-radius: 4px;
+  height: 29px;
+  background: var(--band);
+}
+.mx-item:hover {
+  border-radius: 9px;
+}
+.mx-item span {
+  text-align: left;
+}
+.mx-item span + span {
+  text-align: right;
+  margin-left: auto;
+}
+.mx-item span b {
+  font-size: 14px;
+}
+.mx-item span + span b {
+  color: #dcd7fe;
+  font-family: Space;
+}
+.mx-item svg {
+  color: #9591b0;
+}
+.mx-item small {
+  font-size: 11px;
+}
+.mx-side,
+.mx-filters {
+  margin: 12px 0 10px;
+}
+.mx-filters button {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mx-outcome,
+.mx-odds {
+  background: #302d4d;
+  border-radius: 11px;
+  padding: 11px 12px;
+  margin: 10px 0 5px;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.mx-outcome b {
+  color: #87eada;
+}
+.mx-ticket .pair {
+  padding: 6px 0;
+}
+.mx-ticket .feature {
+  padding: 0 0 13px;
+}
+.mx-ticket .feature h3 small {
+  display: inline;
+}
+
+:is(.mx-odds, .mx-network) {
+  margin-top: 12px;
+  padding: 12px;
+  background: #ffffff08;
+}
+:is(.mx-odds, .mx-network) summary {
+  color: #c5bcff;
+  cursor: pointer;
+}
+:is(.mx-odds, .mx-network) summary:after {
+  content: '+';
+  margin-left: auto;
+}
+:is(.mx-odds, .mx-network)[open] summary:after {
+  content: '−';
+}
+:is(.mx-odds, .mx-network)[open] summary {
+  margin-bottom: 8px;
+}
+.mx-shortcuts button {
+  margin-top: 8px;
+  flex: 1;
+  font-size: 13px;
+  padding-inline: 6px;
+}
+.mx-equity .mx-values {
+  margin-top: 12px;
+}
+.mx-equity .mx-values b {
+  font-size: 16px;
+}
+.tools .mx-active {
+  color: #75f6d5;
+  background: #112b32ee;
+  border-color: #82ebdc55;
+}
+.mx-outcome,
+.mx-index,
+.mx-ticket,
+.mx-assets {
+  font-variant-numeric: tabular-nums;
+}
+.mx-die {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  background: linear-gradient(130deg, #fff, #e5e2ff);
+  padding: 8px;
+  box-shadow:
+    0 5px 0 #a29abc,
+    1px 8px 16px #06062280;
+  margin: 0 auto 13px;
+  place-items: center;
+  transform: rotate(8deg);
+}
+.mx-die i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.mx-die .pip {
+  background: #24223d;
+}
+@keyframes mxRoll {
+  from {
+    transform: rotate(-160deg) scale(0.7);
+  }
+  to {
+    transform: rotate(8deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mx-die {
+    animation: mxRoll 0.42s ease-out;
+  }
+}
+@media (max-width: 420px) {
+  .mx-filters button,
+  .mx-index span,
+  .mx-setting small,
+  .mx-outcome,
+  .mx-odds {
+    font-size: 12px;
+  }
+  .mx-values small,
+  .mx-equity .mx-values small {
+    font-size: 11px;
+  }
+  .mx-values b {
+    font-size: 16px;
+  }
+  .mx-values {
+    gap: 5px;
+  }
+  .mx-index {
+    gap: 6px;
+    padding: 10px;
+  }
+  .mx-index b {
+    font-size: 18px;
+  }
+  .mx-index svg,
+  .mx-shortcuts svg {
+    display: none;
+  }
+  .mx-item {
+    gap: 6px;
+  }
+  .mx-setting {
+    gap: 8px;
+    padding: 9px;
+  }
+}
+
+#bank.mx-bank {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+#bank.mx-bank button {
+  min-width: 0;
+  padding-inline: 5px;
+  gap: 5px;
+}
+#bank.mx-bank .money {
+  font-size: 14px;
+}
+#bank.mx-bank .mx-value {
+  width: auto;
+  flex: none;
+  min-height: 32px;
+  white-space: nowrap;
+  font: 700 13px Space;
+  color: var(--bright);
+  background: #4cdec618;
+  padding: 5px 9px;
+}
+#bank.mx-bank .mx-value.mx-minus {
+  color: #ffa0a0;
+  background: #ef617824;
+}
+#bank.mx-bank .mx-value:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.mx-item span:first-of-type {
+  min-width: 0;
+}
+.mx-item span:first-of-type b {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 360px) {
+  #bank.mx-bank svg {
+    display: none;
+  }
+}
+
+button.primary.trade-wait:disabled {
+  color: #ded4ff;
+  background: #362a56;
+  border: 1px solid #7768a4;
+  box-shadow: inset 0 1px 1px #ffffff0c;
+  font-variant-numeric: tabular-nums;
+  opacity: 1;
+}
+
+#decision button.mx-live {
+  flex: none;
+  gap: 7px;
+  padding: 8px clamp(10px, 1.4vw, 19px);
+  color: #a2f6df;
+  background: #17333e;
+  border: 1px solid #5ed9b887;
+  font:
+    700 clamp(13px, calc(var(--field) * 0.024), 18px) Space,
+    sans-serif;
+  text-transform: none;
+}
+#decision button.mx-live:hover {
+  background: #215052;
+}
+@media (max-width: 480px) {
+  .actions:has(.mx-live) .waiting {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .actions:has(.mx-live) .waiting svg {
+    display: none;
+  }
+}
+
+.mx-stepper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(66px, 0.78fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0 8px;
+}
+.mx-stepper button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  font:
+    700 18px Space,
+    sans-serif;
+  border-radius: 14px;
+  padding: 4px 9px;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mx-stepper button b {
+  font:
+    500 26px/1 Space,
+    sans-serif;
+}
+.mx-stepper .mx-buy {
+  color: #8ff9df;
+  background: #173c40;
+  border-color: #41cbad90;
+}
+.mx-stepper .mx-sell {
+  color: #ffb4b8;
+  background: #432638;
+  border-color: #ff939e90;
+}
+.mx-stepper button:hover:enabled {
+  filter: brightness(1.2);
+}
+.mx-stepper button:active:enabled {
+  transform: scale(0.96);
+}
+.mx-quantity {
+  text-align: center;
+}
+.mx-quantity output {
+  display: block;
+  font:
+    700 28px/1.12 Space,
+    sans-serif;
+}
+#mxQuote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font:
+    500 13px/1.35 Body,
+    sans-serif;
+  color: #c7c4e3;
+  padding: 5px 0;
+}
+#mxQuote b {
+  font-weight: 700;
+  color: #f2eeff;
+}
+#mxQuote small {
+  width: 100%;
+}
+.mx-ticket [data-do='submitOrder'] {
+  margin-top: 5px;
+  font:
+    700 16px Space,
+    sans-serif;
+}
+.mx-ticket .mx-tip {
+  text-align: center;
+  margin: 4px auto 14px;
+}
+.mx-network {
+  font-size: 13px;
+  border-radius: 11px;
+}
+.mx-network summary,
+.mx-odds summary {
+  margin: 0;
+}
+.mx-network > div {
+  margin-top: 10px;
+}
+.mx-equity .allocation {
+  gap: 0;
+  height: 10px;
+}
+#mxOwners .trade-buttons:empty {
+  display: none;
+}
+@media (max-width: 420px) {
+  .mx-stepper button {
+    font-size: 16px;
+    gap: 6px;
+    min-height: 50px;
+  }
+  .mx-stepper button b {
+    font-size: 22px;
+  }
+  #mxQuote {
+    font-size: 12px;
+  }
+  .mx-ticket [data-do='submitOrder'] {
+    font-size: 15px;
+  }
+}

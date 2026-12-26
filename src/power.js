@@ -126,6 +126,34 @@ async function prepare(j) {
   return true
 }
 
+// A ranked worker receives one finite reservation at a time. There is no
+// autonomous loop in this mode. Keep the two most recent round contexts
+// so interleaving two rolls doesn't rebuild the WASM program every slice.
+const contexts = new Map()
+async function slice(m) {
+  try {
+    let j = contexts.get(m.id)
+    if (!j) {
+      j = m
+      await prepare(j)
+      if (contexts.size >= 2) contexts.delete(contexts.keys().next().value)
+      contexts.set(j.id,j)
+    }
+    check(Number.isInteger(m.offset) && m.offset >= 0 && Number.isInteger(m.count) &&
+      m.count > 0 && m.count <= 512 && m.offset+m.count <= (j.index===255?0xffffff:0x1000000))
+    const start = clock()
+    const r = j.engine.search(j.ticket,j.first+BigInt(m.offset),m.count)
+    const spent = Math.max(0.1,clock()-start)
+    if (r.best.bits >= j.round.target) {
+      const verified = await j.engine.evaluate(j.ticket,BigInt(r.best.nonce))
+      check(hex(verified) === r.best.digest)
+    }
+    post(j,'slice',{...r,spent})
+  } catch(e) {
+    post(m,'error',{error:e.message || 'PoWer Play not available'})
+  }
+}
+
 // One queue, one worker, one WASM call at a time. Proof checks take
 // priority even while the user's local roll queue is paused.
 function schedule() {
@@ -199,6 +227,7 @@ onmessage = ({data:m}) => {
     moduleReady.catch(()=>{})
     return
   }
+  if (m.kind === 'slice') return void slice(m)
   if (m.kind === 'queue' || m.kind === 'verify') {
     const j = { ...m,checking:m.kind==='verify',started:clock(),cpu:0,attempts:0,
                 chunk:1,last:-Infinity,limit:m.index===255?0xffffff:0x1000000 }
@@ -237,6 +266,10 @@ function input({session,hash,index,account,round} = {}) {
 
 let worker, idle, counter = 0
 const jobs = new Map()
+function digest(m,send) {
+  if (!(m.bytes instanceof Uint8Array) || m.bytes.length > 122755 || !crypto.subtle) send()
+  else crypto.subtle.digest('SHA-256',m.bytes).then(v=>send(new Uint8Array(v)),()=>send())
+}
 function close() {
   clearTimeout(idle)
   worker?.terminate()
@@ -255,15 +288,14 @@ function open() {
   const url = URL.createObjectURL(new Blob([SOURCE],{type:'text/javascript'}))
   let w
   try {
-    w = new Worker(url,{name:'Cryptopoly • PoWer Play'})
+    w = new Worker(url,{name:'Coinopoly • PoWer Play'})
   } finally {
     URL.revokeObjectURL(url)
   }
   w.onmessage = ({data:m}) => {
     if (m.kind === 'sha') {
       const send = value => { if (worker === w) w.postMessage({kind:'sha',value}) }
-      if (!(m.bytes instanceof Uint8Array) || m.bytes.length > 122755 || !crypto.subtle) send()
-      else crypto.subtle.digest('SHA-256',m.bytes).then(v=>send(new Uint8Array(v)),()=>send())
+      digest(m,send)
       return
     }
     const j = jobs.get(m.id)
@@ -309,9 +341,234 @@ export async function verifyPower(proof) {
   return submit('verify',{...data,nonce:proof.nonce})
 }
 
+// One pool per page, including when two controllers overlap during a table
+// change. The host assigns non-overlapping suffixes of the 24-bit range.
+// Each lane is idle between messages. Verification uses its own queue above.
+const rankedJobs = new Set(), lanes = []
+const clock = () => performance.now()
+const maxLanes = () => Math.min(6,Math.max(1,(Math.floor(globalThis.navigator?.hardwareConcurrency)||1)-2))
+const WALL_LIMIT = 90000
+let wake, retire, slowUntil=0, speed=0, previous=0, newest=0, preferNew=true
+function capacity() {
+  // Aim for 8192 tries in ~1.65s on a typical machine. Measure *search*
+  // throughput, not core count or timer delays. Never lower the target.
+  const wanted = speed ? Math.ceil(8192/(1650*speed*0.72)) : 2
+  const count = Math.min(maxLanes(),Math.max(1,wanted))
+  return clock()<slowUntil ? {workers:Math.ceil(count/2),dutyPercent:50} : {workers:count,dutyPercent:72}
+}
+function elapsed(j,now) {
+  return j.activeMs + (j.inFlight ? now-j.since : 0)
+}
+function reserve(j,now,count) {
+  if (j.started===undefined) j.started=now
+  if (!j.inFlight++) j.since=now
+  const offset=j.offset
+  j.offset+=count
+  return offset
+}
+function releaseLane(lane,now) {
+  const j=lane.job
+  if (j && !--j.inFlight) j.activeMs+=now-j.since
+  lane.job=null
+  return j
+}
+function terminate(lane) {
+  releaseLane(lane,clock())
+  lanes.splice(lanes.indexOf(lane),1)
+  lane.worker.terminate()
+}
+function shutdown() {
+  clearTimeout(retire)
+  clearTimeout(wake)
+  for (const lane of [...lanes]) terminate(lane)
+}
+function report(j,phase,error) {
+  const {index,account,round}=j.data
+  j.owner.onUpdate({phase,index,account,window:round.window,target:round.target,
+    attempts:j.attempts,cpuMs:Math.round(j.cpu),elapsedMs:j.started===undefined?0:Math.round(clock()-j.started),
+    bits:0,...j.best,...j.capacity,...(error?{error}: {})})
+}
+function rejectJob(j,error) {
+  if (!rankedJobs.delete(j)) return
+  for (const lane of [...lanes]) if (lane.job===j) terminate(lane)
+  if (!rankedJobs.size) shutdown()
+  j.reject(error)
+  if (error.name!=='AbortError') report(j,'error',error.message)
+}
+function overBudget(j,now) {
+  // At least twelve expected searches at measured throughput, bounded even
+  // on slow devices. Sum worker search time across lanes. Queued and paused
+  // jobs consume neither active wall time nor CPU budget.
+  const expected = 2**j.data.round.target
+  const cpuLimit = Math.min(120000,Math.max(20000,12*expected*j.cpu/(j.attempts||1)))
+  return elapsed(j,now)>=WALL_LIMIT || j.cpu>=cpuLimit
+}
+function picked() {
+  let latest
+  const ready=[]
+  for (const j of rankedJobs) {
+    if (j.owner.paused || j.offset>=j.limit) continue
+    ready.push(j)
+    if (!latest || latest.owner!==j.owner || latest.data.index<=j.data.index) latest=j
+  }
+  if (!latest) return
+  if (ready.length===1 || newest!==latest.id || preferNew) {
+    newest=latest.id
+    preferNew=false
+    return latest
+  }
+  // Every other reservation goes to a rotating older request, even if
+  // the latest roll is particularly unlucky. A new roll goes first.
+  preferNew=true
+  const older=ready.filter(j=>j!==latest)
+  const next=older.find(j=>j.id>previous) || older[0]
+  previous=next.id
+  return next
+}
+function result(lane,m) {
+  if (!lanes.includes(lane)) return
+  if (m.kind==='sha') return digest(m,value=>{
+    if (lanes.includes(lane)) lane.worker.postMessage({kind:'sha',value})
+  })
+  if (lane.job?.id!==m.id) return
+  const now=clock(), j=releaseLane(lane,now)
+  if (m.kind==='error') return rejectJob(j,Error(m.error))
+  // Include one idle period after each measured slice, without catching up
+  // after a stall. Back off under sustained event-loop or worker delays.
+  lane.due=now + m.spent*(100-lane.duty)/lane.duty
+  if (lane.warm && (now-lane.sent-m.spent>40 || m.spent>45)) slowUntil=now+2000
+  lane.warm=true
+  lane.chunk=Math.max(1,Math.min(512,lane.chunk*2,Math.floor(10*m.tried/m.spent)))
+  if (!rankedJobs.has(j)) return // another lane already found this proof
+  j.cpu+=m.spent
+  j.attempts+=m.tried
+  if (m.spent>=3) {
+    const rate=m.tried/m.spent
+    speed=speed ? 0.93*speed+0.07*rate : rate
+  }
+  if (!j.best || m.best.digest<j.best.digest) j.best=m.best
+  if (overBudget(j,now)) return rejectJob(j,Error('Roll exceeded the ranked work limit'))
+  const {index,account,round}=j.data
+  for (const win of m.wins) {
+    j.owner.onShare({window:round.window,account,index,...win})
+    if (!rankedJobs.has(j)) return
+  }
+  if (j.best.bits>=round.target) {
+    rankedJobs.delete(j)
+    j.resolve(j.best.nonce)
+    report(j,'done')
+  } else if (now-j.last>=150) {
+    j.last=now
+    report(j,'working')
+  }
+}
+function newLane() {
+  const url=URL.createObjectURL(new Blob([SOURCE],{type:'text/javascript'}))
+  let worker
+  try { worker=new Worker(url,{name:'Coinopoly • Ranked roll'}) }
+  finally { URL.revokeObjectURL(url) }
+  const lane={worker,chunk:1,due:0,job:null}
+  worker.onmessage=({data})=>{
+    if (data.kind==='sha') return result(lane,data)
+    try { result(lane,data) } finally { pump() }
+  }
+  worker.onerror=worker.onmessageerror=()=>{
+    if (!lanes.includes(lane)) return
+    const j=lane.job
+    terminate(lane)
+    if (j) rejectJob(j,Error('PoWer Play worker unavailable'))
+    pump()
+  }
+  worker.postMessage({kind:'init',binary:POWER_WASM})
+  lanes.push(lane)
+  return lane
+}
+function pump() {
+  clearTimeout(wake)
+  clearTimeout(retire)
+  const now=clock()
+  for (const j of rankedJobs) if (overBudget(j,now) || (j.offset>=j.limit && !j.inFlight))
+    rejectJob(j,Error('Roll exceeded the ranked work limit'))
+  if (![...rankedJobs].some(j=>!j.owner.paused)) {
+    if (!lanes.length) return
+    retire=setTimeout(shutdown,3000)
+    retire.unref?.()
+    return
+  }
+  const plan=capacity()
+  let due=Infinity
+  for (let i=0;i<plan.workers;i++) {
+    let lane=lanes[i]
+    if (lane?.job) continue
+    if (lane?.due>now) { due=Math.min(due,lane.due); continue }
+    const j=picked()
+    if (!j) break
+    try {
+      lane=lane||newLane()
+      const count=Math.min(lane.chunk,j.limit-j.offset)
+      const offset=reserve(j,now,count)
+      lane.job=j
+      lane.sent=now
+      lane.duty=plan.dutyPercent
+      j.capacity=plan
+      lane.worker.postMessage({...j.data,kind:'slice',id:j.id,offset,count})
+    } catch(e) {
+      rejectJob(j,e)
+      return pump()
+    }
+  }
+  for (const j of rankedJobs) if (j.inFlight) due=Math.min(due,now+WALL_LIMIT-elapsed(j,now))
+  if (due<Infinity) wake=setTimeout(()=>{
+    if (clock()-due>30) slowUntil=clock()+2000
+    pump()
+  },Math.max(0,Math.ceil(due-clock())))
+}
+function rankedController(onUpdate,onShare) {
+  const owner={onUpdate,onShare,paused:false,stopped:false}
+  return {
+    async queue(request) {
+      if (owner.stopped) throw new DOMException('PoWer Play stopped','AbortError')
+      const data=input(request)
+      if (data.round.target<13) throw Error('Ranked roll target must be at least 13 bits')
+      if (rankedJobs.size>=256) throw Error('PoWer Play queue full')
+      return new Promise((resolve,reject)=>{
+        rankedJobs.add({id:++counter,data,owner,resolve,reject,attempts:0,cpu:0,activeMs:0,
+          inFlight:0,offset:0,last:-Infinity,
+          limit:Math.min(16*2**data.round.target,data.index===255?0xffffff:0x1000000)})
+        pump()
+      })
+    },
+    pause() {
+      if (owner.paused || owner.stopped) return
+      owner.paused=true
+      owner.pauseTime=clock()
+      // Never reuse a partially searched range, even if a lane is stopped
+      // between finding a candidate and reporting its result.
+      for (const lane of [...lanes]) if (lane.job?.owner===owner) terminate(lane)
+      if ([...rankedJobs].some(j=>!j.owner.paused)) pump()
+      else shutdown()
+    },
+    resume() {
+      if (!owner.paused || owner.stopped) return
+      const gap=clock()-owner.pauseTime
+      for (const j of rankedJobs) if (j.owner===owner && j.started!==undefined) j.started+=gap
+      owner.paused=false
+      pump()
+    },
+    stop() {
+      owner.stopped=true
+      for (const j of rankedJobs) if (j.owner===owner)
+        rejectJob(j,new DOMException('PoWer Play stopped','AbortError'))
+      if (rankedJobs.size) pump()
+      else shutdown()
+    }
+  }
+}
+
 // No worker exists on import or controller creation. Only an explicit
 // queue call authorizes a bounded search. Shares are notifications only.
-export function createPower({onUpdate=()=>{},onShare=()=>{}}={}) {
+export function createPower({ranked=false,onUpdate=()=>{},onShare=()=>{}}={}) {
+  if (ranked===true) return rankedController(onUpdate,onShare)
   const owner = {}
   let paused = false
   function control(kind) {

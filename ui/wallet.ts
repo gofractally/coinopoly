@@ -37,11 +37,12 @@ type Methods = {
   resolve: { args: { user: string }; result: string[] }
   add_contact: { args: { user: string; account: string }; result: boolean }
   pick_contact: { args: Record<string, never>; result: string }
-  cpl: { args: Record<string, never>; result: string[] }
-  cpl_inbox: { args: Record<string, never>; result: string }
-  accept_cpl: Request<Record<string, never>>
-  collect_cpl: Request<Record<string, never>>
-  send_cpl: Request<{ user: string; amount: string }>
+  oply: { args: Record<string, never>; result: string[] }
+  faucet_oply: Request<Record<string, never>>
+  oply_inbox: { args: Record<string, never>; result: string }
+  accept_oply: Request<Record<string, never>>
+  collect_oply: Request<Record<string, never>>
+  send_oply: Request<{ user: string; amount: string }>
   leaderboard: Request<{ after: string; first: number }>
   token: { args: { id: number }; result: string[] }
   tokens: { args: Record<string, never>; result: string[][] }
@@ -66,14 +67,15 @@ const bridge = {
     plugin.call('add_contact', checkedIdentity(user, account)),
   pickContact: () => plugin.call('pick_contact', {}),
   readWallet: () => plugin.call('read_wallet', {}),
-  async cpl() {
-    const row = await plugin.call('cpl', {})
+  async oply() {
+    const row = await plugin.call('oply', {})
     return row.length ? walletToken(row) : null
   },
-  acceptCpl: () => plugin.call('accept_cpl', {}),
-  cplInbox: () => plugin.call('cpl_inbox', {}),
-  collectCpl: () => plugin.call('collect_cpl', {}),
-  sendCpl: (user: string, amount: string) => plugin.call('send_cpl', { user, amount }),
+  faucetOply: () => plugin.call('faucet_oply', {}),
+  acceptOply: () => plugin.call('accept_oply', {}),
+  oplyInbox: () => plugin.call('oply_inbox', {}),
+  collectOply: () => plugin.call('collect_oply', {}),
+  sendOply: (user: string, amount: string) => plugin.call('send_oply', { user, amount }),
   async leaderboard(after = '', first = 25) {
     return JSON.parse(await plugin.call('leaderboard', { after, first }))
   },

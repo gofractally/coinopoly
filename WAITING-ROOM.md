@@ -12,16 +12,16 @@ Choose **New game → Invite**. Enter one to three other accounts, separated by 
 | Table | What you authorize |
 | --- | --- |
 | Free practice | Simulated stakes. No token transfers and no rewards. |
-| PoWeR Play | No ante. Each enrolled account enables a local CPU worker for its own signed rolls. Completing every scheduled turn and signing all proofs can earn a proportional share of 1,000 CPL per seat. |
+| Ranked OPLY · PoWeR Play | No ante. Each account must opt in. Everyone mines every signed roll together, including other players’ turns. Completing every scheduled turn and signing all proofs can earn a proportional share of 1,000 OPLY per seat. |
 | Funded | A separate wallet approval for your exact ante. Check the token ID, issuer and precision. Balance access and contact access are separate choices. |
 
-**PoWeR Play is optional.** The worker aims for about 22% of one CPU core during search. You can pause and resume. Stopping before completion forfeits rewards for everyone. Keep all tabs open through final signatures and settlement. There is no starter grant. The supplied fixture issues test CPL only. Native PSI rewards require a separately configured network, an upgraded PoWer Play service, an eligible proof and a funded round. See [how rewards are verified](PROTOCOL.md#optional-proof-of-work).
+**PoWeR Play is optional.** The game adjusts CPU use while you play. Up to six workers per player may increase heat and battery drain. The table can keep moving while proofs are pending. You can pause and resume. Stopping before completion cancels OPLY for the table. Each miner keeps native weight already credited. Keep all tabs open through final signatures and settlement. On a verified finish, each account’s leaderboard score changes by its payout minus 1,000 OPLY. Free minting is available separately in **OPLY ranks**. Minting, transfers and collections never affect the score. The supplied fixture issues test OPLY only. Native PSI rewards require a separately configured network, an upgraded PoWer Play service, an eligible proof and a funded round. See [how rewards are verified](PROTOCOL.md#optional-proof-of-work).
 
 ## Conversation
 
 Table chat uses the ordered WebRTC channels. The app limits messages to 360 characters and eight messages per four seconds per sender, displays plain text and keeps the latest 100 entries in memory. Conversation stays out of game signatures, exports and AI requests.
 
-**Join voice** requests microphone access separately. Each pair uses one audio transceiver. Leaving stops local capture. Cryptopoly requests no video and does not record or transcribe. A peer could record independently. Microphone failure leaves text and game controls available. You can add another verified player to Contacts from the room. The local launcher uses a temporary contact list.
+**Join voice** requests microphone access separately. Each pair uses one audio transceiver. Leaving stops local capture. Coinopoly requests no video and does not record or transcribe. A peer could record independently. Microphone failure leaves text and game controls available. You can add another verified player to Contacts from the room. The local launcher uses a temporary contact list.
 
 ## If someone disconnects
 

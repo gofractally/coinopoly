@@ -5,8 +5,11 @@
     "content-policy": "default-src 'self';script-src 'self' 'wasm-unsafe-eval';worker-src 'self' blob:;style-src 'self' 'unsafe-inline';img-src 'self' data: blob:;media-src 'self' data: blob:;font-src 'self' data:;connect-src 'self' tokens.{{root}};frame-src supervisor.{{root}} vault.{{root}};frame-ancestors 'self' home.{{root}};base-uri 'none';form-action 'none';object-src 'none';"
   },
   "dependencies": {
+    "ai": {
+      "reason": "Let a local model reply to solo chat, propose trades and choose computer moves when you enable that option."
+    },
     "tokens": {
-      "reason": "Issue CPL, enforce its transfer rule and public ranking, check supported assets and approve individual Wallet transfers."
+      "reason": "Mint free OPLY, block transfers to @ex, check supported assets and approve individual Wallet transfers."
     },
     "contacts": {
       "reason": "Choose an invitee or review a request to save a player's registered account."

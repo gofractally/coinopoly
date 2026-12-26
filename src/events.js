@@ -158,6 +158,8 @@ export const community = deck([
 
 export function cardRule({ effect, amount, rate }) {
   switch (effect) {
+    case 'bull': return 'Roll the market die. Network values rise by 5–10%.'
+    case 'bear': return 'Roll the market die. Network values fall by 5–10%.'
     case 'moon':
       return 'Fly straight to The Moon. No Block Reward for the flight.'
     case 'lock':
@@ -178,3 +180,13 @@ export function cardRule({ effect, amount, rate }) {
       return `Lose ${amount} credits.`
   }
 }
+
+// The original nine-card deck remains byte-for-byte identical for archived
+// tables. Only Market Mode draws from this extended Chance deck.
+export const marketChance = Object.freeze([
+  ...chance,
+  ...deck([
+    ['Bull market', '', 'Network values rise. Cash keeps its face value.', 'trending-up', 'bull'],
+    ['Bear market', '', 'Network values fall. Cash keeps its face value.', 'trending-down', 'bear'],
+  ]),
+])

@@ -2,7 +2,7 @@ import { court, district, development, corners } from './city.js'
 import { makePiece } from './pieces.js'
 import { canvasBoard } from './fallback.js'
 import * as T from './geometry.js'
-import { BOARD } from './engine.js'
+import { BOARD, listPrice } from './engine.js'
 import { tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
 import { sound } from './audio.js'
 
@@ -286,7 +286,8 @@ export function createBoard(host, onPick) {
     if (BOARD[id].kind !== 'property') return null
     const lot = new T.Group()
     tile.add(lot)
-    lot.position.set(id > edge * 2 && id < edge * 3 ? 0.324 : 0.394, 0.083, -0.116)
+    lot.position.set(id < edge || (id > edge * 2 && id < edge * 3) ? 0.314 : 0.394,
+      0.083, id > edge * 3 ? -0.008 : -0.116)
     return lot
   })
   const shades = pawns.map((p) => {
@@ -418,26 +419,32 @@ export function createBoard(host, onPick) {
     scenery.forEach((prop) => {
       prop.visible = !positions.includes(prop.userData.id)
     })
+    const ds = s.dice[0] ? s.dice : [5, 3]
+    ds.forEach((n, i) => drawDice(i, n))
+    active = s.actor
+    surface.dataset.faces = dice.map((d) => upFace(d.quaternion)).join(',')
+    updateTiles(s)
+  }
+  // A trade can settle while dice or pawns are in flight. Repaint the board
+  // surface independently so nothing snaps to the final landing position.
+  function updateTiles(s) {
     tiles.forEach((tile, i) => {
       const d = tile.userData,
         t = s.tiles[i],
-        next = JSON.stringify([t, s.players[t.owner]?.name])
+        price = s.marketMode && BOARD[i].kind==='property' ? listPrice(s,i) : undefined,
+        next = JSON.stringify([t, s.players[t.owner]?.name, price])
       if (next !== d.prev) {
         d.prev = next
         d.top.map?.dispose()
-        d.top.map = texture(tileArt(i, t, s.players, 260, 212, false))
+        d.top.map = texture(tileArt(i, t, s.players, 260, 212, false, price))
         if (stakes[i] && d.level !== t.level) {
           development(stakes[i], t.level)
           d.level = t.level
         }
         d.top.needsUpdate = true
       }
-      d.side.color.set(t.owner === -1 ? '#494468' : colors[t.owner])
+      d.side.color.set(t.owner === -1 || BOARD[i].kind === 'property' ? '#494468' : colors[t.owner])
     })
-    const ds = s.dice[0] ? s.dice : [5, 3]
-    ds.forEach((n, i) => drawDice(i, n))
-    active = s.actor
-    surface.dataset.faces = dice.map((d) => upFace(d.quaternion)).join(',')
     render()
   }
   let w = 0,
@@ -557,7 +564,7 @@ export function createBoard(host, onPick) {
   let drag = false
   const span = ([a, b]) => Math.max(2, Math.hypot(a.x - b.x, a.y - b.y))
   surface.addEventListener('pointerdown', (e) => {
-    if (rolling || e.button > 1) return
+    if (e.button > 1) return
     surface.setPointerCapture(e.pointerId)
     if (!touch.size) drag = false
     touch.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -573,6 +580,7 @@ export function createBoard(host, onPick) {
       dy = e.clientY - prev.y
     if (!drag && Math.hypot(dx, dy) < 5) return
     drag = true
+    if (rolling) return
     hover(-1)
     surface.style.cursor = 'grabbing'
     const old = Array.from(touch.values())
@@ -610,7 +618,7 @@ export function createBoard(host, onPick) {
   surface.addEventListener('pointerup', (e) => {
     if (!touch.has(e.pointerId)) return
     release(e)
-    if (!drag && !rolling) {
+    if (!drag) {
       const id = pick(e)
       if (id >= 0) onPick(id)
     }
@@ -625,7 +633,7 @@ export function createBoard(host, onPick) {
     const start = dice.map((d) => d.quaternion.clone())
     sound('dice')
     await animate(1050 * speed, (t) => {
-      flyby(t)
+      flyby(t, speed)
       s.dice.forEach((n, i) => drawDice(i, n, t, start[i]))
       render()
     })
@@ -665,6 +673,7 @@ export function createBoard(host, onPick) {
   return {
     avatars,
     refresh,
+    updateTiles,
     roll,
     reset,
     view: () => {

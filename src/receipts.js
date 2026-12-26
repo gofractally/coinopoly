@@ -1,6 +1,7 @@
 // Wire format shared with the PsiDE service. The browser verifies the full
 // transcript. Only the final compact receipt has to go to the chain.
-import { createGame, createIpoGame, applyAction, BOARD, LEGACY_BOARD, GROUPS } from './engine.js'
+import { createGame, createIpoGame, applyAction, settlementBalances, tradedSeats, BOARD, LEGACY_BOARD, GROUPS } from './engine.js'
+import { marketChance } from './events.js'
 import { BOARD_VERSION } from './market.js'
 
 const encoder = new TextEncoder()
@@ -9,6 +10,7 @@ const signature = { name: 'ECDSA', hash: 'SHA-256' }
 const order = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
 const U64 = 0xffffffffffffffffn
 const links = 256
+export const TRADE_INTERVAL=5000
 export const LEGACY_BOARD_HASH = '824f1ad10c1e345cc767389ba5433087aeba1e8070e43befeb109152fb8223d1'
 // Only a verified opening can opt its descendants into legacy logging.
 // This marker is private and never arrives in a peer packet or save file.
@@ -23,13 +25,15 @@ export const hex32 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test
 const unhex = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16))
 export const random = () => hex(crypto.getRandomValues(new Uint8Array(32)))
 export const sha = async s => hex(await crypto.subtle.digest('SHA-256', encoder.encode(s)))
-// Game data is JSON only (integers, scalar strings, arrays and records).
+// Market credits use cents and the market index has nine decimal places.
+// JSON number formatting is deterministic across the JS peers.
 export function canonical(v) {
   if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']'
   if (v !== null && typeof v === 'object') {
     return '{' + Object.keys(v).sort().map(k => JSON.stringify(k)+':'+canonical(v[k])).join(',') + '}'
   }
-  check(v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v), 'Invalid game data')
+  check(v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v) ||
+    (Number.isFinite(v) && Math.abs(v)<=Number.MAX_SAFE_INTEGER && v===Number(v.toFixed(9))), 'Invalid game data')
   return JSON.stringify(v)
 }
 
@@ -82,7 +86,11 @@ export function termsId(t) {
   check([t.keys,t.commitments,t.accounts].every(a => Array.isArray(a) && a.length === n && new Set(a).size===n) &&
     t.accounts.every(amount) && t.keys.every(k => typeof k === 'string' && /^0[23][a-f0-9]{64}$/.test(k)) &&
     t.commitments.every(hex32), 'Invalid roster')
-  return sha(['cryptopoly/session/v1',t.network,t.accounts.join(','),t.token,t.ante,t.keys.join(','),t.commitments.join(','),t.nonce].join('|'))
+  const market=Object.hasOwn(t,'marketMode')
+  if (market) check(t.marketMode===true && t.network==='0'.repeat(64) && t.token>0 &&
+    t.accounts.every((a,i)=>a===String(i+1)), 'Market tables use practice credits only')
+  return sha([market?'cryptopoly/session/market/v1':'cryptopoly/session/v1',
+    t.network,t.accounts.join(','),t.token,t.ante,t.keys.join(','),t.commitments.join(','),t.nonce].join('|'))
 }
 
 export async function importKeys(raw,terms) {
@@ -112,19 +120,81 @@ const ping = (table,nonce) => encoder.encode(['cryptopoly/ping/v1',table,nonce].
 export const signPing = (key,table,nonce) => signBytes(key,ping(table,nonce))
 export const checkPing = (key,table,nonce,sig) => checkBytes(key,ping(table,nonce),sig)
 
+// The parent proof commits to the board and the active turn. The priority
+// vector spells out the engine's clockwise tie-break. Intent, including a
+// pass, remains private until every seat approves this exact list.
+function batchContext(current) {
+  const {hash:parent,session,sequence}=current.proof
+  const {players,turn}=current.data.state
+  return {session,parent,sequence:sequence+1,priority:players.map((_,i)=>(turn+i)%players.length)}
+}
+export function orderDigest(current,seat,{salt,order}) {
+  check(hex32(salt),'Invalid market salt')
+  return sha('cryptopoly/order/v1|'+canonical({...batchContext(current),seat,salt,order}))
+}
+export function orderList(current,commitments) {
+  const context=batchContext(current)
+  check(Array.isArray(commitments) && commitments.length===context.priority.length &&
+    Array.from(commitments).every(hex32),'Missing order commitments')
+  return sha('cryptopoly/order-list/v1|'+canonical({...context,commitments}))
+}
+const agreement=list=>encoder.encode('cryptopoly/order-agree/v1|'+list)
+const opening=(list,i,digest)=>encoder.encode(['cryptopoly/order-open/v1',list,i,digest].join('|'))
+export const signList=(key,list)=>signBytes(key,agreement(list))
+export const checkList=(key,list,sig)=>checkBytes(key,agreement(list),sig)
+export const signOpening=(key,list,i,digest)=>signBytes(key,opening(list,i,digest))
+export const checkOpening=(key,list,i,digest,sig)=>checkBytes(key,opening(list,i,digest),sig)
+
+async function verifyBatch(current,orders,batch) {
+  const keys=current.marketKeys
+  check(batch && Object.keys(batch).sort().join(',')==='commitments,openings,salts,signatures' &&
+    [batch.salts,batch.signatures,batch.openings,orders].every(a=>Array.isArray(a) && a.length===keys.length),
+    'Every seat must sign the list and open an order or pass')
+  const list=await orderList(current,batch.commitments)
+  await Promise.all(keys.map(async (key,i)=>{
+    const digest=await orderDigest(current,i,{salt:batch.salts[i],order:orders[i]})
+    check(digest===batch.commitments[i],'Altered market order')
+    await checkList(key,list,batch.signatures[i])
+    await checkOpening(key,list,i,digest,batch.openings[i])
+  }))
+}
+
+// A signed inconsistent opening is attributable. A timeout cannot be
+// proved this way and never produces an allegation in the signed ledger.
+export async function verifyMarketFault(bundle,fault) {
+  const head=await replay(bundle)
+  const {seat:i,commitments,signatures,open}=fault
+  check(head.data.marketMode && !head.proof.final && head.data.state.phase!=='over' &&
+    Number.isInteger(i) && head.marketKeys[i] && Array.isArray(signatures) &&
+    signatures.length===head.marketKeys.length,'Invalid market fault')
+  const list=await orderList(head,commitments)
+  await Promise.all(head.marketKeys.map((key,j)=>checkList(key,list,signatures[j])))
+  const digest=await orderDigest(head,i,open)
+  await checkOpening(head.marketKeys[i],list,i,digest,open.sig)
+  check(digest!==commitments[i],'The opening matches its commitment')
+  return i
+}
+
 // A normal exit signature can also mean an early cash-out. Only sign this
 // additional message after the scheduled final turn and every roll proof.
-function completedBytes(c, rounds) {
+// V2 signs one roll hash per turn and one proof per (roll, seat), in
+// roster order. The required cost is fixed independently of the browser.
+export const RANKED_BITS=13
+function completedBytes(c, rounds, archived=false) {
   const count=c.balances.length*rounds
+  const proofs=archived ? count : count*c.balances.length
   check(Number.isInteger(rounds) && rounds>=1 && rounds<=32 && hex32(c.session) && hex32(c.hash) &&
     Array.isArray(c.balances) && c.balances.length>=2 && c.balances.length<=4 &&
     Array.from(c.balances).every(v=>Number.isSafeInteger(v) && v>=0) &&
-    [c.rolls,c.windows,c.nonces].every(a=>Array.isArray(a) && a.length===count) &&
+    Array.isArray(c.rolls) && c.rolls.length===count &&
+    [c.windows,c.nonces].every(a=>Array.isArray(a) && a.length===proofs) &&
     Array.from(c.rolls).every(hex32) && new Set(c.rolls).size===count &&
     Array.from(c.windows).every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff) &&
     Array.from(c.nonces).every(n=>typeof n==='string' && /^(0|[1-9][0-9]{0,19})$/.test(n) && BigInt(n)<=U64),
     'Invalid game completion certificate')
-  return encoder.encode(['cryptopoly/completed/v1',c.session,rounds,c.hash,c.balances.join(','),
+  const header=archived ? ['cryptopoly/completed/v1',c.session,rounds] :
+    ['cryptopoly/completed/v2',c.session,rounds,RANKED_BITS]
+  return encoder.encode([...header,c.hash,c.balances.join(','),
     c.rolls.join(','),c.windows.join(','),c.nonces.join(',')].join('|'))
 }
 export const signCompletion = async (key,c,rounds) => signBytes(key,completedBytes(c,rounds))
@@ -152,13 +222,35 @@ export async function checkReveal(head, value) {
   check(hex32(value) && await link(value) === head,'Invalid dice contribution')
 }
 
-async function receipt(session, sequence, previous, data, action, final) {
-  const hash = await sha('cryptopoly/state/v1|'+canonical({session,sequence,previous,action,data}))
-  return { session, sequence, hash, balances:data.state.players.map(p=>p.balance), final, signatures:[] }
+// Movement, the size of the market move and the Chance card are separate
+// samples. Eleven divides 253, so all eleven cards are equally reachable.
+async function marketRoll(digest) {
+  let marketDie
+  for (let counter=0; ; ++counter) {
+    const stream=await sha(['cryptopoly/market-roll/v1',digest,counter].join('|'))
+    for (const b of unhex(stream)) {
+      if (!marketDie) {
+        if (b<252) marketDie=b%6+1
+      } else if (b<253) return {marketDie,marketCard:b%11}
+    }
+  }
+}
+
+async function receipt(session, sequence, previous, data, action, final, batch, tradeWitness) {
+  const hash = await sha('cryptopoly/state/v1|'+canonical({session,sequence,previous,action,data,
+    ...(batch ? {batch} : {}),...(tradeWitness ? {tradeWitness} : {})}))
+  const balances=data.marketMode ? settlementBalances(data.state) : data.state.players.map(p=>p.balance)
+  return { session, sequence, hash, balances, final, signatures:[] }
 }
 export async function initial(meta) {
   const {terms,names,pieces,maxRounds,token,ante} = meta
   const session = await termsId(terms)
+  const market=terms.marketMode===true
+  if (Object.hasOwn(meta,'liveAuction')) check(meta.liveAuction===true,'Invalid auction rules')
+  if (Object.hasOwn(meta,'marketVersion')) check(market && meta.marketVersion===2,'Invalid market version')
+  check(Object.hasOwn(meta,'marketMode')===market && (!market ||
+    (meta.marketMode===true && !Object.hasOwn(meta,'asset') && !Object.hasOwn(meta,'earn') && !meta.funded)),
+    'Invalid market game terms')
   check(Array.isArray(names) && names.length===terms.accounts.length, 'Invalid seat names')
   check(Array.isArray(pieces) && pieces.length===names.length &&
     Array.from(pieces).every(validPiece) && new Set(pieces).size===pieces.length,
@@ -173,9 +265,13 @@ export async function initial(meta) {
       'The IPO preset requires local practice')
   } else check(!Object.hasOwn(meta,'mode'),'Unexpected practice mode')
   // The signed genesis includes the exact board snapshot, prices and set boundaries.
-  const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board:BOARD, groups:GROUPS }))
-  const state = preset ? createIpoGame(names,maxRounds) : createGame(names,maxRounds)
+  const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board:BOARD, groups:GROUPS,
+    ...(market ? {marketRules:'relay/v1',marketChance} : {}) }))
+  const state = (preset ? createIpoGame : createGame)(names,maxRounds,market?{marketMode:true}:undefined)
   const data = { boardHash, pieces:[...pieces], state, heads:terms.commitments, rolls:0, diceHash:session, token, ante }
+  if (market) data.marketMode=true
+  if (meta.liveAuction===true) data.liveAuction=true
+  if (meta.marketVersion===2) Object.assign(data,{marketVersion:2,tradeIntervalMs:TRADE_INTERVAL})
   if(Object.hasOwn(meta,'asset')){
     const a=meta.asset
     check(a && a.id===terms.token && token===String(a.id) && terms.ante===String(ante) &&
@@ -195,18 +291,41 @@ export async function initial(meta) {
     data.introduction=intro
   }
   if(terms.token===0 || Object.hasOwn(meta,'earn')){
-    check(terms.token===0 && meta.earn===true && token==='CPL' && ante===100000 &&
+    // Old signed exports bind the original symbol. New invitations require OPLY.
+    check(terms.token===0 && meta.earn===true && (token==='OPLY' || token==='CPL') && ante===100000 &&
       !!data.introduction && !data.asset && !preset, 'Rewards require a free named match')
     data.earn=true
   }
+  if (Object.hasOwn(meta,'allSeatBits')) {
+    check(data.earn && token==='OPLY' && meta.allSeatBits===RANKED_BITS,'Invalid ranked proof schedule')
+    data.allSeatBits=RANKED_BITS
+  }
   if (preset) Object.assign(data,{mode:meta.mode,preset:meta.preset})
-  return { data, action:null, reveals:[], proof:await receipt(session,0,null,data,null,false) }
+  if (Object.hasOwn(meta,'soloDeals')) {
+    check(meta.soloDeals===true && terms.network==='0'.repeat(64) && terms.token>0 &&
+      terms.accounts.every((v,i)=>v===String(i+1)) && !data.introduction && !data.asset &&
+      !data.earn && !meta.funded,'Agreements require local practice')
+    data.soloDeals=true
+  }
+  const keys=market ? {marketKeys:await importKeys(meta.publicKeys,terms)} : {}
+  return { data, action:null, reveals:[], proof:await receipt(session,0,null,data,null,false), ...keys }
 }
-export async function advance(current, input, reveals=[]) {
+export async function advance(current, input, reveals=[], batch) {
   const {proof:p, data} = current
   check(!p.final && p.sequence<0xffffffff,'Final state already reached')
   check(input && typeof input==='object' && !Array.isArray(input) && typeof input.type==='string', 'Invalid action')
   const action = structuredClone(input)
+  if (action.type==='deal') {
+    check(data.soloDeals===true,'Agreements require signed local practice rules')
+    // Leave room for all remaining rolls, management, auction and market
+    // actions plus a final exit, even at the maximum length of a game.
+    const s=data.state
+    const turns=(s.maxRounds-s.round+1)*s.players.length-s.turn
+    const remaining=turns*(data.marketMode ? 100 : 68)
+    check(p.sequence+remaining+3<=(data.marketMode ? 16000 : 10000),'Agreement history is full')
+  }
+  if (action.type==='award') check(data.liveAuction && current.auctionOpening,'No live auction is open')
+  if (data.liveAuction) check(action.type!=='pass' && action.type!=='bid','Use the live auction controls')
   const final = action.type==='exit'
   let next = {...data}
   if (action.type==='roll') {
@@ -216,23 +335,51 @@ export async function advance(current, input, reveals=[]) {
     next.rolls++
     if (Object.hasOwn(action,'dice')) check(canonical(action.dice)===canonical(dice), 'Incorrect dice')
     action.dice = dice
+    if (data.marketMode) {
+      for (const [key,value] of Object.entries(await marketRoll(digest))) {
+        if (Object.hasOwn(action,key)) check(action[key]===value, 'Incorrect market roll')
+        action[key]=value
+      }
+    }
   } else check(Array.isArray(reveals) && reveals.length===0,'Unexpected dice contribution')
+  if (data.marketMode && action.type==='market') await verifyBatch(current,action.orders,batch)
+  else check(batch===undefined,'Unexpected market batch')
   if (final) check(Object.keys(action).length===1, 'Invalid exit')
   else next.state = applyAction(data.state,action,legacyRecords.has(current) ? LEGACY_BOARD : BOARD)
-  const result = {data:next, action, reveals, proof:await receipt(p.session,p.sequence+1,p.hash,next,action,final)}
+  // Each signer measures the interval locally before countersigning. The
+  // witness identifies exactly which prior fills that attestation covers.
+  // Replay verifies these links and approvals, not elapsed wall time.
+  const traded=final ? [] : tradedSeats(data.state,action,next.state)
+  const lastTrades=current.lastTrades?.slice() ?? data.heads.map(()=>0)
+  const previous=traded.filter(i=>lastTrades[i]>0).map(seat=>({seat,sequence:lastTrades[seat]}))
+  for (const i of traded) lastTrades[i]=p.sequence+1
+  const witness=data.marketVersion===2 && previous.length ? {minimumMs:TRADE_INTERVAL,previous} : null
+  const result = {data:next, action, reveals, traded, lastTrades,
+    proof:await receipt(p.session,p.sequence+1,p.hash,next,action,final,batch,witness)}
+  if (witness) result.tradeWitness=witness
+  if (batch) result.batch=batch
+  if (data.marketMode) result.marketKeys=current.marketKeys
+  // Auction messages refer to the signed opening, even when ordinary market
+  // fills have subsequently advanced the state. Reconstruct it on replay.
+  if (data.liveAuction && !final && next.state.auction)
+    result.auctionOpening=current.auctionOpening ?? {hash:result.proof.hash,sequence:result.proof.sequence}
   if (legacyRecords.has(current)) legacyRecords.add(result)
   return result
 }
 
 export async function replay(bundle, expectedSession) {
   check(bundle?.format==='cryptopoly/v1' && Array.isArray(bundle.history) && bundle.history.length>0 &&
-    bundle.history.length<=10000, 'Invalid proof file')
+    bundle.history.length<=(bundle.meta?.marketMode===true ? 16000 : 10000), 'Invalid proof file')
   let current = await initial(bundle.meta)
   if (expectedSession!==undefined) check(current.proof.session===expectedSession, 'Evidence belongs to a different table')
   const keys = await importKeys(bundle.meta.publicKeys,bundle.meta.terms)
   const rolls=[]
   for (const [index,entry] of bundle.history.entries()) {
-    if (index>0) current = await advance(current,entry.action,entry.reveals)
+    if (index>0) current = await advance(current,entry.action,entry.reveals,entry.batch)
+    else check(!Object.hasOwn(entry,'batch'),'Unexpected market batch')
+    check(Object.hasOwn(entry,'tradeWitness')===!!current.tradeWitness &&
+      (!current.tradeWitness || canonical(entry.tradeWitness)===canonical(current.tradeWitness)),
+      'Missing or altered trading interval')
     check(canonical(current.action)===canonical(entry.action) && canonical(current.reveals)===canonical(entry.reveals),
       'The move does not match the transcript')
     const sigs = entry.signatures
@@ -243,7 +390,7 @@ export async function replay(bundle, expectedSession) {
     } catch (e) {
       // Only the opening has two possibilities. Rebuild the original board
       // locally and require unanimous signatures over that exact snapshot.
-      if (index!==0) throw e
+      if (index!==0 || current.data.marketMode) throw e
       const boardHash=await sha('cryptopoly/board/v1|' + canonical({
         version:'history-v1-2026-12-25',board:LEGACY_BOARD,groups:GROUPS
       }))
@@ -266,7 +413,11 @@ export async function replay(bundle, expectedSession) {
       'Completion does not match the signed game')
     // Replay checks transcript coverage and both attestations. The issuing
     // service separately verifies each work ticket against its ledger window.
-    await Promise.all(keys.map((key,i)=>checkCompletion(key,c,rounds,c.signatures[i])))
+    // V1 receipts can be replayed for history only. Neither live signing
+    // nor server settlement accepts a one-miner-per-turn certificate.
+    const archived=!current.data.allSeatBits
+    const bytes=completedBytes(c,rounds,archived)
+    await Promise.all(keys.map((key,i)=>checkBytes(key,bytes,c.signatures[i])))
   }
   return current
 }

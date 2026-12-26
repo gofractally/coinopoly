@@ -1,12 +1,16 @@
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
+import { validateOrder, quoteOrder, marketBotOrder, offerSeats, purchaseRequest, auctionCost } from './engine.js'
+import { ipoCost } from './relay.js'
+import { createAuction } from './auction.js'
 // One authoritative rules engine, whether all seats are local or held by
 // independent WebRTC peers. The UI only sees states signed by every seat.
 import {
   check, random, newSeat, soloSeat, termsId, importKeys, canonical, sha, hex, hex32, checkReveal, validPiece,
   initial, advance, signProof, checkSignature, signPing, checkPing, replay, calculatePayouts,
-  signCompletion, checkCompletion, LEGACY_BOARD_HASH
+  signCompletion, checkCompletion, LEGACY_BOARD_HASH, orderDigest, orderList, signList, checkList, signOpening, checkOpening,
+  TRADE_INTERVAL, RANKED_BITS
 } from './receipts.js'
-export { verifyProof, calculatePayouts, termsId } from './receipts.js'
+export { verifyProof, verifyMarketFault, calculatePayouts, termsId } from './receipts.js'
 
 const ZERO = '0'.repeat(64)
 const TIMEOUT = 300000
@@ -32,10 +36,14 @@ export function assignPieces(roster) {
 export function tableOptions(options) {
   const maxRounds = options.maxRounds ?? 12
   check(Number.isInteger(maxRounds) && maxRounds>0 && maxRounds<=32,'Use 1 to 32 rounds')
+  check(options.marketMode===undefined || typeof options.marketMode==='boolean','Invalid market setting')
+  if (options.marketMode) check(!options.escrow && !options.funded && !options.earn && !options.rewards,
+    'Market tables use practice credits only')
   if (options.earn===true) {
-    check(!options.escrow && (options.token??'CPL')==='CPL' && (options.tokenId??0)===0 &&
-      Number(options.ante??100000)===100000,'Rewards require a free CPL table')
-    return {token:'CPL',tokenId:0,ante:100000,anteUnits:'100000',maxRounds,funded:false,earn:true}
+    check(!options.escrow && (options.token??'OPLY')==='OPLY' && (options.tokenId??0)===0 &&
+      Number(options.ante??100000)===100000,'Rewards require a free OPLY table')
+    check(options.allSeatBits===undefined || options.allSeatBits===RANKED_BITS,'Incompatible ranked proof schedule')
+    return {token:'OPLY',tokenId:0,ante:100000,anteUnits:'100000',maxRounds,funded:false,earn:true,allSeatBits:RANKED_BITS}
   }
   const token = String(options.token ?? (options.tokenId!==undefined ? String(options.tokenId) : options.escrow?'PSI':'CREDITS')).trim().toUpperCase()
   const tokenId = Number(options.tokenId ?? (/^[1-9][0-9]*$/.test(token) ? token : 1))
@@ -48,12 +56,388 @@ export function tableOptions(options) {
   const legacyPSI = funded && tokenId===1 && token==='PSI'
   if (funded) check(legacyPSI || token===String(tokenId), 'Use the selected wallet token ID')
   const anteUnits = String(BigInt(ante)*(legacyPSI ? 10000n : 1n))
-  return {token,tokenId,ante,anteUnits,maxRounds,funded}
+  if (options.marketVersion!==undefined)
+    check(options.marketMode && options.marketVersion===2,'Incompatible market version')
+  return {token,tokenId,ante,anteUnits,maxRounds,funded,...(options.marketMode ? {marketMode:true,marketVersion:2} : {})}
 }
 
 function makeTerms(cfg, roster, network, nonce) {
   return {network,accounts:roster.map(p=>p.account),token:cfg.tokenId,ante:cfg.anteUnits,
-    keys:roster.map(p=>p.key),commitments:roster.map(p=>p.commitment),nonce}
+    keys:roster.map(p=>p.key),commitments:roster.map(p=>p.commitment),nonce,...(cfg.marketMode ? {marketMode:true} : {})}
+}
+
+// Never compare timestamps from different computers. Every signer starts its
+// own clock when a fill commits and checks it again immediately before signing
+// another fill for that seat. No delay applies to rolls, passes or failed lots.
+export function tradeGate(s,head) {
+  const until=[]
+  const remaining=(seat=s.me)=>Math.max(0,Math.ceil((until[seat]??0)-performance.now()))
+  Object.defineProperty(s,'tradeRemaining',{value:remaining})
+  const waitForSeats=seats=>Math.max(0,...seats.map(i=>remaining(i)))
+  function actionDelay(state,action) {
+    if (action?.type==='accept') return waitForSeats(offerSeats(state))
+    if (action?.type==='sell' && !state.marketMode && state.tiles[action.id]?.shares)
+      return remaining(state.actor)
+    return 0
+  }
+  if (s.local) s.botMove=action=>{
+    const state=head()?.data.state
+    if (!state || state.actor===s.me) return action
+    if (action?.type==='accept' && actionDelay(state,action)) return {type:'decline'}
+    if (action?.type==='bid' && state.auction?.kind==='ipo' &&
+      waitForSeats([state.actor,state.auction.seller])) return {type:'pass'}
+    if (actionDelay(state,action) || (action?.type==='ipo' && remaining(state.actor)) ||
+      (['offer','buyAsset','buyShares','sellShares'].includes(action?.type) &&
+        waitForSeats(offerSeats(state,{...action,from:state.actor})))) {
+      return {type:state.phase==='roll'?'roll':state.phase==='buy'?'auction':'end'}
+    }
+    return action
+  }
+  function localAction(action) {
+    const state=head().data.state
+    if (state.actor===s.me)
+      check(!actionDelay(state,action),'Wait five seconds between share trades')
+  }
+  async function beforeSign(next) {
+    if (!next.traded?.length) return
+    const previous=head()
+    // An auction can close on another person's pass. In that case, and for
+    // ordinary transport skew, let the remaining interval elapse automatically.
+    let ms
+    while ((ms=waitForSeats(next.traded))>0) {
+      await new Promise(done=>setTimeout(done,ms))
+      check(head()===previous && !s.finished && !s.deadline && (s.local || s.connected),
+        'Table changed before trade approval')
+    }
+  }
+  function commit(next) {
+    const now=performance.now()
+    for (const i of next.traded||[]) until[i]=now+TRADE_INTERVAL
+  }
+  // Only a private IndexedDB save crosses browser time origins. Never put
+  // this local estimate in the public proof or accept it from another seat.
+  function save(next) {
+    const now=Date.now()
+    return next.data.state.players.map((_,i)=>now+(next.traded?.includes(i)?TRADE_INTERVAL:remaining(i)))
+  }
+  function restore(next,deadlines) {
+    const now=performance.now(), wall=Date.now()
+    next.lastTrades?.forEach((sequence,i)=>{
+      if (!sequence) return
+      const time=deadlines?.[i]
+      const left=Number.isSafeInteger(time) ? Math.min(TRADE_INTERVAL,Math.max(0,time-wall)) : TRADE_INTERVAL
+      until[i]=now+left
+    })
+  }
+  return {commit,localAction,beforeSign,save,restore}
+}
+
+// Bids use the same authenticated, ordered peer channels as the signed game.
+// Each connection supplies its seat index. A bidder never chooses that index.
+// Only the auction service receives the capability to propose a final vector.
+export function auctionChannel(s,head,broadcast,play,notify) {
+  const capability={}
+  const early=[]
+  let bids=[]
+  let stopped=false
+  const service=createAuction({
+    s, head,
+    send(item) {
+      const record=head(), opening=record?.auctionOpening
+      check(!stopped && opening && item.type==='auctionBid' && item.auction===opening.hash,
+        'This auction has closed')
+      broadcast({...item,session:record.proof.session,openingSequence:opening.sequence})
+    },
+    submit:action=>play(action,capability),
+    change:()=>{
+      bids=s.auction?.eligible.slice() ?? []
+      notify('bids')
+    }
+  })
+  function receive(i,m) {
+    const record=head()
+    if (stopped || !record || m.session!==record.proof.session || !hex32(m.auction) ||
+      !Number.isSafeInteger(m.openingSequence)) return
+    const item={type:m.type,auction:m.auction,amount:m.amount,final:m.final}
+    const opening=record.auctionOpening
+    if (opening?.hash===m.auction && opening.sequence===m.openingSequence) {
+      service.receive(i,item)
+    } else if (!opening && m.openingSequence===record.proof.sequence+1) {
+      // A bid on one direct link can precede the last opening signature
+      // on a different link. Retain only one bounded successor window.
+      check(early.length<64,'Too many bids before auction confirmation')
+      early.push({i,item})
+    }
+  }
+  function commit(next,previous) {
+    if (stopped) return
+    if (next.proof.final) { close();return }
+    service.commit(next,previous)
+    bids=s.auction?.eligible.slice() ?? []
+    for (const {i,item} of early.splice(0))
+      if (item.auction===next.auctionOpening?.hash) service.receive(i,item)
+  }
+  function authorize(action,source) {
+    if (action?.type!=='award') return
+    check(source===capability && validate(action),'Wait for all auction bids')
+  }
+  function validate(action) {
+    return !stopped && !!head()?.auctionOpening && service.validate(action)===true
+  }
+  function close() {
+    if (stopped) return
+    stopped=true
+    early.length=0
+    service.close()
+  }
+  return {commit,receive,authorize,validate,close,bid:seat=>bids[seat] || 0}
+}
+
+// A submitted order stays on its author's device until the actor calls the batch.
+// Each direct channel delivers one commitment, including for a pass. Never
+// infer a pass from silence or process orders in network arrival order.
+export function orderBook(s,head,privateKey,notify,stopPlay,start,request,disconnect) {
+  let draft=null, pending=false, timer, intent, windowTimer, retry, confirmationTimer
+  Object.defineProperties(s,{
+    queuedOrder:{get:()=>draft},
+    // A sealed pass for another player's trade must not lock the trade UI.
+    orderPending:{get:()=>!!intent}
+  })
+  function reject(error) {
+    intent?.reject(error)
+    clearInterval(retry)
+    if (!pending) clear()
+  }
+  function awaitList() {
+    if (s.local || confirmationTimer) return
+    confirmationTimer=setTimeout(()=>{
+      // No unanimous list, hence no reveal obligation. Stop the incomplete
+      // exchange and retain the last agreed checkpoint without any penalty.
+      const reason='Market confirmation timed out. Keep the last signed state. No seat forfeits.'
+      intent?.reject(Error(reason))
+      clear()
+      disconnect(reason)
+    },30000)
+  }
+  // The active player serializes proposals against the current signed head.
+  // An off-turn request says only that a batch is wanted. If a normal move
+  // crossed the request, ask again against the new head with the same limit.
+  function schedule(parent) {
+    const current=head()
+    if (!current?.data.marketMode || current.proof.hash!==parent || pending || windowTimer ||
+      s.busy || s.finished || s.deadline || current.data.state.phase==='over' ||
+      (!s.local && current.data.state.actor!==s.me)) return
+    if (s.local) {
+      void start().catch(reject)
+      return
+    }
+    s.busy=true
+    windowTimer=setTimeout(()=>{
+      windowTimer=undefined
+      s.busy=false
+      if (head()===current && !s.finished && s.connected && !pending) void start().catch(reject)
+    },100)
+  }
+  function ask() {
+    if (!intent) return
+    const current=head()
+    // Once every seat has signed, a missing reveal gets the full grace
+    // period even if that peer's channel has temporarily gone away.
+    if (pending && s.revealDeadline) return
+    if (!current || s.finished || s.deadline || current.data.state.phase==='over' || (!s.local && !s.connected))
+      return reject(Error('The table closed before your order could be signed'))
+    if (pending || s.busy) return
+    if (s.tradeRemaining?.()) return reject(Error('Wait five seconds between share trades'))
+    awaitList()
+    const parent=current.proof.hash
+    if (s.local || current.data.state.actor===s.me) schedule(parent)
+    else {
+      try { request(current.data.state.actor,{type:'orderRequest',parent}) }
+      catch(e) { reject(e) }
+    }
+  }
+  s.submitOrder=async order=>{
+    const state=head()?.data.state
+    check(state?.marketMode && state.phase!=='over' && !s.finished && !s.deadline &&
+      (s.local || s.connected) && !intent,'Wait for this market trade to finish')
+    validateOrder(state,order,s.me)
+    s.checkAuctionOrder?.(order)
+    check(!s.tradeRemaining?.(),'Wait five seconds between share trades')
+    draft=Object.freeze(copy(order))
+    const done=new Promise((resolve,reject)=>{ intent={resolve,reject,sealed:false} })
+    intent.done=done
+    if (!pending) awaitList()
+    retry=setInterval(ask,s.local ? 25 : 400)
+    ask()
+    return done
+  }
+  function committed(next) {
+    if (next.action?.type==='market') {
+      // An order submitted after our pass was sealed belongs to a fresh
+      // batch. Keep the private limit unchanged; never modify an opening.
+      if (intent && !intent.sealed && next.action.orders[s.me]===null) {
+        clear(true)
+        setTimeout(ask,0)
+        return
+      }
+      if (intent) {
+        if (canonical(next.action.orders[s.me])===canonical(draft))
+          intent.resolve(copy(next.data.state.lastBatch[s.me]))
+        else intent.reject(Error('Signed orders differ from your request'))
+      }
+      clear()
+    } else if (next.proof.final || next.data.state.phase==='over') clear()
+    else if (intent) setTimeout(ask,0)
+  }
+  function clear(keepSubmission=false) {
+    if (!keepSubmission) {
+      intent?.reject(Error('The table closed before your order could be signed'))
+      intent=undefined
+      clearInterval(retry)
+      draft=null
+    }
+    clearTimeout(windowTimer)
+    windowTimer=undefined
+    clearTimeout(confirmationTimer)
+    confirmationTimer=undefined
+    pending=false
+    clearInterval(timer)
+    timer=undefined
+    delete s.marketDeadline
+    delete s.revealDeadline
+    delete s.missingReveals
+  }
+  // A timeout is a local practice result only. It cannot establish absence
+  // to a third party and never creates a new signed state or settlement.
+  function forfeit(missing,evidence) {
+    const current=head()
+    if (!current || s.finished || !current.data.marketMode || s.earn || s.funded) return
+    intent?.resolve(null)
+    clear()
+    s.marketForfeit={missing,reason:evidence?'contradiction':'timeout',localOnly:true,...(evidence?{evidence}:{})}
+    const eligible=current.proof.balances.map((_,i)=>!missing.includes(i))
+    s.payoutUnits=calculatePayouts(String(s.ante),current.proof.balances,eligible)
+    s.payouts=s.payoutUnits.map(Number)
+    s.finished=true
+    s.busy=false
+    s.status=evidence?'Signed market reveal contradicted the approved list':'Market reveal timed out'
+    s.social?.stop()
+    stopPlay()
+    notify('market-forfeit')
+  }
+  async function local(keys,bot) {
+    const current=head(), {state}=current.data
+    check(state.marketMode && state.phase!=='over','Cannot clear the market now')
+    pending=true
+    try {
+      const orders=state.players.map((_,i)=>bot ? (i===bot.seat?bot:null) : (i===s.me?draft:null))
+      if (orders[s.me]!==null) intent.sealed=true
+      const salts=orders.map(()=>random())
+      const commitments=await Promise.all(orders.map((order,i)=>orderDigest(current,i,{salt:salts[i],order})))
+      const list=await orderList(current,commitments)
+      const signatures=await Promise.all(keys.map(k=>signList(k.sign,list)))
+      const openings=await Promise.all(keys.map((k,i)=>signOpening(k.sign,list,i,commitments[i])))
+      return {orders,certificate:{commitments,signatures,salts,openings}}
+    } catch(e) { pending=false;throw e }
+  }
+  function receive(x,i,m) {
+    check(i!==s.me && (m.type==='orderCommit' ? hex32(m.digest) :
+      m.type==='orderAgree' || (m.type==='orderOpen' && hex32(m.salt))), 'Invalid market message')
+    const slots=x[m.type]??=Array(s.names.length).fill(null)
+    if (!slots[i]) slots[i]=m
+  }
+  function watch(x,broadcast) {
+    clearTimeout(confirmationTimer)
+    confirmationTimer=undefined
+    const deadline=Date.now()+TIMEOUT
+    let notified=false
+    s.marketDeadline=s.revealDeadline=deadline
+    s.missingReveals=x.missing()
+    timer=setInterval(()=>{
+      const now=Date.now()
+      if (!head() || s.finished || now>=deadline) {
+        clearInterval(timer)
+        const missing=x.missing()
+        if (missing.length) forfeit(missing)
+        return
+      }
+      // Even if we have all openings, a peer may still need our packet.
+      try { broadcast(x.orderOpen[s.me]) } catch { /* Retry until deadline. */ }
+      if (!notified && x.missing().length) {
+        notified=true
+        notify('reveal-wait')
+      }
+    },5000)
+  }
+  async function seal(x,broadcast) {
+    const current=head(), {data,proof,marketKeys}=current
+    check(data.marketMode && data.state.phase!=='over','Cannot clear the market now')
+    if (x.certificate) return x.orders
+    const parent=proof.hash, me=s.me, n=data.heads.length
+    const commitments=x.orderCommit??=Array(n).fill(null)
+    const approvals=x.orderAgree??=Array(n).fill(null)
+    const openings=x.orderOpen??=Array(n).fill(null)
+    if (!commitments[me]) {
+      pending=true
+      awaitList()
+      x.mine={salt:random(),order:draft}
+      if (intent) intent.sealed=true
+      commitments[me]={type:'orderCommit',parent,digest:await orderDigest(current,me,x.mine)}
+      broadcast(commitments[me])
+    }
+    if (commitments.includes(null)) return
+    check(commitments.every(m=>m.parent===parent),'Conflicting market commitments')
+    if (!approvals[me]) {
+      x.digests=commitments.map(m=>m.digest)
+      x.list=await orderList(current,x.digests)
+      approvals[me]={type:'orderAgree',parent,sig:await signList(privateKey(),x.list)}
+      broadcast(approvals[me])
+    }
+    if (approvals.includes(null)) return
+    if (!openings[me]) {
+      check(approvals.every(m=>m.parent===parent),'Conflicting commitment lists')
+      x.listSignatures=approvals.map(m=>m.sig)
+      await Promise.all(marketKeys.map((key,i)=>checkList(key,x.list,x.listSignatures[i])))
+      const sig=await signOpening(privateKey(),x.list,me,x.digests[me])
+      if (head()!==current || s.finished) return
+      openings[me]={type:'orderOpen',parent,...x.mine,sig}
+      x.valid=new Set([me])
+      x.missing=()=>marketKeys.map((_,i)=>i).filter(i=>!x.valid.has(i))
+      watch(x,broadcast)
+      broadcast(openings[me])
+    }
+    for (const i of x.missing()) {
+      const m=openings[i]
+      if (!m) continue
+      let digest
+      try {
+        check(m.parent===parent,'Stale opening')
+        digest=await orderDigest(current,i,m)
+        await checkOpening(marketKeys[i],x.list,i,digest,m.sig)
+      } catch {
+        // Unattributed packets prove nothing. Allow the genuine retry.
+        openings[i]=null
+        continue
+      }
+      if (digest!==x.digests[i]) {
+        forfeit([i],{seat:i,commitments:x.digests,signatures:x.listSignatures,open:copy(m)})
+        return
+      }
+      if (m.order!==null) validateOrder(data.state,m.order,i)
+      x.valid.add(i)
+    }
+    if (s.finished || head()!==current) return
+    s.missingReveals=x.missing()
+    if (s.missingReveals.length) return
+    delete s.missingReveals
+    delete s.marketDeadline
+    delete s.revealDeadline
+    x.certificate={commitments:x.digests,signatures:x.listSignatures,
+      salts:openings.map(m=>m.salt),openings:openings.map(m=>m.sig)}
+    x.orders=openings.map(m=>m.order)
+    return x.orders
+  }
+  return {clear,local,receive,seal,schedule,committed,submission:()=>intent?.done}
 }
 
 // Sign the actual DTLS certificate pair observed on this transport. A forwarded
@@ -79,7 +463,7 @@ function unpack(text, type) {
     const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(value.slice(4)),x=>x.charCodeAt(0))))
     check(data.description.type===type && typeof data.description.sdp==='string','Invalid description')
     return data
-  } catch { throw new Error('Paste the complete Cryptopoly '+(type==='offer'?'invite':'answer')+'.') }
+  } catch { throw new Error('Paste the complete Coinopoly '+(type==='offer'?'invite':'answer')+'.') }
 }
 
 export async function gather(pc) {
@@ -139,7 +523,10 @@ export function backups() {
 
 export async function recover(bundle,escrow,callbacks={}) {
   check(escrow && bundle?.meta?.terms && Array.isArray(bundle.history),'Select a wallet backup')
+  check(!Object.hasOwn(bundle.meta,'marketMode') && !Object.hasOwn(bundle.meta.terms,'marketMode'),
+    'Market tables do not use escrow')
   check(!Object.hasOwn(bundle.meta,'preset'),'A practice preset cannot use a wallet')
+  check(!Object.hasOwn(bundle.meta,'soloDeals'),'Local practice cannot use a wallet')
   check(!bundle.meta.earn && bundle.meta.terms.token!==0,'Free matches do not use escrow recovery')
   const {token,ante,maxRounds,terms}=bundle.meta
   const s=makeSession({token,ante,maxRounds,tokenId:terms.token,escrow},callbacks,false,true)
@@ -169,8 +556,9 @@ export async function restorePractice(callbacks={}) {
       !Object.hasOwn(bundle,'completion') && Array.isArray(names) && Array.isArray(seats) &&
       seats.length===names.length && terms.accounts.every((a,i)=>a===String(i+1)),
       'Invalid solo practice save')
-    const s=makeSession({names,piece:pieces[0],maxRounds,token,ante,tokenId:terms.token,preset,autoSave:true},callbacks,true)
-    await s.startLocal({store,bundle,seats})
+    const s=makeSession({names,piece:pieces[0],maxRounds,token,ante,tokenId:terms.token,preset,
+      marketMode:bundle.meta.marketMode,autoSave:true},callbacks,true)
+    await s.startLocal({store,bundle,seats,tradeDeadlines:saved.tradeDeadlines})
     return s
   } catch (e) {
     store.close()
@@ -178,21 +566,22 @@ export async function restorePractice(callbacks={}) {
   }
 }
 
-const waitingWork=total=>({status:'waiting',rolls:0,total,verified:0,mine:0,progress:null,error:''})
+const waitingWork=total=>({status:'waiting',rolls:0,total,verified:0,mine:0,submitted:0,lastProof:null,progress:null,error:''})
 
-// The native ticket scope is the exact game and signed post-roll hash.
-// Round material comes from the local service, never the remote browser.
+// Each native ticket belongs to one miner and roll. The challenge separately
+// binds the signed post-roll state. Only the local service supplies the round.
 async function nativeRound(rewards,job,window) {
   const r=await rewards.workRound(window??0)
   check(r && (window===undefined || window===r.window) && r.app==='5507708022037610496' &&
-    hex32(r.seed) && hex32(r.program) && r.target===10,'Native PoWer Play round unavailable')
+    hex32(r.seed) && hex32(r.program) && r.target===RANKED_BITS,'Native PoWer Play round unavailable')
   const {session,hash,index,account}=job
   const bytes=h=>Uint8Array.from(h.match(/../g),v=>parseInt(v,16))
+  const scope=await sha(['coinopoly/miner/v1',session,index,account].join('|'))
   const challenge=await sha(['cryptopoly/power/v1',session,hash,index,account].join('|'))
   const app=new Uint8Array(8)
   new DataView(app.buffer).setBigUint64(0,BigInt(r.app),true)
   const tag=new TextEncoder().encode('powerplay/app-ticket/v1\0')
-  const payload=Uint8Array.of(...tag,...bytes(r.seed),...app,...bytes(session),...bytes(challenge))
+  const payload=Uint8Array.of(...tag,...bytes(r.seed),...app,...bytes(scope),...bytes(challenge))
   const ticketSeed=hex(await crypto.subtle.digest('SHA-256',payload))
   return {...r,ticketSeed}
 }
@@ -200,13 +589,19 @@ async function nativeRound(rewards,job,window) {
 // This lane observes committed rolls only. Work never influences dice, alters
 // the game hash, waits on a proposer, or gates an ordinary move or exit.
 export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send,onSettle,info,changed,rewards}) {
-  const n=terms.accounts.length, total=n*rounds, session=s.sessionId
-  check(s.earn && !s.funded && !s.local && (TEST_NETWORK || nativePower) && terms.network===CHAIN_ID &&
+  const n=terms.accounts.length, rollCount=n*rounds, total=rollCount*n, session=s.sessionId
+  check(s.earn && !s.marketMode && !terms.marketMode && !s.funded && !s.local && (TEST_NETWORK || nativePower) && terms.network===CHAIN_ID &&
     terms.token===0 && terms.ante==='100000' && hex32(session) && n>=2 && n<=4 &&
     publicKeys.length===n && Number.isInteger(seat) && seat>=0 && seat<n &&
     Number.isInteger(rounds) && rounds>=1 && rounds<=32,'Rewards require a named test match')
   const view=s.work=waitingWork(total)
+  // One agreed hash per roll, one proof per seat. The signer of the
+  // authenticated channel fixes the column. Packets cannot name a miner.
   const rolls=[], windows=Array(total), nonces=Array(total)
+  const contexts=[], slot=(index,miner)=>index*n+miner
+  view.perSeat=rollCount
+  view.bySeat=Array(n).fill(0)
+  const searches=new Map()
   const incoming=new Map(), signatures=Array(n).fill(null)
   let power=null, ended=null, certificate=null, stopped=false, started=false
   let revision=Promise.resolve()
@@ -229,8 +624,10 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     check(!started && callbacks.createPower && callbacks.verifyPower,'Roll proof worker unavailable')
     started=true
     power=callbacks.createPower({
+      ranked:true,
       onUpdate(progress) {
         if (stopped || certificate) return
+        if (progress.phase==='done') searches.set(progress.index,progress)
         view.progress=progress
         changed()
       },
@@ -243,23 +640,33 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     }
     update('active')
   }
-  async function ticket(index,item) {
+  async function enrollment() {
     const {room,now}=await info()
-    if (stopped) return
     check(room?.status==='active' && room.session===session && room.rounds===rounds &&
       room.token===0 && canonical(room.accounts)===canonical(terms.accounts) &&
       Number.isSafeInteger(room.started) && Number.isSafeInteger(now) && room.started<=now,
       'Free match enrollment changed')
-    const job={session,hash:rolls[index],index,account:terms.accounts[index%n]}
+    // Do not retain all previous native share rows for every new roll.
+    return {started:room.started,now}
+  }
+  async function ticket(index,miner,item) {
+    const position=slot(index,miner)
+    // All verifiers share a single enrollment read per signed roll. Refresh
+    // the cutoff if a remote miner started after a round boundary.
+    let {started,now}=await contexts[index]
+    if (stopped) return
+    if (item && Number.isInteger(item.window) && item.window>Math.floor(now/420)) ({started,now}=await enrollment())
+    if (stopped) return
+    const job={session,hash:rolls[index],index,account:terms.accounts[miner]}
     if (item) check(Number.isInteger(item.window) && item.window>=0 && item.window<=0xffffffff,
       'Invalid roll proof window')
     if (nativePower) job.round=await nativeRound(rewards,job,item?.window)
     else {
       const latest=Math.floor(now/420)
       const window=item ? item.window : latest
-      check(window>=Math.floor(room.started/420) && window<=latest,'Roll proof is outside the match window')
+      check(window>=Math.floor(started/420) && window<=latest,'Roll proof is outside the match window')
       const seed=await sha(['cryptopoly/pwp/fixture/v1',terms.network,window].join('|'))
-      job.round={seed,difficulty:14,target:10,window}
+      job.round={seed,difficulty:14,target:RANKED_BITS,window}
     }
     const {window}=job.round
     if (stopped) return
@@ -270,12 +677,22 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
       'Invalid roll proof')
     if (stopped) return
     if (!item) {
-      if (nativePower) await rewards.prove({session,index,hash:job.hash,window,nonce})
-      if (stopped) return
+      if (nativePower) {
+        await rewards.prove({session,index,hash:job.hash,window,nonce})
+        // The wallet confirms a transaction, not the amount of winning weight.
+        // A late disconnect cannot revoke the miner's on-chain submission.
+        view.submitted++
+      }
+      const {difficulty,target}=job.round
+      view.lastProof={index,window,hash:job.hash,nonce,account:job.account,difficulty,target}
+      view.lastSearch=searches.get(index)
+      searches.delete(index)
+      if (stopped) return changed()
       send({type:'ticket',index,window,nonce})
     }
-    windows[index]=window
-    nonces[index]=nonce
+    windows[position]=window
+    nonces[position]=nonce
+    view.bySeat[miner]++
     view.verified++
     if (!item) view.mine++
     changed()
@@ -309,8 +726,8 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     if (view.status==='settled' || view.status==='settling') return
     update('settling')
     try {
+      // Only ranked settlement needs a completed game. Native work is credited by prove().
       await onSettle()
-      if (nativePower) for (const window of new Set(windows)) await rewards.award(session,window)
       update('settled')
     } catch(e) { update('error',e.message||'Unable to post the completed game') }
   }
@@ -324,10 +741,13 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     }
     if (item?.type!=='ticket') return
     const {index,window,nonce}=item
-    if (!Number.isInteger(index) || index<0 || index>=total || index%n!==from || incoming.has(index)) return
-    // Full mesh delivery can outrun another seat's final acknowledgement.
-    incoming.set(index,{window,nonce})
-    if (rolls[index]) void ticket(index,incoming.get(index)).catch(failed)
+    if (!Number.isInteger(index) || index<0 || index>=rollCount || index>rolls.length) return
+    const position=slot(index,from)
+    if (incoming.has(position)) return
+    // A peer can send before our final ACK. No search or check runs until
+    // this browser has committed that exact roll. Retries count once.
+    incoming.set(position,{window,nonce})
+    if (rolls[index]) void ticket(index,from,incoming.get(position)).catch(failed)
   }
   function commit(next,actor) {
     if (stopped || certificate) return
@@ -338,14 +758,19 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
       check(started && !ended,'Reward game already ended')
       if (action?.type==='roll') {
         const index=rolls.length
-        check(index<total && index+1===data.rolls && actor===index%n,'Missing or unexpected roll')
+        check(index<rollCount && index+1===data.rolls && actor===index%n,'Missing or unexpected roll')
         rolls.push(p.hash)
         view.rolls=rolls.length
         changed()
-        if (actor===seat || incoming.has(index)) void ticket(index,incoming.get(index)).catch(failed)
+        contexts.push(enrollment())
+        void ticket(index,seat).catch(failed)
+        for (let other=0;other<n;other++) {
+          const pending=incoming.get(slot(index,other))
+          if (pending) void ticket(index,other,pending).catch(failed)
+        }
       }
       if (p.final) {
-        if (data.state.phase!=='over' || data.rolls!==total || rolls.length!==total)
+        if (data.state.phase!=='over' || data.rolls!==rollCount || rolls.length!==rollCount)
           return stop('The match ended before the scheduled last turn')
         ended=copy(p)
         update('finishing')
@@ -364,7 +789,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   let cfg=tableOptions(options)
   const ledger=cfg.earn ? rewards : escrow
   if (cfg.earn) check(!local && !recovery && (TEST_NETWORK || nativePower) && rewards?.enroll && rewards?.attest,
-    'Free CPL rewards require a named PsiDE test table')
+    'Ranked OPLY games require a named PsiDE test table')
   const s = {
     ...cfg, me:0, local, recovery, preset, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
     exitVotes:[], responded:[], evidence:null, terms:null, payouts:[], settlementBalances:null, stateHash:null, room:null, error:'',
@@ -373,11 +798,23 @@ function makeSession(options,callbacks,local,recovery=false) {
     export:exportBundle,settle
   }
   let privates=[], publicKeys=[], roster=[], network=ZERO, nonce=random(), meta=null, current=null
+  Object.defineProperty(s,'soloDeals',{enumerable:true,get:()=>!!(local && current?.data.soloDeals)})
+  if (local) Object.assign(s,{settleDeal,submitBotOrder})
+  let auction=null, waitingAward=null
+  const trades=tradeGate(s,()=>closed ? null : current)
+  const book=orderBook(s,()=>closed ? null : current,()=>privates[s.me].sign,
+    event=>emit(event),()=>{ waits.get('orders')?.(null); waits.get('ack')?.(null) },
+    ()=>play({type:'market'},book),(_,m)=>send(m),reason=>{
+      disconnected(reason)
+      channel?.close()
+      pc?.close()
+    })
+  let batch=null
   let pc=null, channel=null, closed=false, inQueue=Promise.resolve(), election=null, awaitingRoll=null
   let genesis=null, genesisSent=false, initialPeerSig=null, starting=false, sessionId=null, challenge=null
   let history=[], heartbeat, binding
   let work=null
-  if(cfg.earn) s.work=waitingWork(2*cfg.maxRounds)
+  if(cfg.earn) s.work=waitingWork(4*cfg.maxRounds)
   // The same private connection carries table conversation. It never enters
   // action processing, settlement, the AI context or saved transcripts.
   function bindTransport(){
@@ -460,7 +897,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     check(/^[^<>\x00-\x1f\x7f]{1,32}$/.test(name),'Enter a name of 1 to 32 characters')
     let account=String(i+1)
     if (cfg.funded || cfg.earn) {
-      if (cfg.earn) check(s.introduction,'Use an account invitation to earn CPL')
+      if (cfg.earn) check(s.introduction,'Use an account invitation to play for rank')
       const info=await wallet()
       if (cfg.earn) check(info.user===s.introduction.accounts[i] && name==='@'+info.user,
         'The invited account does not match the signed-in account')
@@ -473,14 +910,21 @@ function makeSession(options,callbacks,local,recovery=false) {
     roster[i]=participant(privates[i],account,name,preferredPiece)
   }
 
-  async function prepare() {
+  async function prepare(savedMeta) {
     const terms=makeTerms(cfg,roster,network,nonce)
     sessionId=await termsId(terms)
     const names=roster.map(p=>p.name)
     if (!local) check(names.every(name=>typeof name==='string' && !/[<>]/.test(name)),'Invalid player name')
     const pieces=assignPieces(roster)
     meta={terms,publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,token:cfg.token,ante:cfg.ante}
-    if (cfg.earn) meta.earn=true
+    if (local && (!savedMeta || savedMeta.soloDeals===true)) meta.soloDeals=true
+    if ((savedMeta ?? callbacks).liveAuction===true) meta.liveAuction=true
+    if (cfg.marketMode) {
+      meta.marketMode=true
+      if (!savedMeta || savedMeta.marketVersion===2) meta.marketVersion=cfg.marketVersion
+      else { delete cfg.marketVersion; delete s.marketVersion }
+    }
+    if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
     if (s.asset) meta.asset=copy(s.asset)
     if (s.introduction) {
       const intro=copy(s.introduction)
@@ -494,6 +938,10 @@ function makeSession(options,callbacks,local,recovery=false) {
     challenge=await sha(canonical({sessionId,genesis:genesis.proof.hash}))
     Object.assign(s,cfg,{names:[...names],pieces:Object.freeze([...pieces]),terms:copy(terms),sessionId,accepted:names.map(()=>local),
       exitVotes:names.map(()=>false),responded:names.map(()=>false)})
+    if (meta.liveAuction) {
+      s.liveAuction=true
+      auction=auctionChannel(s,()=>closed?null:current,item=>{if (!local) send(item)},play,emit)
+    }
     if (cfg.earn) work=rewardSession({
       s,callbacks,rewards,terms,rounds:cfg.maxRounds,seat:me(),key:privates[me()].sign,publicKeys,
       send:item=>send({type:'power',item}),onSettle:postCompletion,info:()=>wallet(sessionId),changed:()=>emit('work')
@@ -524,7 +972,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     } else privates=await Promise.all(names.map(()=>newSeat()))
     roster=privates.map((p,i)=>participant(p,String(i+1),names[i],i===0 ? preferredPiece : 0))
     if (resume) nonce=resume.bundle.meta.terms.nonce
-    await prepare()
+    await prepare(resume?.bundle.meta)
     s.ready=true
     if (resume) {
       const {bundle}=resume
@@ -536,20 +984,24 @@ function makeSession(options,callbacks,local,recovery=false) {
       const test=random()
       await Promise.all(privates.map(async(p,i)=>
         checkPing(publicKeys[i],sessionId,test,await signPing(p.sign,sessionId,test))))
-      history=bundle.history.slice(0,-1).map(({action,reveals,signatures})=>({action,reveals,signatures}))
+      history=bundle.history.slice(0,-1).map(({action,reveals,signatures,batch,tradeWitness})=>
+        ({action,reveals,signatures,...(batch?{batch}:{}),...(tradeWitness?{tradeWitness}:{})}))
       commit(head,null)
+      trades.restore(head,resume.tradeDeadlines)
       s.status='Practice'
     } else await signLocal(genesis,'start')
     delete s.startLocal
   }
 
-  const entry=next=>({action:next.action,reveals:next.reveals,signatures:next.proof.signatures})
-  async function signLocal(next,event) {
+  const entry=next=>({action:next.action,reveals:next.reveals,signatures:next.proof.signatures,
+    ...(next.batch ? {batch:next.batch} : {}),...(next.tradeWitness ? {tradeWitness:next.tradeWitness} : {})})
+  async function signLocal(next,event,confirm) {
     next.proof.signatures=await Promise.all(privates.map(p=>signProof(p.sign,next.proof)))
+    confirm?.()
     if (soloStore) {
       try {
         const bundle={format:'cryptopoly/v1',meta,history:[...history,entry(next)],proof:next.proof}
-        await soloStore.write(bundle,soloKeys,current?.proof.hash)
+        await soloStore.write(bundle,soloKeys,current?.proof.hash,trades.save(next))
         if (next.proof.final) closeSave()
       } catch { saveFailed() }
     }
@@ -563,11 +1015,16 @@ function makeSession(options,callbacks,local,recovery=false) {
   }
 
   function commit(next,event) {
+    const previous=current
     const actor=current?.data.state.actor
+    trades.commit(next)
+    book.committed(next)
+    if (next.action?.type==='market' || next.proof.final) batch=null
     current=next
     const p=next.proof
     history.push(entry(next))
     s.evidence=copy(p)
+    if (s.agentOrder) delete s.agentOrder
     s.state=copy(next.data.state)
     s.lastAction=copy(next.action)
     s.stateHash=p.hash
@@ -577,8 +1034,10 @@ function makeSession(options,callbacks,local,recovery=false) {
     s.error=''
     election=null
     awaitingRoll=null
+    waitingAward=null
     s.exitVotes.fill(p.final)
     if (p.final) { s.deadline=null; s.social?.stop() }
+    auction?.commit(next,previous)
     work?.commit(next,actor)
     if (event) {
       persist()
@@ -608,6 +1067,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   }
   function disconnected(reason) {
     clearInterval(heartbeat)
+    auction?.close()
     s.social?.stop()
     s.connected=false
     s.ready=false
@@ -707,13 +1167,15 @@ function makeSession(options,callbacks,local,recovery=false) {
     const offer=unpack(text,'offer')
     check(cfg.funded===offer.cfg?.funded && !!cfg.earn===!!offer.cfg?.earn,
       'The invitation and table must use the same practice or wallet mode')
+    if (s.introduction || options.marketMode!==undefined)
+      check(!!cfg.marketMode===!!offer.cfg.marketMode,'Choose the same market setting as the host')
     cfg=tableOptions({...offer.cfg,escrow})
     check(canonical(cfg)===canonical(offer.cfg),'Mismatched table settings')
     s.me=1
     nonce=offer.nonce
     network=offer.network
     check(cfg.funded || cfg.earn || network===ZERO,'Invalid practice network')
-    if (cfg.earn) s.work.total=2*cfg.maxRounds
+    if (cfg.earn) s.work.total=4*cfg.maxRounds
     roster[0]=offer.seat
     await makeSeat()
     await prepare()
@@ -800,23 +1262,130 @@ function makeSession(options,callbacks,local,recovery=false) {
   let pending=null
   function canMove() {
     ensureOpen()
-    check(!recovery && current && !s.busy && !s.deadline && !pending && !awaitingRoll && !election && !signingExit,
+    check(!recovery && current && !s.busy && !s.deadline && !pending && !awaitingRoll && !batch && !election && !signingExit,
       'Wait for the pending move or complete settlement')
   }
-  async function play(input) {
+  // Only a private practice key set may sign both sides of a chat agreement.
+  // The caller can retain its original snapshot to reject a stale model answer.
+  function soloHead(expected) {
     canMove()
+    check(local && !ledger && !cfg.funded && !cfg.earn && current.data.soloDeals &&
+      current.data.state.phase!=='over','Start a new solo practice game to trade anytime')
+    check(s.state===expected && !book.submission(),'The table changed. Review the trade again.')
+    return current
+  }
+  function protectBid(state,seat,cost) {
+    const bid=auction?.bid(seat)
+    if (!bid) return
+    const cents=n=>Math.round(n*100)
+    check(cents(cost)+cents(auctionCost(state,bid))<=cents(state.players[seat].balance),
+      'That cash is reserved for an auction bid.')
+  }
+  async function settleDeal(from,action,expected=s.state) {
+    const record=soloHead(expected)
+    const request=copy({type:'deal',from,action})
+    s.busy=true
+    try {
+      const next=await advance(record,request)
+      const offer=request.action
+      const buyer=purchaseRequest(offer.type) ? from : offer.to
+      const cost=record.data.marketMode && next.traded.length ? ipoCost(offer.price) : offer.price
+      const confirm=()=>{
+        ensureOpen()
+        check(current===record && !s.deadline,'The table changed before agreement')
+        check(next.traded.every(i=>!s.tradeRemaining(i)),'Wait five seconds between share trades')
+        protectBid(record.data.state,buyer,cost)
+      }
+      confirm()
+      await signLocal(next,'move',confirm)
+      return copy(next.action)
+    } finally { s.busy=false }
+  }
+  function quotedTo(seat,id) {
+    const matches=q=>q?.action?.id===id && (q.seat===undefined || q.seat===seat)
+    return matches(s.social?.pendingDeal) || s.social?.pendingDeals?.some(matches) ||
+      s.social?.outboundQuotes?.some(matches)
+  }
+  async function submitBotOrder(order,expected=s.state) {
+    const {data:{state}}=soloHead(expected)
+    const item=copy(order)
+    check(state.marketMode && item?.seat>0,'Choose another computer seat in Market Mode')
+    validateOrder(state,item,item.seat)
+    check(!s.tradeRemaining(item.seat),'Wait five seconds between share trades')
+    check(!quotedTo(item.seat,item.id),'That network has a pending agreement')
+    check(quoteOrder(state,item.id,item.seat,item.quantity).limit===item.limit,
+      'The market price has changed')
+    if (item.quantity>0) protectBid(state,item.seat,item.limit)
+    await play({type:'market'},book,item)
+    return copy(current.data.state.lastBatch[item.seat])
+  }
+  // Advice is a one-use draft for this public snapshot only. Reprice against
+  // the private signed head, then follow the ordinary market/signature path.
+  function soloOrder(state) {
+    const draft=s.agentOrder, seat=state.actor
+    delete s.agentOrder
+    if (draft?.state===s.state) {
+      if (draft.order===null) return null
+      if (typeof s.askAgent==='function') {
+        try {
+          const order=copy(draft.order)
+          validateOrder(state,order,seat)
+          if (quotedTo(seat,order.id)) return null
+          if (quoteOrder(state,order.id,seat,order.quantity).limit===order.limit) return order
+        } catch { /* A bad recommendation cannot interrupt the turn. */ }
+      }
+    }
+    const fallback=marketBotOrder(state,seat)
+    return fallback && quotedTo(seat,fallback.id) ? null : fallback
+  }
+
+  async function play(input,source,bot) {
+    // Give an accepted human trade its own signed successor before a fast
+    // local bot can finish the turn. No network handshake waits on this.
+    if (local && source!==book && book.submission()) await book.submission().catch(()=>{})
+    canMove()
+    check(input?.type!=='market' || source===book,'Use submitOrder for market trades')
     const action=copy(input)
-    check(action && action.type!=='exit' && !Object.hasOwn(action,'dice'),'The table generates its own dice')
+    check(action?.type!=='deal','Use settleDeal for a solo agreement')
+    if (action?.type==='award') {
+      check(auction,'No live auction')
+      auction.authorize(action,source)
+    }
+    check(action && action.type!=='exit' && !Object.hasOwn(action,'dice') && !Object.hasOwn(action,'orders'),
+      'The table generates its own dice and collects market orders')
     const isRoll=action.type==='roll'
     if (isRoll) check(Object.keys(action).length===1 && current.data.state.phase==='roll','Cannot roll now')
     if (!local) {
       requireConnected()
       check(current.data.state.actor===me(),'Wait for your turn')
     }
+    trades.localAction(action)
+    if (local && !s.continuousAgents && cfg.marketMode && action.type==='end' && current.data.state.phase==='end' &&
+        current.data.state.actor!==me() && !s.tradeRemaining(current.data.state.actor) && Object.keys(action).length===1) {
+      const auto=soloOrder(current.data.state)
+      if (auto) await play({type:'market'},book,auto)
+      if (book.submission()) {
+        await book.submission().catch(()=>{})
+        canMove()
+      }
+    }
     const parent=current.proof.hash
     s.busy=true
     try {
       const reveals=[]
+      if (cfg.marketMode && action.type==='market') {
+        check(current.data.state.phase!=='over' && Object.keys(action).length===1,'Cannot clear the market now')
+        if (local) {
+          batch=await book.local(privates,bot)
+          action.orders=batch.orders
+        }
+        else {
+          batch={}
+          await book.seal(batch,send)
+          action.orders=batch.orders || await waitFor(waits,'orders',TIMEOUT+30000)
+          if (s.finished) return
+        }
+      }
       if (isRoll) {
         if (local) reveals.push(...privates.map(p=>p.reveal(current.data.rolls)))
         else {
@@ -825,7 +1394,8 @@ function makeSession(options,callbacks,local,recovery=false) {
           reveals[other()]=await waitFor(waits,'roll')
         }
       }
-      const next=await advance(current,action,reveals)
+      const next=await advance(current,action,reveals,batch?.certificate)
+      await trades.beforeSign(next)
       if (local) {
         await signLocal(next,'move')
       } else {
@@ -834,7 +1404,7 @@ function makeSession(options,callbacks,local,recovery=false) {
         const sig=await signProof(privates[me()].sign,next.proof)
         next.proof.signatures[me()]=sig
         send({type:'propose',parent,action:next.action,sig})
-        await waitFor(waits,'ack')
+        await waitFor(waits,'ack',batch?TIMEOUT+30000:15000)
       }
       return s.lastAction
     } finally { s.busy=false }
@@ -871,6 +1441,17 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     if (s.finished) return
     const p=current.proof
+    if (m.type==='auctionBid') {
+      auction?.receive(i,m)
+      if (waitingAward && auction?.validate(waitingAward.action)) {
+        const deferred=waitingAward
+        waitingAward=null
+        await receive(deferred)
+      }
+      return
+    }
+    if (m.type==='orderRequest') { book.schedule(m.parent);return }
+    if (m.type==='orderOpen' && m.parent!==p.hash) return
     if (['exit','continue'].includes(m.type) && m.parent!==p.hash) return // A move crossed an exit request.
     check(m.parent===p.hash,'Stale game state')
     if (m.type==='dispute') {
@@ -885,7 +1466,7 @@ function makeSession(options,callbacks,local,recovery=false) {
       return
     }
     if (m.type==='exit') {
-      if (pending || awaitingRoll || s.busy) return
+      if (pending || awaitingRoll || batch || s.busy) return
       s.exitVotes[i]=true
       inform('The other player requested an exit','exit-request')
       await tryExit()
@@ -899,6 +1480,20 @@ function makeSession(options,callbacks,local,recovery=false) {
       election.proof.signatures[i]=m.sig
       commit(election,'exit')
       if (cfg.funded && me()===0) await settle()
+      return
+    }
+    if (m.type==='orderCommit' || m.type==='orderAgree' || m.type==='orderOpen') {
+      if (m.type==='orderOpen' && batch?.certificate) return
+      check(cfg.marketMode && current.data.state.phase!=='over' && !pending && !s.deadline &&
+        !awaitingRoll && !election && !signingExit,'Unexpected market message')
+      if (!batch) {
+        check(current.data.state.actor===i && !s.busy && m.type==='orderCommit','Wait for the active player')
+        batch={}
+      }
+      book.receive(batch,i,m)
+      const orders=await book.seal(batch,send)
+      if (orders) waits.get('orders')?.(orders)
+      if (orders && batch.deferred) await receive(batch.deferred)
       return
     }
     if (m.type==='reveal') {
@@ -918,6 +1513,13 @@ function makeSession(options,callbacks,local,recovery=false) {
       return
     }
     check(!s.deadline && !s.busy && !pending && !election && current.data.state.actor===i,'Unexpected peer move')
+    if (batch && !batch.orders && m.type==='propose' && m.action?.type==='market') {
+      batch.deferred??=m
+      return
+    }
+    if (batch || (cfg.marketMode && m.action?.type==='market'))
+      check(batch?.orders && m.type==='propose' && m.action?.type==='market' &&
+        canonical(m.action.orders)===canonical(batch.orders),'Missing or altered market orders')
     if (m.type==='roll') {
       check(current.data.state.phase==='roll' && !awaitingRoll,'Unexpected roll')
       await checkReveal(current.data.heads[i],m.value)
@@ -930,12 +1532,17 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     check(m.type==='propose' && m.action?.type!=='exit' && (m.action?.type==='roll')===!!awaitingRoll,
       'Unexpected proposal')
+    if (m.action?.type==='award') {
+      check(auction && current.auctionOpening,'Unexpected auction award')
+      if (!auction.validate(m.action)) { waitingAward??=m;return }
+    }
     s.busy=true
     try {
-      const next=await advance(current,m.action,awaitingRoll||[])
+      const next=await advance(current,m.action,awaitingRoll||[],batch?.certificate)
       check(canonical(next.action)===canonical(m.action),'Incorrect roll')
       await checkSignature(publicKeys[i],next.proof,m.sig)
       next.proof.signatures[i]=m.sig
+      await trades.beforeSign(next)
       const sig=await signProof(privates[me()].sign,next.proof)
       next.proof.signatures[me()]=sig
       // Retain the proof even if the peer disappears during acknowledgement.
@@ -946,7 +1553,7 @@ function makeSession(options,callbacks,local,recovery=false) {
 
   async function exit() {
     ensureOpen()
-    check(!recovery && current && !s.busy && !pending && !awaitingRoll,'Wait for the current signature')
+    check(!recovery && current && !s.busy && !pending && !awaitingRoll && !batch,'Wait for the current signature')
     if (local) {
       s.busy=true
       try {
@@ -1054,7 +1661,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     if (s.connected && s.room?.status==='settled') send({type:'settled'})
   }
   function openDispute(i,newer=false) {
-    work?.stop('Only a completed game earns CPL')
+    work?.stop('Only a completed game earns OPLY')
     if (s.deadline && Date.now()>=s.deadline) throw new Error('The response window has ended')
     if (!s.deadline || newer) s.deadline=Date.now()+TIMEOUT
     s.responded[i]=true
@@ -1083,6 +1690,8 @@ function makeSession(options,callbacks,local,recovery=false) {
     check(!cfg.earn,'Free matches use the live signatures from each enrolled player')
     const candidate=copy(bundle)
     check(candidate?.meta?.preset===preset && (!preset || local),'The practice preset differs from this table')
+    check(candidate?.meta?.liveAuction===meta.liveAuction,'The auction rules differ from this table')
+    check(candidate?.meta?.soloDeals===meta.soloDeals,'The agreement rules differ from this table')
     const next=await replay(candidate,sessionId)
     check(canonical(candidate.meta.pieces)===canonical(meta.pieces),'The game pieces differ from this table')
     check(!current || next.proof.sequence>=current.proof.sequence,'Stale evidence')
@@ -1120,7 +1729,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   async function claim() {
     const room=await refresh()
     check(['settled','cancelled'].includes(room?.status) && !mask(room.claimed,me()),'No unclaimed payout')
-    if (cfg.earn) await rewards.acceptCpl()
+    if (cfg.earn) await rewards.acceptOply()
     await ledger.claim(sessionId)
     await refresh()
   }
@@ -1133,6 +1742,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   }
   function close() {
     closed=true
+    book.clear()
     closeSave()
     clearInterval(poll)
     work?.stop('Table closed')

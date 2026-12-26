@@ -1003,3 +1003,109 @@
     flex: 1;
   }
 }
+
+.deal-card {
+  background: #18273a;
+  border: 1px solid #47847e;
+  border-radius: 12px;
+  padding: 10px;
+  margin: 8px 0 12px;
+  color: #d6dfef;
+  line-height: 1.4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.deal-card strong, .deal-card b {
+  display: block;
+  font-weight: 700;
+  color: #f5f6fc;
+}
+.deal-card b { color: #78e9cd; }
+.deal-card .control-warning { color: #ffd491; margin-top: 4px; }
+.deal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.deal-actions button {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e0dafe;
+  background: #312e50;
+  border: 1px solid #aba4fc52;
+  border-radius: 9px;
+  padding: 6px 7px;
+  min-height: 32px;
+}
+.deal-actions button:first-child {
+  flex-grow: 1;
+  background: #6ce3ca;
+  color: #101729;
+}
+.deal-actions button:disabled { opacity: .6; }
+.deal-actions button:enabled:hover { filter: brightness(1.15); }
+.deal-card.past { border-color: #625d80; background: #222139; }
+.deal-card.past .deal-actions { color: #b7b1db; margin-top: 3px; }
+
+.tabs.chat-enabled button.pending-deal {
+  color: #7cebd5;
+  box-shadow: inset 0 -2px #60d7c0;
+}
+.tabs.chat-enabled button.pending-deal::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+/* Make room for the conversation and a complete offer in four-seat games. */
+@media (min-width: 941px) {
+  aside:has(.chats) .heading,
+  aside:has(.chats) .tabs button {
+    min-height: 42px;
+  }
+  aside:has(.chats) .seat {
+    min-height: 52px;
+    padding: 4px 8px;
+  }
+  aside:has(.chats) .seat .pilot {
+    height: 38px;
+    width: 38px;
+  }
+  aside:has(.chats) #bank button { min-height: 32px; }
+  aside:has(.chats) .seat small { margin-top: 1px; }
+  aside:has(.chats) .money { font-size: 16px; }
+  #feed.chats .calltools { padding-block: 5px; }
+}
+@media (min-width: 941px) and (max-height: 810px) {
+  aside:has(.chats) .seat {
+    min-height: 39px;
+    padding-block: 2px;
+  }
+  aside:has(.chats) .seat .pilot { width: 31px; height: 31px; }
+  aside:has(.chats) .who small { display: none; }
+}
+.chat-entry > small {
+  display: block;
+  margin-top: 3px;
+  color: #a99fd2;
+  font-size: 12px;
+}
+.deal-card.outgoing:not(.past) {
+  background: #2a2543;
+  border-color: #8572ba;
+}
+.deal-card.outgoing .deal-actions button:first-child {
+  color: #f8e3ee;
+  background: #553349;
+  border-color: #b36c92;
+}
+.writechat button:disabled {
+  color: #c6baf4;
+  background: #3e365b;
+  font: 600 12px Space, sans-serif;
+  cursor: default;
+}
