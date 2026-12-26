@@ -56,7 +56,7 @@ pub const EX: AccountNumber = AccountNumber::new(psibase::account_raw!("ex"));
 
 pub const WINDOW: u32 = 300;
 pub const START_CREDITS: u32 = 1000;
-pub const LOBBY_SECONDS: u32 = 300;
+pub const LOBBY_SECONDS: u32 = 60 * 60;
 pub const LOBBY_CAPACITY: usize = 64;
 pub const LOBBY_POST_BYTES: usize = 240;
 

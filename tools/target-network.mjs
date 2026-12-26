@@ -152,7 +152,7 @@ if (native)
     'Play multiplayer property games with signed results. Verify PoWer Play work and compete for CPL.'
 json('appstore/profile.json', profile)
 const publicLobbyNotice =
-  'Find practice games in Lobby or share a short room code. Type /help in table chat for trading and turn shortcuts. Public posts and game listings are on-chain transactions. Listings expire after five minutes. Earlier activity remains in chain history. Keep private details in table chat.\n\n'
+  'Find practice games in Lobby or share a short room code. Type /help in table chat for trading and turn shortcuts. Public posts and game listings are on-chain transactions. Listings last up to one hour. Earlier activity remains in chain history. Keep private details in table chat.\n\n'
 const mining = native
   ? '\nPoWer Play is enabled for the reviewed PWP service hash. An enrolled account submits a transaction for each roll. Network resource costs may apply. Only jointly signed completed schedules can earn CPL. CPL beneficiary totals are public. The installer retains the native issuer powers required by Tokens. Any qualifying PoWer Play weight is assigned to the highest finishing accounts after settlement. No PSI payment is guaranteed.\n'
   : ''

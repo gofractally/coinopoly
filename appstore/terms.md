@@ -24,7 +24,7 @@ The illustrations and character replies are fictional. Built-in and tournament o
 
 ## Public game lobby
 
-Posting, listing and removing a listing are public transactions. Your account and message or listing appear on the chain. Listings expire after five minutes and the feed shows up to 64 recent messages. Older records remain in chain history. Do not post private details. A room link lets someone ask you for an invitation. Review the players and terms before joining.
+Posting, listing and removing a listing are public transactions. Your account and message or listing appear on the chain. Listings expire after one hour. Hosts can remove them earlier. The feed shows up to 64 recent messages. Older records remain in chain history. Do not post private details. A room link lets someone ask you for an invitation. Review the players and terms before joining.
 
 ## Private tables
 

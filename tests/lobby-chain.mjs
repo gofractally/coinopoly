@@ -75,7 +75,7 @@ try {
   assert.deepEqual((await live(lab.snapshot().block)).messages,text)
   await assert.rejects(post('Spam'),/3 seconds/)
   await list('012345abcdef',3)
-  const listing = {host:'alice',code:'012345abcdef',seats:3,expiresIn:300}
+  const listing = {host:'alice',code:'012345abcdef',seats:3,expiresIn:3600}
   assert.deepEqual((await live(lab.snapshot().block)).games,[listing])
   await assert.rejects(list('001122334455',4),/10 seconds/)
   await send({type:'stop',id:requestId})
@@ -88,7 +88,10 @@ try {
   await list('',0)
   await assert.rejects(list('001122334455',2),/10 seconds/)
   assert.deepEqual((await lobby()).games,[listing])
-  now+=299
+  now+=300
+  await post('Still open after five minutes')
+  assert.deepEqual((await lobby()).games,[{...listing,expiresIn:3300}])
+  now+=3299
   await post('One second left')
   assert.equal((await lobby()).games[0].expiresIn,1)
   now++
@@ -103,9 +106,9 @@ try {
   assert.equal(recent.length,64)
   assert.equal(recent[0].text,'Line 1')
   assert.equal(recent.at(-1).text,'Line 64')
-  assert.ok(recent.every((m,i) => m.from==='bob' && m.id===String(i+5)))
+  assert.ok(recent.every((m,i) => m.from==='bob' && m.id===String(i+6)))
   assert.deepEqual(lab.snapshot().balances,initial.balances)
-  console.log('Lobby: signed senders, live PQL, cooldowns, listing withdrawal, exact 5-minute expiry, 64-message retention and unchanged wallet balances passed.')
+  console.log('Lobby: signed senders, live PQL, cooldowns, listing withdrawal, exact one-hour expiry, 64-message retention and unchanged wallet balances passed.')
 } finally {
   lab.close()
   Date.now = clock
