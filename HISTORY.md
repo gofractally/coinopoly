@@ -1,6 +1,6 @@
 # The history behind the cards
 
-Land on **Chance** at space 4 or 36, or **Community** at space 14. Inspect a space to see its deck. In Help, choose **Browse both decks** to see all 19 modern cards. Historical tables retain nine cards per deck, without Lose Keys.
+Land on **Chance** at space 7, 22 or 36, or **Community** at space 2, 17 or 33. Older boards have Chance at 4 and 36 and Community at 14. Inspect a space to see its deck. In Help, choose **Browse both decks** to see all 19 modern cards. Historical tables retain nine cards per deck, without Lose Keys.
 
 The years mark real events. The effects are game rules, and amounts in the last column are game credits. Bank payouts depend on the available surplus. See [the rules for shortfalls, gifts and operating bonuses](RULES.md#chance-and-community).
 

@@ -2,22 +2,48 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
+const sourceFor=path=>readFile(new URL('../src/'+path,import.meta.url),'utf8')
+const main=await sourceFor('main.js')
+// Load styles in the same order as the compiled app, including the rent cards.
+const css=/^import '\.\/([\w-]+\.css)'$/gm
+const styles=Array.from(main.matchAll(css),m=>'<link rel="stylesheet" href="'+m[1]+'">').join('')
 const browser = await chromium.launch({channel: 'chrome', args: ['--disable-webgl']})
 const fixture = `
-window.inspectAuction = async function(dice, ipo, spectator, live=false) {
+window.inspectAuction = async function(dice, ipo, spectator, live=false, pair) {
   clearTimeout(botTimer)
   watch = spectator === "watch" ? {moves:0} : undefined
   const e = await import('./engine.js')
   const names = ['Rhea','Orion','Skye']
   let state = e.createGame(names,12,{openingRoll:live})
+  let target
   if(live)for(const dice of [[5,6],[3,5],[1,2]])state=e.applyAction(state,{type:'roll',dice})
   if(ipo) for (const id of [1,2,3]) {
-    const amount=e.BOARD[id].price
+    const amount=e.boardFor(state)[id].price
     state.players[0].balance-=amount*1.5
     state.bank+=amount*1.5
     Object.assign(state.tiles[id],{owner:0,level:1,basis:amount})
   }
-  if (ipo) state = e.applyAction(state, {type:'ipo',id:1,price:20,shares:35})
+  if(pair) {
+    const places=e.boardFor(state)
+    target=places.find(t=>t.kind==='property'&&e.groupSize(state,t.id)===2)
+    const other=places.find(t=>t.group===target.group && t.id!==target.id)
+    const basis=other.price
+    Object.assign(state.tiles[other.id],{owner:0,basis})
+    state.players[0].balance-=basis
+    state.bank+=basis
+    state.players[0].position=e.tileAtSlot(state,(e.boardSlot(state,target.id)+places.length-5)%places.length)
+    state=e.applyAction(state,{type:'roll',dice:[2,3]})
+    if(pair==='auction')state=e.applyAction(state,{type:'auction'})
+    if(pair==='options'){
+      state=e.applyAction(state,{type:'buy'})
+      for(const id of [target.id,other.id]) state=e.applyAction(state,{type:'stake',id})
+      const held=e.boardFor(state).find(t=>t.kind==='exchange')
+      Object.assign(state.tiles[held.id],{owner:1,basis:held.price})
+      state.bank+=held.price
+      state.players[1].balance-=held.price
+    }
+    if(pair==='stake')state=e.applyAction(e.applyAction(state,{type:'buy'}),{type:'stake',id:target.id})
+  } else if (ipo) state = e.applyAction(state, {type:'ipo',id:1,price:20,shares:35})
   else {
     state = e.applyAction(state,{type:'roll',dice})
     state = e.applyAction(state,{type:'auction'})
@@ -32,26 +58,41 @@ window.inspectAuction = async function(dice, ipo, spectator, live=false) {
   }
   window.expireAsk=()=>session.play({type:'closeAuction'})
   render()
+  if(pair==='stake')tilePage(target.id)
+  if(pair)return e.rentSchedule(state,target.id)
+}
+window.inspectSpecial = async function(id,drawn) {
+  if(dialog.open)closeDialog()
+  const engine=await import('./engine.js')
+  const t=engine.boardFor(view)[id]
+  if(drawn){
+    view.card={space:id,index:0,title:t.cards[0].title,text:'Drawn'}
+    showCard()
+    return t.cards[0].title
+  }
+  if(t.kind==='tax')view.players[session.me].balance=413
+  tilePage(id)
+  return t.name
 }
 `
 try {
   for (const width of [1360,390,320]) {
-    const page = await browser.newPage({viewport:{width,height:width<=390?844:900},reducedMotion:'reduce'})
+    const page = await browser.newPage({viewport:{width,height:width===320?568:width<=390?844:900},reducedMotion:'reduce'})
     const faults=[]
     page.on('pageerror',e=>faults.push(String(e)))
     await page.route('http://localhost/**',async route=>{
       const path=new URL(route.request().url()).pathname.slice(1)
-      if (!path) return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="fonts.css"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="public-lobby.css"><div id="root"></div>'})
+      if (!path) return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+styles+'<div id="root"></div>'})
       if (!/^[\w-]+\.(js|css)$/.test(path)) return route.abort()
-      const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
+      const source=path==='main.js'?main.replace(css,'')+fixture:await sourceFor(path)
       await route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',
-        body:path==='main.js'?source.replace(/^import '.+\.css'$/gm,'')+fixture:source})
+        body:source})
     })
     await page.goto('http://localhost/')
     await page.evaluate(()=>import('./main.js'))
     await page.locator('#loading').waitFor({state:'detached'})
     for(const ipo of [false,true]){
-      await page.evaluate(ipo=>window.inspectAuction([3,4],ipo,false,true),ipo)
+      await page.evaluate(ipo=>window.inspectAuction([2,4],ipo,false,true),ipo)
       const lot=page.locator('.auction-card')
       assert.equal(await lot.locator('[role=timer]').innerText(),'7s')
       assert.match(await lot.innerText(),/Asking price/i)
@@ -104,6 +145,62 @@ try {
       await page.evaluate(()=>window.inspectAuction(null,true,false))
       assert.match(await card.innerText(),/35 of 100 shares/)
       if(process.argv[2] && width!==320) await page.screenshot({path:process.argv[2]+'/capital-ipo-'+width+'.png'})
+    }
+    for(const mode of ['buy','auction','stake']){
+      const schedule=await page.evaluate(mode=>window.inspectAuction(null,false,false,true,mode),mode)
+      const detail=mode==='stake'
+      const panel=page.locator(detail?'.property-sheet':'.property-card')
+      assert.equal(await panel.locator('.set-members > *').count(),2)
+      assert.deepEqual(await panel.locator('.rate-table dt').allTextContents(),
+        ['1 in set','Full set','1 node','2 nodes','3 nodes','4 nodes','Hub'])
+      assert.equal(await panel.locator('.rate-table [aria-current] dd').innerText(),String(schedule[detail?1:0]))
+      if(detail) {
+        assert.ok((await page.locator('.stake-income').innerText()).includes(String(schedule[2])))
+        assert.equal(await page.locator('dialog [data-do=stake]').count(),1)
+      } else {
+        assert.ok((await panel.locator('.lot-stats div:nth-child(2) dd').innerText()).includes(String(schedule[0])))
+        const area=await panel.boundingBox()
+        assert(area.y>=0 && area.y+area.height<=page.viewportSize().height)
+      }
+    }
+    const dialog=page.locator('dialog[open]')
+    const close=()=>dialog.locator('[data-do=close]').first().click()
+    await close()
+    await page.evaluate(()=>window.inspectAuction(null,false,false,true,'options'))
+    const choices=page.locator('#decision .turn-choices')
+    assert.deepEqual((await choices.locator('button').allTextContents()).map(x=>x.trim()),['Trade','Buy / sell','Stake','IPO'])
+    assert.ok(await choices.evaluate(el=>[...el.querySelectorAll('button')].every(button=>{
+      const r=button.getBoundingClientRect()
+      return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+        button.scrollWidth<=button.clientWidth+1 && button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+    })))
+    if(process.argv[2])await page.screenshot({path:process.argv[2]+'/end-options-'+width+'.png'})
+    for(const [key,action,result] of [
+      ['turnStake','turnBuild','[data-do=stake]'],
+      ['turnMarket','turnSale','[data-do=sell]'],
+      ['turnMarket','turnBank','[data-do=mortgage]'],
+      ['turnMarket','turnBid','.trade-editor [data-side=take] input:checked'],
+      ['readyIPOs','prepareIPO','[data-do=ipo]'],
+    ]){
+      await choices.locator('[data-do='+key+']').click()
+      if(process.argv[2] && key==='turnStake')await page.screenshot({path:process.argv[2]+'/end-stakes-'+width+'.png'})
+      await dialog.locator('[data-do='+action+']').first().click()
+      assert.ok(await dialog.locator(result).isVisible(),action)
+      await close()
+    }
+    for(const id of [12,23]){
+      await page.evaluate(id=>window.inspectSpecial(id,false),id)
+      const estimate=dialog.locator('.pair').filter({hasText:'You would pay now'})
+      assert.equal(Number((await estimate.innerText()).replace(/[^0-9]/g,'')),id===12?42:75)
+      assert.equal(await dialog.locator('.rate-table').count(),0)
+      if(process.argv[2])await page.screenshot({path:process.argv[2]+'/tax-'+id+'-'+width+'.png'})
+    }
+    for(const id of [8,13,18]){
+      const deck=await page.evaluate(id=>window.inspectSpecial(id,false),id)
+      await dialog.locator('[data-do=historyCards]').click()
+      assert.equal(await dialog.locator('.deck-select .current').innerText(),deck)
+      const first=await page.evaluate(id=>window.inspectSpecial(id,true),id)
+      assert.equal(await dialog.locator('.signal-card h3').innerText(),first)
     }
     assert.deepEqual(faults,[])
     await page.close()

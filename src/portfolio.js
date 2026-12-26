@@ -1,4 +1,4 @@
-import { BOARD, sellValue, sharesOf, splitShares } from './engine.js'
+import { boardFor, sellValue, sharesOf, splitShares } from './engine.js'
 import { icon } from './icons.js'
 
 // Rendering a coin draws on a canvas. Reuse its image across turn updates.
@@ -10,7 +10,7 @@ export function portfolio(state, me, { money, glyph, html }) {
   if (!player) return ''
   const assets = []
   let worth = player.balance, listed = 0
-  for (const { id, name, symbol } of BOARD) {
+  for (const { id, name, symbol } of boardFor(state)) {
     const units = sharesOf(state, id, me)
     if (!units) continue
     const tile = state.tiles[id]

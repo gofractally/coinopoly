@@ -21,7 +21,7 @@ export const GROUPS = Object.freeze([
   { name: 'Gold', color: '#ffda46' }
 ].map(Object.freeze))
 
-// Every color group occupies three contiguous spaces. Index 39 is the largest
+// On the archived board each color spans three spaces. Index 39 is the largest
 // network in the fixed market snapshot, one step before Block Reward.
 const triplet = group => MARKETS.slice(group * 3, group * 3 + 3).map(market => ({
   ...market, group, kind: 'property',
@@ -82,6 +82,54 @@ export const BOARD = Object.freeze(HISTORICAL_BOARD.map(tile => {
   return Object.freeze({...tile,cards:chance,description:'Draw a Chance card from ten moments in crypto history.'})
 }))
 
+// Stable tile IDs are used in offers, shares, history and saved proofs.
+// The path around the board is separate, so each side can have one exchange
+// at its midpoint without assigning a player's assets to different IDs.
+export const CIRCUIT = Object.freeze([
+   0,  7,  8,  9, 12,  5,  1,  4,  2,  3,
+  10, 11,  6, 16, 17, 15, 24, 14, 25, 26,
+  20, 27, 13, 28, 29, 19, 22, 31, 34, 32,
+  30, 21, 33, 18, 37, 35, 36, 38, 23, 39,
+])
+const circuitSlots = Object.freeze(BOARD.map(({id}) => CIRCUIT.indexOf(id)))
+export const boardSlot = (s,id) => s?.route ? circuitSlots[id] : id
+export const tileAtSlot = (s,slot) => s?.route ? CIRCUIT[slot] : slot
+// Color, stripe, first price, and the IDs of its networks in travel order.
+const circuitSets = [
+  ['Copper',     '#e59a70', 60, [7,9]],
+  ['Light blue', '#73dafa', 80, [1,2,3]],
+  ['Orchid',     '#e68ae7',130, [11,16,17]],
+  ['Orange',     '#ff9a3d',170, [24,25,26]],
+  ['Coral',      '#ff5e68',210, [27,28,29]],
+  ['Gold',       '#ffda46',250, [22,31,32]],
+  ['Green',      '#37d887',290, [21,33,37]],
+  ['Cobalt',     '#598aff',330, [38,39]],
+]
+const CIRCUIT_GROUPS = Object.freeze(circuitSets.map(([name,color,,ids]) =>
+  Object.freeze({name,color,size:ids.length})))
+const ranked = circuitSets.flatMap(([,,,ids])=>ids).sort((a,b)=>BOARD[b].cap-BOARD[a].cap)
+const CIRCUIT_BOARD = Object.freeze(BOARD.map(t => {
+  const id = t.id
+  if (id===12) return Object.freeze({id,kind:'tax',name:'Income Tax Due',symbol:'',percent:10,cap:100,
+    description:'Pay 10% of your cash to the bank, rounded up to a maximum of 100 credits.'})
+  if (id===23) return Object.freeze({id,kind:'tax',name:'Gas Fee',symbol:'',fee:75,
+    description:'Network traffic is high. Pay 75 credits to the bank.'})
+  if (id===8 || id===18) return Object.freeze({...BOARD[14],id})
+  if (id===13) return Object.freeze({...BOARD[4],id})
+  if (t.kind !== 'property') return t
+  const group = circuitSets.findIndex(([,,,ids])=>ids.includes(id))
+  const [name,,base,ids] = circuitSets[group]
+  const price = base + 10 * ids.indexOf(id)
+  return Object.freeze({...t,group,price,rent:price*2/5,rank:ranked.indexOf(id)+1,
+    description:name + (ids.length===2?' pair.':' trio.') +
+      ' Complete this set to double base rent and unlock staking.'})
+}))
+export const setsFor = s => s?.route ? CIRCUIT_GROUPS : GROUPS
+export function groupSize(s,id) {
+  const place = boardFor(s)[id]
+  return place?.kind === 'property' ? (setsFor(s)[place.group].size ?? 3) : 0
+}
+
 const STARTING_CREDITS = 1000
 const JAIL = BOARD.findIndex(t => t.kind === 'jail')
 const BAIL = 25
@@ -95,7 +143,7 @@ function validName(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 32 &&
     name.trim() === name && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(name)
 }
-export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {history=true, openingRoll=false} = {}) {
+export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {history=true, openingRoll=false, historical=false} = {}) {
   requireRule(Array.isArray(names) && names.length >= 2 && names.length <= 4 &&
     Array.from(names).every(validName), 'Use 2 to 4 player names of 1 to 32 characters.')
   requireRule(Number.isInteger(maxRounds) && maxRounds >= 0 && maxRounds <= 32,
@@ -113,6 +161,8 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {hi
     state.order = []
     // Signed at genesis. Replayed games without this field keep their original rule.
     state.fallingAsk = true
+    // Commit clockwise order at genesis. Older signed states have no route.
+    if (!historical) state.route = CIRCUIT
     state.openingRolls = names.map(() => [])
     state.doubles = 0
     note(state, 'Roll two dice for turn order. Highest goes first. Tied players roll again.')
@@ -125,7 +175,8 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {hi
 // zero's starting credits. No free funds or altered runtime rules.
 export function createIpoGame(names, maxRounds, options) {
   const s = createGame(names,maxRounds,options)
-  const set = BOARD.filter(place => place.group===0)
+  const board = boardFor(s)
+  const set = board.filter(place => place.group===board[1].group)
   for (const t of set) {
     deposit(s,0,t.price)
     s.tiles[t.id] = { ...empty(), owner:0, basis:t.price }
@@ -142,6 +193,7 @@ export function createIpoGame(names, maxRounds, options) {
 }
 
 function activeCount(s, seat, group, kind) {
+  const BOARD = boardFor(s)
   return s.tiles.reduce((n, t, id) => n + Number(t.owner === seat && !t.mortgaged &&
     (group === undefined || BOARD[id].group === group) &&
     (kind === undefined || BOARD[id].kind === kind)), 0)
@@ -149,28 +201,45 @@ function activeCount(s, seat, group, kind) {
 
 // Rent previews include current epoch and ownership bonuses.
 export function rent(s, id, total = s.dice[0] + s.dice[1] || 7) {
-  const place = BOARD[id], tile = s.tiles[id]
+  const place = boardFor(s)[id], tile = s.tiles[id]
   if (!isAsset(place) || tile.mortgaged) return 0
   const count = tile.owner < 0 ? 1 : activeCount(s, tile.owner, place.group, place.kind)
+  return rentForCount(s, id, count, tile.level, total)
+}
+
+// Cards, bids and the actual transfer use the same integer fee calculation.
+// Count includes this asset. Mortgaged spaces are excluded by the caller.
+export function rentForCount(s, id, count, level = 0, total = 7) {
+  const place = boardFor(s)[id]
+  if (!isAsset(place) || count < 1) return 0
   if (place.kind === 'exchange') return place.fees[count - 1]
   if (place.kind === 'pool') return place.fees[count - 1] * total
   // Additive boosts, evaluated in quarters to stay in integer credits.
-  const quarters = 4 + 3 * tile.level + (tile.level === 5 ? 4 : 0) + (s.hotGroup === place.group ? 2 : 0) +
-    (count === 3 ? 4 : count === 2 ? 1 : 0)
+  const quarters = 4 + 3 * level + (level === 5 ? 4 : 0) + (s.hotGroup === place.group ? 2 : 0) +
+    (count === groupSize(s, id) ? 4 : count === 2 ? 1 : 0)
   return place.rent * quarters / 4
+}
+
+// Project each legal build on a complete active set, including the round bonus.
+export function rentSchedule(s, id) {
+  const size = groupSize(s, id)
+  if (!size) return []
+  return Array.from({length:6}, (_, level) => rentForCount(s, id, size, level))
 }
 
 // Stakes use game credits. Keep all principal out of the free bank pool
 // until released. Each individual stake refunds four fifths of its cost.
-function stakeUnit(id) {
-  return BOARD[id]?.kind === 'property' ? BOARD[id].price / 2 : 0
+function stakeUnit(s,id) {
+  const t = boardFor(s)[id]
+  return t?.kind === 'property' ? t.price / 2 : 0
 }
-function stakeRefund(id) {
-  return Math.floor(8 * stakeUnit(id) / 10)
+function stakeRefund(s,id) {
+  return Math.floor(8 * stakeUnit(s,id) / 10)
 }
 // Construction depends on outright ownership, even when the operator still
 // collects a set bonus. Re-evaluate on every upgrade, including the hub.
 export function ownedInSet(s, id, seat = s.actor) {
+  const BOARD = boardFor(s)
   const place = BOARD[id]
   if (place?.kind !== 'property') return []
   return BOARD.filter(t => t.group === place.group && s.tiles[t.id].owner === seat && !s.tiles[t.id].mortgaged &&
@@ -178,19 +247,20 @@ export function ownedInSet(s, id, seat = s.actor) {
 }
 export function stakeCost(s, id, seat = s.actor) {
   const t = s.tiles[id]
-  return t && t.level < 5 && ownedInSet(s,id,seat).length === 3 ? stakeUnit(id) : 0
+  const size = groupSize(s,id)
+  return t && size && t.level < 5 && ownedInSet(s,id,seat).length === size ? stakeUnit(s,id) : 0
 }
 export function unstakeValue(s, id) {
   const t = s.tiles[id]
-  return t && !t.mortgaged && t.level > 0 && sharesOf(s, id, t.owner) === 100 ? stakeRefund(id) : 0
+  return t && !t.mortgaged && t.level > 0 && sharesOf(s, id, t.owner) === 100 ? stakeRefund(s,id) : 0
 }
 export function totalStaked(s, id) {
-  return (s.tiles[id]?.level || 0) * stakeUnit(id)
+  return (s.tiles[id]?.level || 0) * stakeUnit(s,id)
 }
 function unencumberedValue(s, id) {
   const t = s.tiles[id]
   if (!t || t.owner < 0) return 0
-  return Math.floor(8 * t.basis / 10) + t.level * stakeRefund(id)
+  return Math.floor(8 * t.basis / 10) + t.level * stakeRefund(s,id)
 }
 
 export function mortgageValue(s, id) {
@@ -230,6 +300,7 @@ export function splitShares(s, id, amount) {
 }
 
 export function canIPO(s, id, seat = s.actor) {
+  const BOARD = boardFor(s)
   const place = BOARD[id]
   return place?.kind === 'property' && s.tiles[id].owner === seat && seat === s.actor &&
     !s.tiles[id].shares && !s.ipoUsed && s.managed < MANAGEMENT_LIMIT &&
@@ -239,7 +310,7 @@ export function canIPO(s, id, seat = s.actor) {
 
 export function availableBank(s) {
   return s.bank - s.tiles.reduce((sum, t, id) => {
-    const pendingFee = totalStaked(s,id) - t.level * stakeRefund(id)
+    const pendingFee = totalStaked(s,id) - t.level * stakeRefund(s,id)
     return sum + sellValue(s, id) + pendingFee
   }, 0)
 }
@@ -279,6 +350,8 @@ function lotQuote(s, id, shares) {
 }
 
 const packageDeals = s => Boolean(s.order) || s.maxRounds === 0
+export const canOpenTrade = s => packageDeals(s) && s.actor === s.turn &&
+  ['roll','buy','end'].includes(s.phase) && s.managed < MANAGEMENT_LIMIT
 
 function suggestedCounter(s) {
   const to = s.turn
@@ -362,6 +435,7 @@ function nextInvitation(s,returnPhase) {
 }
 
 export function legalActions(s) {
+  const BOARD = boardFor(s)
   const { actor, phase } = s
   const player = s.players[actor]
   const out = []
@@ -437,6 +511,7 @@ export function legalActions(s) {
 }
 
 function validateAction(s, action, previewDeal = false) {
+  const BOARD = boardFor(s)
   requireRule(action && typeof action === 'object' && !Array.isArray(action), 'Expected a game action.')
   if (action.type === 'raise') {
     requireRule(Object.keys(action).length === 3 && Object.hasOwn(action,'bidder') && Object.hasOwn(action,'price') &&
@@ -444,8 +519,7 @@ function validateAction(s, action, previewDeal = false) {
     return
   }
   if (action.type === 'openTrade') {
-    requireRule(packageDeals(s) && Object.keys(action).length === 1 && s.actor === s.turn &&
-      ['roll','buy','end'].includes(s.phase) && s.managed < MANAGEMENT_LIMIT, 'Trade is unavailable.')
+    requireRule(canOpenTrade(s) && Object.keys(action).length === 1, 'Trade is unavailable.')
     return
   }
   if (['trade','counter','settleTrade'].includes(action.type)) {
@@ -537,7 +611,7 @@ const oldExchanges = {5:['Coinbase','CB'],19:['OKX','OKX'],35:['Binance','BINANC
 export const LEGACY_BOARD = Object.freeze(HISTORICAL_BOARD.map(t => oldExchanges[t.id] ?
   Object.freeze({...t,name:oldExchanges[t.id][0],symbol:oldExchanges[t.id][1]}) : t))
 const oldLogs = new WeakSet()
-const boardFor = s => oldLogs.has(s) ? LEGACY_BOARD : s.order ? BOARD : HISTORICAL_BOARD
+export const boardFor = s => s?.route ? CIRCUIT_BOARD : oldLogs.has(s) ? LEGACY_BOARD : s?.order ? BOARD : HISTORICAL_BOARD
 const logName = (s,id) => boardFor(s)[id].name
 
 function note(s, text) {
@@ -651,7 +725,7 @@ function charge(s, seat, requested, recipient = -1) {
 function acquire(s, id, owner, amount) {
   deposit(s, owner, amount)
   const shares = s.tiles[id].shares && s.players.map((_,i) => i===owner ? 100 : 0)
-  s.tiles[id] = { ...empty(), owner, shares, basis: Math.min(amount, BOARD[id].price) }
+  s.tiles[id] = { ...empty(), owner, shares, basis: Math.min(amount, boardFor(s)[id].price) }
   note(s, s.players[owner].name + ' bought ' + logName(s,id) + ' for ' + amount + '.')
   s.actor = s.turn
   s.phase = 'end'
@@ -842,6 +916,12 @@ function draw(s, previous) {
   note(s, p.name + ' drew ' + title + '. ' + text)
 }
 
+export function feeDue(s, id, seat = s.turn) {
+  const t = boardFor(s)[id]
+  if (t?.kind !== 'tax') return 0
+  return t.fee ?? Math.min(t.cap, Math.ceil(s.players[seat].balance * t.percent / 100))
+}
+
 function roll(s, dice) {
   const player = s.players[s.turn], previous = s.dice
   const total = dice[0] + dice[1]
@@ -868,12 +948,12 @@ function roll(s, dice) {
       return
     }
   }
-  const next = player.position + total
+  const next = boardSlot(s, player.position) + total
   if (next >= BOARD.length) {
     note(s, player.name + ' mined a block and earned ' + bonus(s, s.turn, 45) + '.')
   }
-  player.position = next % BOARD.length
-  const id = player.position, place = BOARD[id], tile = s.tiles[id]
+  player.position = tileAtSlot(s, next % BOARD.length)
+  const id = player.position, place = boardFor(s)[id], tile = s.tiles[id]
   note(s, player.name + ' rolled ' + total + ' and landed on ' + logName(s,id) + '.')
   switch (place.kind) {
     case 'property':
@@ -882,6 +962,11 @@ function roll(s, dice) {
       if (tile.owner < 0) s.phase = 'buy'
       else if (!tile.mortgaged && sharesOf(s,id,s.turn) < 100) collectRent(s,id)
       break
+    case 'tax': {
+      const paid = charge(s, s.turn, feeDue(s,id))
+      note(s, player.name + ' paid ' + paid + ' credits to the bank for ' + place.name + '.')
+      break
+    }
     case 'event':
       draw(s, previous)
       break
@@ -979,6 +1064,7 @@ function endTurn(s) {
   s.phase = 'roll'
   if (wraps) {
     s.round++
+    const GROUPS = setsFor(s)
     s.hotGroup = (s.round - 1) % GROUPS.length
     note(s, 'Round ' + s.round + '. ' + GROUPS[s.hotGroup].name + ' earns a rent boost.')
   }
@@ -987,8 +1073,13 @@ function endTurn(s) {
 /** Transition a JSON game state. Throws on an illegal or malformed action. */
 export function applyAction(state, action, logBoard = BOARD) {
   validateAction(state, action)
+  if (state.route !== undefined && state.route !== CIRCUIT)
+    requireRule(Array.isArray(state.route) && state.route.length === CIRCUIT.length &&
+      CIRCUIT.every((id,i) => state.route[i] === id), 'Unknown movement order.')
   const s = JSON.parse(JSON.stringify(state))
+  if (s.route) s.route = CIRCUIT
   if (logBoard === LEGACY_BOARD) oldLogs.add(s)
+  const tiles = boardFor(s)
   const { actor, players } = s
   const player = players[actor], id = action.id
   switch (action.type) {
@@ -1005,7 +1096,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       note(s, player.name + ' paid ' + BAIL + ' to unlock a validator.')
       break
     case 'buy':
-      acquire(s, player.position, actor, BOARD[player.position].price)
+      acquire(s, player.position, actor, tiles[player.position].price)
       break
     case 'ipo':
       s.managed++
@@ -1013,12 +1104,12 @@ export function applyAction(state, action, logBoard = BOARD) {
       s.auction = { kind:'ipo', id, seller: actor, shares: action.shares, price: action.price,
         bids:0, bid:0, bidder:-1, passed:[], returnPhase:s.phase }
       s.phase = 'auction'
-      note(s, player.name + ' opened an IPO for ' + action.shares + '% of ' + BOARD[id].name + '.')
+      note(s, player.name + ' opened an IPO for ' + action.shares + '% of ' + tiles[id].name + '.')
       beginAuction(s)
       break
     case 'auction':
       s.phase = 'auction'
-      s.auction = { kind:'asset', id:player.position, seller:-1, price:BOARD[player.position].price/2,
+      s.auction = { kind:'asset', id:player.position, seller:-1, price:tiles[player.position].price/2,
         bids:0, bid:0, bidder:-1, passed:[], returnPhase:'end' }
       note(s, player.name + ' opened an auction for ' + logName(s,player.position) + '.')
       beginAuction(s)
@@ -1065,7 +1156,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       s.managed++
       deposit(s, actor, amount)
       s.tiles[id].level++
-      note(s, player.name + ' staked ' + amount + ' on ' + BOARD[id].name +
+      note(s, player.name + ' staked ' + amount + ' on ' + tiles[id].name +
         (s.tiles[id].level === 5 ? ' to form a Validator hub.' : ' for node ' + s.tiles[id].level + '.'))
       break
     }
@@ -1074,7 +1165,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       s.managed++
       deposit(s, actor, -amount)
       s.tiles[id].level--
-      note(s, player.name + ' unstaked from ' + BOARD[id].name + ' and received ' + amount + '.')
+      note(s, player.name + ' unstaked from ' + tiles[id].name + ' and received ' + amount + '.')
       break
     }
     case 'openTrade':
@@ -1156,7 +1247,7 @@ function expectedVisits(s, id, seat=s.actor) {
     const afterTurn = s.order ? s.order.indexOf(i) > s.order.indexOf(s.turn) : i > s.turn
     const turns = s.maxRounds === 0 ? 12 : s.maxRounds - s.round + Number(afterTurn)
     if (!turns) continue
-    const target = (id - s.players[i].position + BOARD.length) % BOARD.length
+    const target = (boardSlot(s,id) - boardSlot(s,s.players[i].position) + BOARD.length) % BOARD.length
     const p = Math.max(0, 6 - Math.abs(7 - target)) / 36
     visits += p + (turns - 1) / BOARD.length
   }
@@ -1165,6 +1256,7 @@ function expectedVisits(s, id, seat=s.actor) {
 
 // Expected income includes rent gains on related assets already in the portfolio.
 function ownershipIncome(s, id) {
+  const BOARD = boardFor(s)
   const after = { ...s, tiles: s.tiles.slice() }
   after.tiles[id] = { ...s.tiles[id], owner: s.actor }
   let income = 0
@@ -1188,6 +1280,7 @@ export function botAuctionBid(s,seat) {
 
 /** Browser-local strategy. The returned roll intent still needs authenticated dice. */
 export function botAction(s) {
+  const BOARD = boardFor(s)
   const actions = legalActions(s)
   const get = type => actions.find(a => a.type === type)
   const spare = s.maxRounds === 0 ? 120 : Math.min(120, (s.maxRounds - s.round) * 24)
@@ -1293,7 +1386,7 @@ export function botAction(s) {
     if (a.type !== 'stake' || stakeCost(s, a.id) > budget) continue
     const extra = s.tiles[a.id].level === 4 ? 1.75 : .75
     const revenue = optimism * expectedVisits(s,a.id) * BOARD[a.id].rent * extra
-    const gain = revenue + stakeRefund(a.id) - stakeCost(s,a.id)
+    const gain = revenue + stakeRefund(s,a.id) - stakeCost(s,a.id)
     if (gain > bestGain) {
       best = a
       bestGain = gain
@@ -1310,6 +1403,7 @@ export function botAction(s) {
  * Keeping the masks derived prevents contradictory owner records.
  */
 export function ownershipMasks(s) {
+  const BOARD = boardFor(s)
   const seats = s.players.map(() => 0)
   let bank = 0
   let mortgaged = 0

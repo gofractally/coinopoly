@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOARD } from '../src/engine.js'
+import { boardFor, CIRCUIT } from '../src/engine.js'
+const BOARD = boardFor({route:CIRCUIT})
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const [port = '4873', folder] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 assert.match(port, /^[0-9]{1,5}$/)
@@ -136,11 +137,14 @@ try {
     const listed = button(host, 'tile', 'dialog')
     await listed.first().waitFor()
     assert.equal(await listed.count(), 40)
+    assert.deepEqual(await listed.evaluateAll(rows => rows.map(row => Number(row.dataset.id))), CIRCUIT)
+    assert.deepEqual(await listed.locator('small').allTextContents(), CIRCUIT.map((_, slot) => '#' + slot))
     for (const space of BOARD) {
       const name = await host
         .locator('dialog [data-do="tile"][data-id="' + space.id + '"]')
         .textContent()
       assert.ok(name.includes(space.name), 'Board explorer is missing ' + space.name)
+      if (space.kind === 'tax') assert.ok(name.includes('◈ ' + (space.fee ?? space.cap)))
     }
     await click(host, 'markets', 'dialog')
     const ranking = host.locator('dialog .market-group')

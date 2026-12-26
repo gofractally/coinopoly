@@ -1,5 +1,6 @@
 import { founders } from './founders.js'
-import { BOARD, GROUPS, isAsset, minBid, rent, sharesOf, splitShares, mortgageValue, redeemCost } from './engine.js'
+import { boardFor, setsFor, groupSize, feeDue, boardSlot, tileAtSlot,
+  isAsset, minBid, rent, sharesOf, splitShares, mortgageValue, redeemCost } from './engine.js'
 
 // These are fictional table personalities. Lines describe the game and never
 // quote, speak for, or make claims about the people who inspired the seats.
@@ -112,7 +113,7 @@ export function addressesCharacter(text, profile) {
   return profile.full.split(' ').some(name => name !== 'Gavin' && name !== 'Back' && hasWord(text, name))
 }
 
-function mentionedAsset(text, original) {
+function mentionedAsset(text, original, BOARD) {
   // Prefer full names so "Bitcoin Cash" does not select Bitcoin.
   let match
   for (const place of BOARD) {
@@ -155,8 +156,10 @@ function topicOf(text) {
   if (/\b(ipo|list(?:ing)? (?:a |my |the )?network|go public|public listing|dividends?)\b/.test(text)) return 'ipo'
   if (/\b(trade|trading|deal|counter(?:offer)?|swap|offer(?:s|ed)?|accept|declin(?:e|ed))\b/.test(text)) return 'trade'
   if (/\b(auction|bid(?:s|ding)?|outbid|opening bid|minimum bid)\b/.test(text)) return 'auction'
+  if (/\b(tax(?:es)?|gas(?: fees?)?)\b/.test(text)) return 'tax'
+  if (/\b(what|where|which)\b.*\b(ahead|next space|spaces? away|squares? away)\b/.test(text)) return 'route'
+  if (/\b(stake|staking|unstake|nodes?|hubs?|sets?|groups?|pair|trio|featured colou?r)\b/.test(text)) return 'stake'
   if (/\b(rent|fees?|owe|pay for landing)\b/.test(text)) return 'rent'
-  if (/\b(stake|staking|unstake|nodes?|hubs?|color set|colour set|set bonus|featured color)\b/.test(text)) return 'stake'
   if (/\b(dice|roll(?:s|ed|ing)?|doubles?|odds|whose turn|my turn|who goes next)\b/.test(text)) return 'roll'
   if (/\b(buy|purchase|cost|own|price|property|network)\b/.test(text)) return 'asset'
   if (/\b(ouch|rough|unlucky|bad luck|rip|oh no|that hurt)\b/.test(text)) return 'unlucky'
@@ -167,7 +170,7 @@ function topicOf(text) {
 
 function auctionLines(state) {
   const a = state.auction
-  const place = BOARD[a?.id]
+  const place = boardFor(state)[a?.id]
   if (place) {
     const description = a.kind === 'ipo' ? `the ${a.shares}% lot in ${place.name}` : place.name
     const minimum = minBid(state)
@@ -212,6 +215,7 @@ function rentLines(state, place, visitor) {
 }
 
 function linesFor(topic, state, seat, voice, text, place, human) {
+  const BOARD = boardFor(state), GROUPS = setsFor(state)
   const player = state.players[human]
   const bot = state.players[seat]
   const prison = state.order ? 'Cold Storage' : 'Validator Jail'
@@ -274,6 +278,7 @@ function linesFor(topic, state, seat, voice, text, place, human) {
       if (state.auction?.kind === 'ipo') return auctionLines(state)
       if (/\bdividends?\b/.test(text)) return ['When a listed network collects rent, shareholders split the payment according to their shares.',
         'Dividends follow the share split. If you land on a listed network you partially own, your own cut reduces what you pay.']
+      if (state.route) return ['Operate the entire color set, whether a pair or a trio. Each network needs at least one node before you can offer shares in an IPO.']
       return ['To list a network, run all three active networks in its color, with at least one node on each. Then auction a share lot.',
         'An IPO auctions part of an eligible network. Its investors get a cut of future rent, and the issuer receives the winning bid.']
     case 'trade': {
@@ -292,11 +297,33 @@ function linesFor(topic, state, seat, voice, text, place, human) {
     }
     case 'auction':
       return auctionLines(state)
+    case 'route': {
+      const steps=Number(text.match(/\b(\d{1,2})\s+(?:spaces?|squares?|steps?)\b/)?.[1] ?? 1)
+      const next=tileAtSlot(state,(boardSlot(state,player.position)+steps)%BOARD.length)
+      return [`${BOARD[next].name} is ${steps} ${steps===1?'space':'spaces'} ahead of you.`]
+    }
+    case 'tax': {
+      const tax=BOARD.find(t=>t.kind==='tax' && (t.fee!=null)===/\bgas\b/.test(text))
+      if (!tax) return ['This earlier board has no income tax or gas fee spaces.']
+      if (tax.fee!=null) return [`The Gas Fee costs ${tax.fee} credits each time you land there. The bank collects it.`]
+      return [`Income Tax takes ${tax.percent}% of your cash, rounded up and capped at ${tax.cap} credits. With your current cash that would be ${feeDue(state,tax.id,human)}.`]
+    }
     case 'rent':
       return rentLines(state, place, human)
     case 'stake': {
       const hot = GROUPS[state.hotGroup]?.name
       if (/\bfeatured\b/.test(text) && hot) return [`${hot} is featured this round. Its networks get an extra 50% of base rent.`]
+      if (state.route) {
+        const requested=GROUPS.findIndex(group=>hasWord(text,group.name))
+        const asset=requested<0 ? place : BOARD.find(t=>t.group===requested)
+        const count=asset ? groupSize(state,asset.id) : 0
+        if (/\bhubs?\b/.test(text)) return ['Own every network in its color outright and free of mortgages. Your fifth stake upgrades four nodes to a Validator hub.']
+        if (count) {
+          const members=BOARD.filter(t=>t.group===asset.group).map(t=>t.name).join(', ')
+          return [`${GROUPS[asset.group].name} is a ${count===2?'pair':'trio'} of ${members}. Operating the full set doubles base rent. Own the entire set outright and free of mortgages to build.`]
+        }
+        return ['Colors come in pairs and trios. Own the full set outright and free of mortgages before staking. Each stake adds 75% of base rent.']
+      }
       if (/\bhubs?\b/.test(text)) return ['Own all three unencumbered networks in a color outright to build. The fifth stake turns four nodes into a Validator hub.',
         'A Validator hub takes five stakes and adds a further 100% of base rent on top of the node boosts.']
       return ['Building each node requires owning all three unencumbered networks in its color outright. Each stake adds 75% of base rent.',
@@ -371,7 +398,8 @@ export function replyToChat({text, state, seat, profile, history = [], turnNumbe
       ((nick && hasWord(message, nick)) || /\bsatoshi nakamoto\b/.test(message))) topic = 'identity'
   if (topic === 'table' && previous) topic = topicOf(previous)
   const position = state.players[human]?.position
-  const mentioned = mentionedAsset(message, source) ?? mentionedAsset(previous, previous)
+  const BOARD=boardFor(state)
+  const mentioned = mentionedAsset(message, source, BOARD) ?? mentionedAsset(previous, previous, BOARD)
   const place = mentioned ?? BOARD[state.auction?.id ?? state.offer?.id ?? position]
   const candidates = linesFor(topic, state, seat, voice, message, place, human)
   const safeTurn = Number.isSafeInteger(turnNumber) ? Math.max(0, turnNumber) : 0

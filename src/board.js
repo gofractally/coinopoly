@@ -4,8 +4,9 @@ import { court, district, development, corners } from './city.js'
 import { makePiece } from './pieces.js'
 import { canvasBoard } from './fallback.js'
 import * as T from './geometry.js'
-import { BOARD, PIECES } from './engine.js'
-import { tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
+import { BOARD, PIECES, boardSlot, boardFor, tileAtSlot } from './engine.js'
+import { exchangeTrack, setPeers, tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
+import { diceThrow, stillDice, upFace } from './dice-motion.js'
 import { sound } from './audio.js'
 
 const pi = Math.PI
@@ -85,34 +86,6 @@ function portrait(renderer, p) {
   return renderer.domElement.toDataURL()
 }
 const faceOrder = [3, 4, 1, 6, 2, 5]
-// Each face normal in local coordinates. Map the correct one onto +Y first.
-const normals = [
-  null,
-  vector(0, 1, 0),
-  vector(0, 0, 1),
-  vector(1, 0, 0),
-  vector(-1, 0, 0),
-  vector(0, 0, -1),
-  vector(0, -1, 0),
-]
-function landing(d, n) {
-  const up = vector(0, 1, 0),
-    r = new T.Quaternion().setFromUnitVectors(normals[n], up)
-  return r.premultiply(new T.Quaternion().setFromAxisAngle(up, d === 0 ? 0.32 : -0.33))
-}
-function upFace(q) {
-  let val = -1,
-    n = 0
-  for (let i = 1; i <= 6; i++) {
-    let y = normals[i].clone().applyQuaternion(q).y
-    if (y > val) {
-      n = i
-      val = y
-    }
-  }
-  return n
-}
-const ease = (t) => 1 - (1 - t) ** 2
 function animate(ms, fn) {
   if (ms < 1) {
     fn(1)
@@ -235,6 +208,17 @@ export function createBoard(host, onPick) {
     0,
   )
   arena.rotation.x = -pi / 2
+  // The track sits level with the tile tops. It never intercepts a pick.
+  const trace = canvas(1600,1320)
+  exchangeTrack(trace,1600,1320)
+  const ink = flat('white',texture(trace.canvas))
+  ink.transparent = true
+  ink.depthWrite = false
+  const track = mesh(scene,arena.geometry,ink,0,0.221,0)
+  track.rotation.x = -pi/2
+  track.visible = false
+  let poses = stillDice([5,3])
+  let currentBoard
   const tiles = BOARD.map((t, i) => {
     const { x, z } = pos(i),
       side = paint('#464167', 0.31, 0.38),
@@ -330,7 +314,7 @@ export function createBoard(host, onPick) {
     panX = 0,
     panZ = 0,
     rolling = false
-  const flashes = shareFlashes(host, id => BOARD[id].name, id => {
+  const flashes = shareFlashes(host, id => boardFor(currentBoard)[id].name, id => {
     const {x,z} = tiles[id].position
     return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => {
       const p = vector(x+a*(X-.044)/2, tiles[id].position.y+.08,z+b*(Z-.044)/2).project(camera)
@@ -341,30 +325,10 @@ export function createBoard(host, onPick) {
     renderer.render(scene, camera)
     flashes.position()
   }
-  function drawDice(i, n, t = 1, start = null) {
-    const d = dice[i],
-      k = i ? 1 : -1,
-      z = 0.33 + k * 0.067
-    // Damped flights terminate in the precommitted direction. Elevate the center
-    // by the actual support radius of the rounded cube on every frame.
-    const spans = [0, 0.34, 0.59, 0.759, 0.872, 0.95, 1]
-    const l = Math.max(0, spans.findIndex((v) => v >= t) - 1)
-    const a = (t - spans[l]) / (spans[l + 1] - spans[l])
-    const hop = [1.04, 0.52, 0.233, 0.104, 0.046, 0.012][l] * 4 * a * (1 - a)
-    const final = landing(i, n)
-    if (t < 1) {
-      const spin = new T.Quaternion().setFromEuler(
-        new T.Euler(4 * pi * ease(t), k * 2 * pi * ease(t), k * 2 * pi * ease(t)),
-      )
-      d.quaternion.copy(start).slerp(final, ease(t)).premultiply(spin)
-    } else d.quaternion.copy(final)
-    const v = vector(0, 1, 0).applyQuaternion(d.quaternion.clone().invert())
-    const lift = (Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z)) * (0.415 - 0.127) + 0.127
-    d.position.set(
-      k * (0.66 + 0.9 * Math.sin(pi * t) ** 2),
-      0.066 + lift + hop,
-      z + Math.sin(pi * t) * (0.35 * k - 0.28),
-    )
+  function drawDice({x,z,q,hop,lift}, i) {
+    const d = dice[i]
+    d.quaternion.copy(q)
+    d.position.set(x, .066+lift, z)
     const sh = diceShadows[i]
     sh.position.set(d.position.x + 0.037, 0.069, d.position.z + 0.05)
     sh.material.opacity = 0.94 - hop * 0.57
@@ -419,7 +383,12 @@ export function createBoard(host, onPick) {
   }
   function refresh(s, picks = s.players.map((_, i) => i)) {
     setPieces(picks)
-    positions = s.players.map((p) => p.position)
+    if (!!s.route !== !!currentBoard?.route) hover(-1)
+    currentBoard = s
+    track.visible = !!s.route
+    // Pawn positions are physical slots, while each clickable mesh keeps
+    // the stable ID used by the wallet, portfolio and signed turn record.
+    positions = s.players.map((p) => boardSlot(s,p.position))
     pawns.forEach((p, i) => {
       p.visible = shades[i].visible = i < positions.length
       if (p.visible) {
@@ -432,13 +401,18 @@ export function createBoard(host, onPick) {
     })
     tiles.forEach((tile, i) => {
       const d = tile.userData,
+        slot = boardSlot(s,i),
         t = s.tiles[i],
         price = lastPrice(s,i),
-        next = JSON.stringify([t, s.players[t.owner]?.name, price])
+        next = JSON.stringify([!!s.route,!!s.order,t, s.players[t.owner]?.name, price])
       if (next !== d.prev) {
         d.prev = next
+        const {x,z} = pos(slot)
+        tile.position.x=x
+        tile.position.z=z
+        if (stakes[i]) stakes[i].position.x=slot>2*edge && slot<3*edge ? .324 : .394
         d.top.map?.dispose()
-        d.top.map = texture(tileArt(i, t, s.players, 260, 212, false, price))
+        d.top.map = texture(tileArt(i, t, s.players, 260, 212, false, price, s))
         if (stakes[i] && d.level !== t.level) {
           development(stakes[i], t.level)
           d.level = t.level
@@ -447,8 +421,8 @@ export function createBoard(host, onPick) {
       }
       d.side.color.set(t.mortgaged ? '#716c78' : t.owner === -1 ? '#494468' : colors[t.owner])
     })
-    const ds = s.dice[0] ? s.dice : [5, 3]
-    ds.forEach((n, i) => drawDice(i, n))
+    poses = stillDice(s.dice, poses)
+    poses.forEach(drawDice)
     active = s.actor
     surface.dataset.faces = dice.map((d) => upFace(d.quaternion)).join(',')
     render()
@@ -544,19 +518,20 @@ export function createBoard(host, onPick) {
     if (!hits.length) return -1
     let item = hits[0].object
     while (item.parent !== scene) item = item.parent
-    return item.userData.id ?? positions[pawns.indexOf(item)] ?? -1
+    return item.userData.id ?? tileAtSlot(currentBoard,positions[pawns.indexOf(item)]) ?? -1
   }
   function hover(id) {
     if (id === selected || rolling) return
-    if (selected >= 0) {
-      tiles[selected].position.y = 0.14
-      tiles[selected].userData.top.color.set('#ffffff')
-    }
+    const BOARD = boardFor(currentBoard)
     selected = id
-    if (id >= 0) {
-      tiles[id].position.y = 0.19
-      tiles[id].userData.top.color.setRGB(1.34, 1.34, 1.38)
+    // Light up the family so a player can discover the rest before buying.
+    for (const [i,tile] of tiles.entries()) {
+      const peer = setPeers(BOARD,id,i)
+      tile.position.y = i===id ? .19 : peer ? .167 : .14
+      const glow = i===id ? 1.55 : peer ? 1.32 : 1
+      tile.userData.top.color.setRGB(glow,glow,glow)
     }
+    ink.opacity = BOARD[id]?.kind==='exchange' ? 1 : .78
     surface.style.cursor = id >= 0 ? 'pointer' : 'default'
     surface.title =
       id >= 0
@@ -631,15 +606,16 @@ export function createBoard(host, onPick) {
   const observer = new ResizeObserver(resize)
   observer.observe(host)
   resize()
-  async function roll(prev, s, speed) {
+  async function roll(prev, s, speed = 1, hash) {
     hover(-1)
     if (host.classList.contains('free-camera')) reset()
     rolling = true
-    const start = dice.map((d) => d.quaternion.clone())
-    sound('dice')
-    await animate(1500 * speed, (t) => {
+    const toss = diceThrow(poses, s.dice, hash)
+    sound('dice', toss.impacts, speed)
+    await animate(1000 * toss.duration * speed, (t) => {
       flyby(t)
-      s.dice.forEach((n, i) => drawDice(i, n, t, start[i]))
+      poses = toss.sample(t)
+      poses.forEach(drawDice)
       render()
     })
     surface.dataset.faces = dice.map((d) => upFace(d.quaternion)).join(',')
@@ -649,7 +625,7 @@ export function createBoard(host, onPick) {
     }
     const i = prev.turn
     const count = s.card?.title === 'Double Spend Attack' ? 0 : s.dice[0] + s.dice[1],
-      last = s.players[i].position,
+      last = boardSlot(s,s.players[i].position),
       from = positions[i]
     if (from !== last || !prev.players[i].locked) {
       let target = offset(i, positions)

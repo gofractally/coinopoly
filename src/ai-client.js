@@ -1,5 +1,5 @@
-import { BOARD } from './engine.js'
-import { botRules, eliminationRules, orderedRules } from './bot-rules.js'
+import { boardFor, tileAtSlot } from './engine.js'
+import { circuitRules, rulesFor } from './bot-rules.js'
 import { botHistory } from './bot-history.js'
 
 // Transport for a host-granted, single-purpose AI session. Works in a tab
@@ -102,13 +102,13 @@ function wireField(key, value) {
 
 // Every model sees the same complete practice rules and ordered public
 // plays, including forced actions. Never send the UI log, identities or seeds.
-const assets = BOARD.filter(t => t.price).map(t => [t.id, t.price, t.rent ?? 0, t.group ?? null])
-
 export function strategyFromClient(client, {home = false} = {}) {
   return {
     async choose({ state, moves, history = botHistory(state) }, signal) {
       if (moves.length === 1) return 0
       const {round,maxRounds,hotGroup,phase,actor,tiles,players}=state
+      const board=boardFor(state)
+      const assets=board.filter(t=>t.price).map(t=>[t.id,t.price,t.rent ?? 0,t.group ?? null])
       const offer=visible(state.offer,['type','id','from','to','shares','price','giveCash','takeCash','give','take','giveShares','takeShares'])
       if (offer) for (const key of ['give','take','giveShares','takeShares']) {
         if (Object.hasOwn(offer,key)) offer[key]=wireField(key,offer[key])
@@ -121,12 +121,15 @@ export function strategyFromClient(client, {home = false} = {}) {
       const shared = {
         round,maxRounds,hotGroup,phase,actor,auction,offer,
         ...(state.order ? {order:state.order,openingRolls:state.openingRolls,doubles:state.doubles} : {}),
+        // Reconstruct the public route from the engine. Never copy arbitrary
+        // extra fields or a participant's name from the supplied state.
+        ...(state.route ? {route:board.map((_,slot)=>tileAtSlot(state,slot))} : {}),
         seats: players.map(({balance,position,locked,out})=>({balance,position,locked,...(out?{out:true}:{})})),
       }
       let request
       if (home) {
         request = {
-          ...shared, rules: maxRounds ? botRules : state.order ? orderedRules : eliminationRules,
+          ...shared, rules: rulesFor(state),
           shares:Object.fromEntries(tiles.flatMap((t,i)=>t.shares?[[i,t.shares]]:[])),
           ipoUsed:!!state.ipoUsed,inviteQueue:state.tradeQueue || [],
           history,turn:state.turn,managed:state.managed,dice:state.dice,bank:state.bank,
@@ -138,6 +141,7 @@ export function strategyFromClient(client, {home = false} = {}) {
         // Preserve the existing compact port protocol and its 8 KiB limit.
         request = {
           ...shared, tileFields:['owner','level','shares','basis'],
+          ...(state.route ? {rules:circuitRules(state)} : {}),
           tiles:tiles.map(t=>[t.owner,t.level,t.shares,t.basis]),
           ...(state.order ? {mortgages:tiles.flatMap((t,i)=>t.mortgaged?[i]:[])} : {}),
           ...encodeMoves(moves),

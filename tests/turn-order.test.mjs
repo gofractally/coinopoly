@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BOARD, applyAction, botAction, createGame, legalActions } from '../src/engine.js'
+import { BOARD, applyAction, boardSlot, botAction, createGame, legalActions, tileAtSlot } from '../src/engine.js'
 
 const names=['Ada','Lin','Rae','Max']
 const start=(n=4,rounds=0)=>createGame(names.slice(0,n),rounds,{openingRoll:true,history:false})
@@ -75,17 +75,19 @@ test('rolled order controls auction, trade and turn rotation, even when a seat l
 test('two doubles yield extra turns but a third sends the player straight to jail',()=>{
   let s=start(2)
   s=roll(roll(s,4,5),2,3)
-  s=roll(s,1,1)
+  s=roll(s,3,3)
+  assert.equal(s.players[0].position,tileAtSlot(s,6))
   assert.equal(s.phase,'buy')
   assert.equal(s.doubles,1)
   s=play(play(s,'buy'),'end')
   assert.equal(s.phase,'roll')
   assert.equal(s.actor,0)
   assert.equal(s.round,1)
-  s=play(play(roll(s,2,2),'buy'),'end')
+  s=play(play(roll(s,1,1),'buy'),'end')
+  assert.equal(s.players[0].position,tileAtSlot(s,8))
   assert.equal(s.actor,0)
   assert.equal(s.doubles,2)
-  s.players[0].position=38
+  s.players[0].position=tileAtSlot(s,38)
   const cash=s.players[0].balance
   const bank=s.bank
   s=roll(s,3,3)
@@ -100,11 +102,11 @@ test('two doubles yield extra turns but a third sends the player straight to jai
   assert.equal(s.round,1)
 })
 
-test('landing on Slashed cancels the extra roll and the final round waits for the rolled last seat',()=>{
+test('landing on SEC cancels the extra roll and the final round waits for the rolled last seat',()=>{
   let s=start(2,1)
   s=roll(roll(s,2,4),5,6)
   assert.deepEqual(s.order,[1,0])
-  s.players[1].position=28
+  s.players[1].position=tileAtSlot(s,boardSlot(s,30)-2)
   s=roll(s,1,1)
   assert.equal(s.players[1].locked,true)
   assert.equal(s.doubles,0)

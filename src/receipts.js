@@ -1,6 +1,6 @@
 // Wire format shared with the PsiDE service. The browser verifies the full
 // transcript. Only the final compact receipt has to go to the chain.
-import { createGame, createIpoGame, applyAction, BOARD, HISTORICAL_BOARD, LEGACY_BOARD, GROUPS, PIECES, RETIRED_PIECE } from './engine.js'
+import { createGame, createIpoGame, applyAction, boardFor, setsFor, BOARD, HISTORICAL_BOARD, LEGACY_BOARD, GROUPS, PIECES, RETIRED_PIECE } from './engine.js'
 import { BOARD_VERSION } from './market.js'
 import { startBotHistory } from './bot-history.js'
 
@@ -10,6 +10,9 @@ const signature = { name: 'ECDSA', hash: 'SHA-256' }
 const order = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
 const U64 = 0xffffffffffffffffn
 const links = 256
+const originalVersion = 'history-v2-2026-12-25'
+const boardDigest = (version,board,groups) =>
+  sha('cryptopoly/board/v1|' + canonical({version,board,groups}))
 export const LEGACY_BOARD_HASH = '824f1ad10c1e345cc767389ba5433087aeba1e8070e43befeb109152fb8223d1'
 // Only a verified opening can opt its descendants into legacy logging.
 // This marker is private and never arrives in a peer packet or save file.
@@ -209,11 +212,13 @@ export async function initial(meta) {
       terms.accounts.every((account,index)=>account===String(index+1)),
       'The IPO preset requires local practice')
   } else check(!Object.hasOwn(meta,'mode'),'Unexpected practice mode')
-  // The signed genesis includes the exact board snapshot, prices and set boundaries.
-  const board = meta.openingRoll===true ? BOARD : HISTORICAL_BOARD
-  const boardHash = await sha('cryptopoly/board/v1|' + canonical({ version:BOARD_VERSION, board, groups:GROUPS }))
+  // The digest identifies the assets. New opening-roll games also sign their
+  // circuit in state, keeping the permanent tile IDs independent of position.
   check(meta.openingRoll===undefined || typeof meta.openingRoll==='boolean','Invalid opening rules')
   const state = (preset ? createIpoGame : createGame)(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true})
+  const boardHash = meta.openingRoll
+    ? await boardDigest(BOARD_VERSION,boardFor(state),setsFor(state))
+    : await boardDigest(originalVersion,HISTORICAL_BOARD,GROUPS)
   const data = { boardHash, pieces:[...pieces], state, heads:terms.commitments, rolls:0, diceHash:session, token, ante }
   if (meta.openingRoll!==undefined) data.openingRoll=meta.openingRoll
   if (meta.idleSeconds!==undefined || maxRounds===0) {
@@ -272,17 +277,52 @@ export async function advance(current, input, reveals=[]) {
     action.dice = dice
   } else check(Array.isArray(reveals) && reveals.length===0,'Unexpected dice contribution')
   if (final) check(Object.keys(action).length===1, 'Invalid exit')
-  else next.state = applyAction(data.state,action,legacyRecords.has(current) ? LEGACY_BOARD : data.openingRoll ? BOARD : HISTORICAL_BOARD)
+  else next.state = applyAction(data.state,action,legacyRecords.has(current) ? LEGACY_BOARD : boardFor(data.state))
   const result = {data:next, action, reveals, proof:await receipt(p.session,p.sequence+1,p.hash,next,action,final)}
   if (legacyRecords.has(current)) legacyRecords.add(result)
   return result
+}
+
+// Reconstruct only released openings. No order, prices or rule switches
+// proposed by a peer or stored in unsigned metadata are used here.
+async function priorOpenings(data) {
+  if (data.openingRoll) {
+    const boardHash=await boardDigest(originalVersion,BOARD,GROUPS)
+    // Rebuild the old game, including the IPO preset's original prices,
+    // stakes and log. Removing just the route would leave new balances.
+    const create=data.preset==='ipo' ? createIpoGame : createGame
+    const previous=create(data.state.players.map(p=>p.name),data.state.maxRounds,
+      {history:false,openingRoll:true,historical:true})
+    const original={...previous}
+    delete original.fallingAsk
+    return [{...data,boardHash,state:previous},{...data,boardHash,state:original}]
+  }
+  const boardHash=await boardDigest('history-v1-2026-12-25',LEGACY_BOARD,GROUPS)
+  return boardHash===LEGACY_BOARD_HASH ? [{...data,boardHash}] : []
+}
+
+async function verifyOpening(current, verify) {
+  try {
+    await verify(current.proof)
+    return current
+  } catch (error) {
+    // All seats must have signed the same candidate. Once selected, every
+    // subsequent receipt must descend from that exact signed state.
+    for (const data of await priorOpenings(current.data)) {
+      const proof=await receipt(current.proof.session,0,null,data,null,false)
+      try { await verify(proof) } catch { continue }
+      const accepted={...current,data,proof}
+      if (!data.openingRoll) legacyRecords.add(accepted)
+      return accepted
+    }
+    throw error
+  }
 }
 
 export async function replay(bundle, expectedSession, {history=false}={}) {
   check(bundle?.format==='cryptopoly/v1' && Array.isArray(bundle.history) && bundle.history.length>0 &&
     (bundle.meta?.maxRounds===0 || bundle.meta?.openingRoll===true || bundle.history.length<=10000), 'Invalid proof file')
   let current = await initial(bundle.meta)
-  if (history) startBotHistory(current.data.state)
   if (expectedSession!==undefined) check(current.proof.session===expectedSession, 'Evidence belongs to a different table')
   const keys = await importKeys(bundle.meta.publicKeys,bundle.meta.terms)
   const rolls=[]
@@ -293,28 +333,10 @@ export async function replay(bundle, expectedSession, {history=false}={}) {
     const sigs = entry.signatures
     check(Array.isArray(sigs) && sigs.length===keys.length,'Missing state signatures')
     const verify=proof=>Promise.all(keys.map((key,i)=>checkSignature(key,proof,sigs[i])))
-    try {
-      await verify(current.proof)
-    } catch (e) {
-      // Only at genesis: reconstruct one known previous ruleset locally.
-      // It must have every seat's signature. Never switch mid-game.
-      if (index!==0) throw e
-      const data={...current.data}
-      if (data.openingRoll) {
-        data.state={...data.state}
-        delete data.state.fallingAsk
-      } else {
-        data.boardHash=await sha('cryptopoly/board/v1|' + canonical({
-          version:'history-v1-2026-12-25',board:LEGACY_BOARD,groups:GROUPS
-        }))
-        if (data.boardHash!==LEGACY_BOARD_HASH) throw e
-      }
-      const proof=await receipt(current.proof.session,0,null,data,null,false)
-      await verify(proof)
-      current={...current,data,proof}
-      if (!data.openingRoll) legacyRecords.add(current)
-      if (history) startBotHistory(data.state)
-    }
+    if (index===0) {
+      current=await verifyOpening(current,verify)
+      if (history) startBotHistory(current.data.state)
+    } else await verify(current.proof)
     current.proof.signatures=sigs
     if (entry.action?.type==='roll') rolls.push(current.proof.hash)
   }

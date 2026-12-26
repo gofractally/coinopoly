@@ -1,7 +1,7 @@
 // Cross-version checks without selecting a board in the wire metadata.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BOARD, LEGACY_BOARD, GROUPS, applyAction, createGame } from '../src/engine.js'
+import { BOARD, LEGACY_BOARD, GROUPS, CIRCUIT, boardFor, setsFor, applyAction, createGame } from '../src/engine.js'
 import {
   initial,
   advance,
@@ -112,7 +112,7 @@ test('a unanimous historical opening continues on the original board only', asyn
   )
 })
 
-test('only a unanimously signed older opening can restore fixed opening bids',async()=>{
+test('only complete signed editions of the opening can select the circuit and auction rules',async()=>{
   const seats=await Promise.all([newSeat(),newSeat()])
   const meta={
     terms:{network:'0'.repeat(64),accounts:['1','2'],token:1,ante:'1000',
@@ -121,17 +121,62 @@ test('only a unanimously signed older opening can restore fixed opening bids',as
     publicKeys:seats.map(s=>s.raw)
   }
   const live=await initial(meta)
+  assert.deepEqual(live.data.state.route,CIRCUIT)
   assert.equal(live.data.state.fallingAsk,true)
-  const old=structuredClone(live)
-  delete old.data.state.fallingAsk
-  old.proof.hash=await sha('cryptopoly/state/v1|'+canonical({
-    session:old.proof.session,sequence:0,previous:null,data:old.data,action:null
+  const previousDigest=await sha('cryptopoly/board/v1|'+canonical({
+    version:'history-v2-2026-12-25',board:BOARD,groups:GROUPS
   }))
-  const signatures=await Promise.all(seats.map(s=>signProof(s.sign,old.proof)))
-  old.proof.signatures=signatures
-  const bundle={format:'cryptopoly/v1',meta,history:[{action:null,reveals:[],signatures}],proof:old.proof}
-  const head=await replay(bundle,undefined,{history:true})
-  assert.equal(head.data.state.fallingAsk,undefined)
-  signatures[0]=await signProof(seats[0].sign,live.proof)
-  await assert.rejects(replay(bundle),/signature/)
+  // Independently recorded from the pre-circuit release. A repriced or
+  // regrouped archived snapshot would invalidate outstanding receipts.
+  assert.equal(previousDigest,'8163336b8522db735fae4639fc6f6e548cd57b79f82e512ce5ba3532ab64f1f6')
+  const sign=async ({proof,action,reveals})=>{
+    proof.signatures=await Promise.all(seats.map(s=>signProof(s.sign,proof)))
+    return {action,reveals,signatures:proof.signatures}
+  }
+  const opening=async change=>{
+    const record=structuredClone(live)
+    change(record.data)
+    const {data,proof}=record
+    proof.hash=await sha('cryptopoly/state/v1|'+canonical({
+      session:proof.session,sequence:0,previous:null,data,action:null
+    }))
+    return {format:'cryptopoly/v1',meta,history:[await sign(record)],proof}
+  }
+  const historical=async fallingAsk=>opening(data=>{
+    data.boardHash=previousDigest
+    delete data.state.route
+    if(!fallingAsk) delete data.state.fallingAsk
+  })
+  const reveals=seats.map(s=>s.reveal(0))
+  for(const fallingAsk of [true,false]){
+    const bundle=await historical(fallingAsk)
+    const head=await replay(bundle,undefined,{history:true})
+    assert.equal(head.data.state.fallingAsk,fallingAsk || undefined)
+    assert.equal(Object.hasOwn(head.data.state,'route'),false)
+    assert.equal(boardFor(head.data.state),BOARD)
+    assert.equal(setsFor(head.data.state),GROUPS)
+    const continued=await advance(head,{type:'roll'},reveals)
+    bundle.history.push(await sign(continued))
+    bundle.proof=continued.proof
+    assert.deepEqual(await replay(bundle),continued)
+    // A fully signed move on a different opening cannot switch rules.
+    const switched=await advance(live,{type:'roll'},reveals)
+    bundle.history[1]=await sign(switched)
+    bundle.proof=switched.proof
+    await assert.rejects(replay(bundle),/signature/)
+  }
+  const mixed=await historical(true)
+  mixed.history[0].signatures[0]=(await historical(false)).proof.signatures[0]
+  await assert.rejects(replay(mixed),/signature/)
+  const foreign=[...CIRCUIT].reverse()
+  assert.equal((await initial({...meta,route:foreign,historical:true,boardHash:previousDigest})).proof.hash,live.proof.hash)
+  for(const change of [
+    data=>{data.state.route=foreign},
+    data=>{delete data.state.route},
+    data=>{delete data.state.fallingAsk},
+    data=>{data.boardHash=previousDigest},
+  ]) {
+    // Even unanimous signatures cannot invent a new route or mix versions.
+    await assert.rejects(replay(await opening(change)),/signature/)
+  }
 })

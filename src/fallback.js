@@ -1,10 +1,12 @@
+import { Vector3 } from './geometry.js'
 import { lastPrice } from './share-prices.js'
 import { shareFlashes } from './share-flash.js'
 import { portraits as avatars } from './sprites.js'
 // Canvas fallback for machines without a usable WebGL2 context. The table
 // surface is cached separately from the projected dice and moving pieces.
-import { BOARD } from './engine.js'
-import { arenaArt, tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
+import { BOARD, boardSlot, boardFor } from './engine.js'
+import { exchangeTrack, setPeers, arenaArt, tileArt, pipArt, colors, canvas, moonFlight } from './art.js'
+import { diceThrow, stillDice, upFace } from './dice-motion.js'
 import { sound } from './audio.js'
 
 const pi = Math.PI
@@ -57,7 +59,6 @@ function slot(i, positions) {
 
 // Rotate each of the six cube faces, then project its two in-plane axes
 // onto the canvas. The endpoint rotations place the authenticated face up.
-const targets = [null, [0, 0], [pi / 2, 0], [0, -pi / 2], [0, pi / 2], [-pi / 2, 0], [pi, 0]]
 const cube = [
   [
     [0, 0, 1],
@@ -90,17 +91,11 @@ const cube = [
     [0, -1, 0],
   ],
 ]
-function drawDie(c, images, index, before, face, t, tilt, size) {
-  const sign = index ? 1 : -1
-  const u = 1 - (1 - t) ** 2
-  const ax = targets[before][0] * (1 - u) + (targets[face][0] + 4 * pi) * u
-  const ay = targets[before][1] * (1 - u) + (targets[face][1] + 2 * pi * sign) * u
-  const az = sign * (0.29 + u * 2 * pi)
+function drawDie(c, images, q, tilt, size) {
   const rotation = ([x, y, z]) => {
-    ;[y, z] = [y * Math.cos(ax) - z * Math.sin(ax), z * Math.cos(ax) + y * Math.sin(ax)]
-    ;[x, z] = [x * Math.cos(ay) + z * Math.sin(ay), z * Math.cos(ay) - x * Math.sin(ay)]
-    ;[x, y] = [x * Math.cos(az) - y * Math.sin(az), y * Math.cos(az) + x * Math.sin(az)]
-    return [x, y * Math.cos(tilt) - z * Math.sin(tilt), z * Math.cos(tilt) + y * Math.sin(tilt)]
+    // The canvas basis is screen-right, screen-down, up.
+    const v = new Vector3(x,z,y).applyQuaternion(q)
+    return [v.x, v.z*Math.cos(tilt)-v.y*Math.sin(tilt), v.y*Math.cos(tilt)+v.z*Math.sin(tilt)]
   }
   const faces = cube
     .map((f, i) => ({ axes: f.map(rotation), image: images[i] }))
@@ -170,6 +165,8 @@ export function canvasBoard(host, onPick) {
     surface = c.canvas
   host.prepend(surface)
   const arena = arenaArt()
+  let poses = stillDice([5,3])
+  let currentBoard
   let picks = [0, 1, 2, 3]
   const portraits = avatars.map((src) => {
     const img = new Image()
@@ -188,15 +185,13 @@ export function canvasBoard(host, onPick) {
     dy = 0,
     scale = 1
   let overhead = false,
+    flight = 1,
     hovered = -1,
     positions = [],
     moving = null,
     busy = false
-  let faces = [5, 3],
-    previous = faces,
-    flight = 1
   const limits = []
-  const flashes = shareFlashes(host, id => BOARD[id].name, id => {
+  const flashes = shareFlashes(host, id => boardFor(currentBoard)[id].name, id => {
     const { x, y, w, h } = limits[id]
     return [{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]
   })
@@ -221,8 +216,16 @@ export function canvasBoard(host, onPick) {
       box(table, left - 10 * k, top + (y - 10) * k, w + 20 * k, h + 20 * k, 18 * k, col)
     }
     table.drawImage(arena, left + dx, top + dy, field * dx, field * dy)
-    for (const { id } of BOARD) {
-      const { x, y } = coord(id)
+    const board=boardFor(currentBoard)
+    if(currentBoard?.route) {
+      table.save()
+      table.translate(left+dx,top+dy)
+      table.globalAlpha=board[hovered]?.kind==='exchange'?1:.78
+      exchangeTrack(table,field*dx,field*dy)
+      table.restore()
+    }
+    for (const { id } of board) {
+      const { x, y } = coord(boardSlot(currentBoard,id))
       const a = left + (x - 0.5) * dx + 2.5 * k
       const b = top + (y - 0.5) * dy + (hovered === id ? -2.5 : 2.5) * k
       const w = dx - 5 * k,
@@ -235,8 +238,8 @@ export function canvasBoard(host, onPick) {
         box(table, a, b, w, h, 9 * k, '#181629')
         table.clip()
         table.drawImage(tile.art, a, b, w, h)
-        if (hovered === id) {
-          table.fillStyle = '#ffffff24'
+        if (hovered === id || setPeers(board,hovered,id)) {
+          table.fillStyle = hovered===id?'#ffffff2b':'#ffffff16'
           table.fillRect(a, b, w, h)
           table.lineWidth = 3 * k
           table.strokeStyle = '#e7dcff'
@@ -287,28 +290,21 @@ export function canvasBoard(host, onPick) {
       c.restore()
     }
     for (let i = 0; i < 2; i++) {
-      const sign = i ? 1 : -1
-      const wave = Math.sin(pi * flight)
-      const { x, y } = tileAt(
-        side / 2 + sign * (0.48 + 0.65 * wave * wave),
-        side / 2 + 0.13 + sign * 0.053 + sign * wave * 0.23,
-      )
-      const size = dx * 0.58
-      const jump = 0.94 * Math.abs(Math.sin(4 * pi * flight)) * (1 - flight) ** 1.55
+      const die = poses[i]
+      const { x, y } = tileAt(side/2+die.x/1.375, side/2+.13+(die.z-.33)/1.264)
+      const size = dx * .58
+      const jump = die.lift-.415
       c.save()
       c.translate(x, y)
       c.shadowColor = '#060315'
-      c.shadowBlur = 15 * scale
+      c.shadowBlur = (15 + 5 * jump) * scale
       box(c, -size * 0.57, size * 0.05, size * 1.15, size * 0.52, size * 0.27, '#08031a99')
       c.shadowBlur = 0
       c.translate(0, -jump * dy)
       drawDie(
         c,
         pips,
-        i,
-        previous[i],
-        faces[i],
-        flight,
+        die.q,
         overhead ? 0.018 : 0.47,
         size * (1 + 0.16 * jump),
       )
@@ -384,19 +380,18 @@ export function canvasBoard(host, onPick) {
   }
   function refresh(s, pieces = s.players.map((_, i) => i)) {
     picks = pieces
-    positions = s.players.map((p) => p.position)
-    faces = s.dice[0] ? s.dice.slice() : [5, 3]
-    previous = faces
-    flight = 1
-    surface.dataset.faces = faces.join(',')
+    currentBoard = s
+    positions = s.players.map((p) => boardSlot(s,p.position))
+    poses = stillDice(s.dice, poses)
+    surface.dataset.faces = poses.map(d=>upFace(d.q)).join(',')
     let changed = false
     tiles.forEach((tile, id) => {
       const t = s.tiles[id]
       const price = lastPrice(s,id)
-      const key = JSON.stringify([t, s.players[t.owner]?.name, price])
+      const key = JSON.stringify([!!s.route,!!s.order,t, s.players[t.owner]?.name, price])
       if (key === tile.key) return
       tile.key = key
-      tile.art = tileArt(id, t, s.players, 260, 212, true, price)
+      tile.art = tileArt(id, t, s.players, 260, 212, true, price, s)
       tile.edge = t.mortgaged ? '#716c78' : colors[t.owner] || '#524d73'
       changed = true
     })
@@ -424,25 +419,25 @@ export function canvasBoard(host, onPick) {
     const id = pick(e)
     if (!busy && id >= 0) onPick(id)
   })
-  async function roll(prev, s, speed = 1) {
+  async function roll(prev, s, speed = 1, hash) {
     hover(-1)
     busy = true
-    previous = faces
-    faces = s.dice.slice()
-    sound('dice')
-    await animate(1500 * speed, (t) => {
+    const toss = diceThrow(poses, s.dice, hash)
+    sound('dice', toss.impacts, speed)
+    await animate(1000 * toss.duration * speed, (t) => {
       flight = t
+      poses = toss.sample(t)
       draw()
     })
-    surface.dataset.faces = faces.join(',')
+    surface.dataset.faces = poses.map(d=>upFace(d.q)).join(',')
     if (prev.phase === 'order') {
       busy = false
       return
     }
     const i = prev.turn,
       from = positions[i],
-      final = s.players[i].position
-    const count = s.card?.title === 'Double Spend Attack' ? 0 : faces[0] + faces[1]
+      final = boardSlot(s,s.players[i].position)
+    const count = s.card?.title === 'Double Spend Attack' ? 0 : s.dice[0] + s.dice[1]
     if (from !== final || !prev.players[i].locked) {
       const steps = count + Number(final !== (from + count) % BOARD.length)
       for (let j = 1; j <= steps; j++) {

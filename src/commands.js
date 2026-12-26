@@ -1,6 +1,6 @@
 // The composer parses local input only. Neither received chat nor the parser
 // itself executes a move. The session still authenticates and checks the move.
-import { BOARD, isAsset, legalActions, auctionAsk, auctionCanBid } from './engine.js'
+import { boardFor, boardSlot, isAsset, legalActions, auctionAsk, auctionCanBid } from './engine.js'
 
 export const commandHelp = [
   ['/roll · /bail · /end', 'Roll for order or movement (/r), unlock Cold Storage or end your turn (/e).'],
@@ -77,14 +77,17 @@ function match(words, choices, kind) {
   return ids.values().next().value
 }
 
-const tiles = BOARD.flatMap(t => [
-  ['#'+t.id,t.id], [t.symbol,t.id],
-  // A name lookup for the two identical Chance cards opens the first.
-  [t.name,BOARD.find(b=>b.name===t.name).id],
-])
+function tileNames(state) {
+  const BOARD = boardFor(state)
+  return BOARD.flatMap(t => [
+    ['#'+boardSlot(state,t.id),t.id], [t.symbol,t.id],
+    [t.name,BOARD.find(b=>b.name===t.name).id],
+  ])
+}
 
-function tile(words, inspect = false) {
-  const id = match(words, tiles, 'space')
+function tile(words, state, inspect = false) {
+  const BOARD = boardFor(state)
+  const id = match(words, tileNames(state), 'space')
   check(inspect || isAsset(BOARD[id]), BOARD[id].name+' is a special space. Only networks, exchanges and pools can be traded.')
   return id
 }
@@ -97,7 +100,7 @@ function player(words, state, names) {
   return match(words, choices, 'player')
 }
 
-function terms(words, type, to) {
+function terms(words, type, to, state) {
   const action = { type, to, give:[], take:[], giveCash:0, takeCash:0 }
   const seen = new Set()
   for (const side of ['give','take']) {
@@ -108,7 +111,7 @@ function terms(words, type, to) {
         action[side+'Cash'] = cash(words.shift())
         if (['cash','credit','credits'].includes(words[0])) words.shift()
       } else {
-        const id = tile(words)
+        const id = tile(words,state)
         check(!seen.has(id), 'Include each property or share lot only once.')
         seen.add(id)
         if (words[0] === ':') {
@@ -130,10 +133,11 @@ function terms(words, type, to) {
 }
 
 function market(cmd, words, state, me, names) {
+  const BOARD = boardFor(state)
   const buy = cmd === 'buy', ipo = cmd === 'ipo'
   if (!words.length && buy) return {action:{type:'buy'}}
   if (!words.length && ipo) return {ui:'readyIPOs'}
-  const id = tile(words)
+  const id = tile(words,state)
   const asset = state.tiles[id]
   if (buy && asset.owner < 0) {
     check(state.phase === 'buy' && state.players[me].position === id, 'Buy an unowned property when you land on it.')
@@ -186,7 +190,7 @@ export function parseCommand(text, state, me, names = []) {
   for (let i=0; i<words.length; i++) words[i] = words[i].replace(/"/g,'')
   const verb = words.shift() || 'help'
   const cmd = aliases.get(verb) ?? verb
-  if (!slash && !tiles.some(([key])=>key && key.toLowerCase()===words.slice(0,-1).join(' '))) return null
+  if (!slash && !tileNames(state).some(([key])=>key && key.toLowerCase()===words.slice(0,-1).join(' '))) return null
   if (['buy','sell','ipo'].includes(cmd)) {
     const result = market(cmd,words,state,me,names)
     check(slash || !result.action,'Use /buy to confirm the price or include a slash to send an offer.')
@@ -199,7 +203,7 @@ export function parseCommand(text, state, me, names = []) {
     const to = counter ? state.offer.from : player(words,state,names)
     check(to!=null && to!==me && !state.players[to].out, 'Choose another active player or wait for an offer.')
     check(!/\d,\d/.test(raw), 'Enter amounts without thousands separators.')
-    return terms(words,counter?'counter':'trade',to)
+    return terms(words,counter?'counter':'trade',to,state)
   }
   if (cmd==='pause') {
     const vote = words.shift() ?? 'yes'
@@ -213,12 +217,12 @@ export function parseCommand(text, state, me, names = []) {
     return id == null ? {ui:cmd} : {ui:cmd,id}
   }
   if (cmd==='who' || cmd==='inspect') {
-    const id = cmd==='who' ? words.length ? player(words,state,names) : me : tile(words,true)
+    const id = cmd==='who' ? words.length ? player(words,state,names) : me : tile(words,state,true)
     done(words)
     return {ui:cmd,id}
   }
   if (['stake','unstake','mortgage','redeem'].includes(cmd)) {
-    const id = tile(words)
+    const id = tile(words,state)
     done(words)
     return {action:{type:cmd,id}}
   }

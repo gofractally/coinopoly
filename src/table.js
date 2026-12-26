@@ -362,7 +362,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       }
       return
     }
-    if (m.type==='social') { if (!s.finished) s.social?.receive(m.item,i); return }
+    if (m.type==='social') { clocks.receive(i,m); return }
     if (m.type==='power') { work?.receive(i,m.item); return }
     if (m.type==='ledger' && ledger) { await refresh(); return }
     if (s.finished) return

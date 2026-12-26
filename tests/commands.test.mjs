@@ -6,7 +6,7 @@ import { parseCommand, commandHelp } from '../src/commands.js'
 const init = () => createGame(['Alice','Bob Green','Rae'],0)
 const parse = (line, state = init(), me = state.actor) => parseCommand(line,state,me)
 const play = (s,line) => applyAction(s,parse(line,s).action)
-const land = () => [[6,5],[3,4],[2,3],[1,1]].reduce((s,dice) =>
+const land = () => [[6,5],[3,4],[2,3],[4,4]].reduce((s,dice) =>
   applyAction(s,{type:'roll',dice}), createGame(['Alice','Bob','Rae'],0,{openingRoll:true}))
 function table() {
   const s=init()
@@ -43,7 +43,7 @@ test('movement, bank purchases and sales are ordinary engine moves', () => {
   const owner=play(position,'/BUY Hive 90')
   assert.deepEqual(owner,play(position,'/b'))
   assert.equal(owner.tiles[2].owner,0)
-  const mortgaged=play(owner,'/m #2')
+  const mortgaged=play(owner,'/m #8')
   assert.equal(mortgaged.tiles[2].mortgaged,true)
   assert.ok(!play(mortgaged,'/redeem HIVE').tiles[2].mortgaged)
   assert.equal(play(owner,'/s Hive bank').tiles[2].owner,-1)

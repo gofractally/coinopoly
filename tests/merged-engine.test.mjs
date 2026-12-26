@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BOARD, HISTORICAL_BOARD, applyAction, availableBank, botAction, createGame, createIpoGame, legalActions,
+import { BOARD, HISTORICAL_BOARD, applyAction, availableBank, boardFor, boardSlot, tileAtSlot, botAction, createGame, createIpoGame, legalActions,
   mortgageValue, redeemCost, rent, sellValue, sharesOf, stakeCost, canIPO,
   auctionAsk, auctionCanBid, botAuctionBid } from '../src/engine.js'
 import { botHistory } from '../src/bot-history.js'
@@ -9,7 +9,7 @@ const names=['Ada','Lin','Rae']
 const act=(s,type,args={})=>applyAction(s,{type,...args})
 const roll=(s,a,b)=>act(s,'roll',{dice:[a,b]})
 const own=(s,seat,id,extra={})=>{
-  const basis=BOARD[id].price
+  const basis=boardFor(s)[id].price
   const level=extra.level??0
   const cost=basis+level*basis/2
   s.players[seat].balance-=cost
@@ -148,7 +148,7 @@ test('receiver mortgages before compulsory default and forfeits only its own sha
   own(s,1,39,{level:5})
   s.bank+=s.players[0].balance-2
   s.players[0].balance=2
-  s.players[0].position=37
+  s.players[0].position=tileAtSlot(s,boardSlot(s,39)-2)
   s=roll(s,1,1)
   assert.equal(s.players[0].out,'bankrupt')
   assert.equal(s.players[0].balance,0)
@@ -189,6 +189,7 @@ test('Lose Keys sends the player directly to Cold Storage and cancels a double',
   assert.equal(BOARD[36].cards,BOARD[4].cards)
   const base=start()
   base.turn=base.actor=1
+  base.players[1].position=tileAtSlot(base,boardSlot(base,4)-4)
   const balance=base.players[1].balance
   let result
   for(let a=1;a<=6 && !result;a++) for(let b=1;b<=6 && !result;b++) {
@@ -210,27 +211,29 @@ test('Lose Keys sends the player directly to Cold Storage and cancels a double',
 test('live bids are out of turn at the exact ask and only a different eligible bidder can raise',()=>{
   let s=act(roll(start(),1,2),'auction')
   assert.equal(s.actor,0)
-  assert.equal(auctionAsk(s),50)
-  assert.deepEqual(legalActions(s),[0,1,2].map(bidder=>({type:'raise',bidder,price:50})).concat({type:'closeAuction'}))
+  assert.equal(s.auction.id,tileAtSlot(s,3))
+  assert.equal(boardFor(s)[s.auction.id].name,'Litecoin')
+  assert.equal(auctionAsk(s),35)
+  assert.deepEqual(legalActions(s),[0,1,2].map(bidder=>({type:'raise',bidder,price:35})).concat({type:'closeAuction'}))
   assert.equal(typeof botAuctionBid(s,2),'boolean')
-  assert.throws(()=>act(s,'raise',{bidder:2,price:51}),/asking bid/)
-  assert.throws(()=>act(s,'raise',{bidder:3,price:50}),/asking bid/)
-  assert.throws(()=>act(s,'raise',{bidder:2,price:50,unauthorized:true}),/asking bid/)
+  assert.throws(()=>act(s,'raise',{bidder:2,price:36}),/asking bid/)
+  assert.throws(()=>act(s,'raise',{bidder:3,price:35}),/asking bid/)
+  assert.throws(()=>act(s,'raise',{bidder:2,price:35,unauthorized:true}),/asking bid/)
   assert.throws(()=>act(s,'pass'),/unavailable/)
-  s=act(s,'raise',{bidder:2,price:50})
+  s=act(s,'raise',{bidder:2,price:35})
   assert.equal(s.actor,0)
   assert.equal(s.auction.bidder,2)
-  assert.equal(auctionAsk(s),55)
+  assert.equal(auctionAsk(s),40)
   assert.equal(auctionCanBid(s,2),false)
   assert.equal(botAuctionBid(s,2),false)
-  assert.throws(()=>act(s,'raise',{bidder:2,price:55}),/asking bid/)
-  assert.throws(()=>act(s,'raise',{bidder:1,price:50}),/asking bid/)
-  s=act(s,'raise',{bidder:1,price:55})
+  assert.throws(()=>act(s,'raise',{bidder:2,price:40}),/asking bid/)
+  assert.throws(()=>act(s,'raise',{bidder:1,price:35}),/asking bid/)
+  s=act(s,'raise',{bidder:1,price:40})
   assert.equal(auctionCanBid(s,2),true)
   s=act(s,'closeAuction')
-  assert.equal(s.tiles[3].owner,1)
-  assert.equal(s.tiles[3].basis,55)
-  assert.equal(s.players[1].balance,945)
+  assert.equal(s.tiles[9].owner,1)
+  assert.equal(s.tiles[9].basis,40)
+  assert.equal(s.players[1].balance,960)
   assert.equal(s.actor,0)
   assert.equal(s.phase,'end')
   assert.equal(auctionAsk(s),0)
@@ -239,15 +242,15 @@ test('live bids are out of turn at the exact ask and only a different eligible b
 
 test('the final affordable live bid settles immediately when every challenger is spent',()=>{
   let s=start()
-  for(const [seat,balance] of [[0,1],[1,51],[2,0]]) {
+  for(const [seat,balance] of [[0,1],[1,36],[2,0]]) {
     s.bank+=s.players[seat].balance-balance
     s.players[seat].balance=balance
   }
   s=act(roll(s,1,2),'auction')
   assert.deepEqual([0,1,2].map(seat=>auctionCanBid(s,seat)),[false,true,false])
-  s=act(s,'raise',{bidder:1,price:50})
+  s=act(s,'raise',{bidder:1,price:35})
   assert.equal(s.auction,null)
-  assert.equal(s.tiles[3].owner,1)
+  assert.equal(s.tiles[9].owner,1)
   assert.equal(s.players[1].balance,1)
   assert.equal(s.phase,'end')
   invariant(s)
@@ -272,25 +275,25 @@ test('a departed live IPO issuer cannot issue forfeited assets or charge bidders
 test('unbid bank auctions halve repeatedly, switch to raises at the first bid, and stop at one',()=>{
   const first=act(roll(start(),1,2),'auction')
   let s=first
-  for(const price of [50,25,12,6,3,1]){
+  for(const price of [35,17,8,4,2,1]){
     assert.equal(auctionAsk(s),price)
     assert.equal(s.auction.bidder,-1)
-    assert.equal(s.tiles[3].owner,-1)
+    assert.equal(s.tiles[9].owner,-1)
     invariant(s)
     s=act(s,'closeAuction')
   }
   assert.equal(s.phase,'end')
-  assert.equal(s.tiles[3].owner,-1)
+  assert.equal(s.tiles[9].owner,-1)
   assert.deepEqual(s.players.map(p=>p.balance),[1000,1000,1000])
   s=act(first,'closeAuction')
-  assert.throws(()=>act(s,'raise',{bidder:1,price:50}),/asking bid/)
-  s=act(s,'raise',{bidder:1,price:25})
-  assert.equal(auctionAsk(s),30)
-  s=act(s,'raise',{bidder:0,price:30})
+  assert.throws(()=>act(s,'raise',{bidder:1,price:35}),/asking bid/)
+  s=act(s,'raise',{bidder:1,price:17})
+  assert.equal(auctionAsk(s),22)
+  s=act(s,'raise',{bidder:0,price:22})
   s=act(s,'closeAuction')
-  assert.equal(s.tiles[3].owner,0)
-  assert.equal(s.tiles[3].basis,30)
-  assert.equal(s.players[0].balance,970)
+  assert.equal(s.tiles[9].owner,0)
+  assert.equal(s.tiles[9].basis,22)
+  assert.equal(s.players[0].balance,978)
   invariant(s)
   const prior=structuredClone(first)
   delete prior.fallingAsk
@@ -304,7 +307,7 @@ test('no-bid fallback skips unaffordable bank prices and never discounts an IPO'
     s.players[seat].balance=balance
   }
   s=act(roll(s,1,2),'auction')
-  assert.equal(auctionAsk(s),12)
+  assert.equal(auctionAsk(s),8)
   assert.equal(auctionCanBid(s,1),true)
   let ipo=open(createIpoGame(names,0,{openingRoll:true}))
   ipo=act(ipo,'ipo',{id:1,price:30,shares:25})

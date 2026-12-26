@@ -13,12 +13,24 @@ Date.now=()=>actualNow()+offset*1000
 const lab=sdk&&release ? await createSandbox(sdk,release) : null
 const server=http.createServer(async(req,res)=>{
   const allowed=['/protocol.js','/chat-guard.js','/chat-safety.js','/chat-review.js','/chat-blocks.js','/chat-moderation.js','/invitations.js','/invitation-codec.js','/receipts.js','/engine.js','/bot-history.js','/share-prices.js','/events.js','/network.js','/market.js']
-  const fixture=req.url.match(/^\/other-(board|exchange|pool)\//)?.[1]
+  const fixture=req.url.match(/^\/other-(board|exchange|pool|circuit|sets)\//)?.[1]
   const file=fixture ? req.url.slice(('/other-'+fixture).length) : req.url
   if (!allowed.includes(file)) return res.end('<!doctype html><title>WebRTC test</title>')
   res.setHeader('content-type','application/javascript')
-  // Only a single price or fee schedule differs. State dimensions, rules
-  // and signing code are identical, so this checks board binding directly.
+  // Each mismatch changes just one component of the signed opening.
+  if ((fixture==='circuit' || fixture==='sets') && file==='/engine.js') return res.end(`
+    import * as local from '/engine.js'
+    export * from '/engine.js'
+    export function createGame(...args) {
+      const state=local.createGame(...args)
+      if (${fixture==='circuit'} && state.route) state.route=[...state.route].reverse()
+      return state
+    }
+    export function setsFor(state) {
+      const sets=local.setsFor(state)
+      return ${fixture==='sets'} ? [...sets].reverse() : sets
+    }
+  `)
   if (fixture && file==='/engine.js') return res.end(`
     import { HISTORICAL_BOARD as local } from '/engine.js'
     export * from '/engine.js'
@@ -59,9 +71,9 @@ async function wallet(actor,method,data) {
   return lab.call(actor,method,{session:data})
 }
 
-async function start(mismatch=false,choices=[4,4]) {
+async function start(mismatch=false,choices=[4,4],circuit=false) {
   for (const [i,p] of pages.entries()) {
-    await p.evaluate(async ({i,funded,mismatch,piece})=>{
+    await p.evaluate(async ({i,funded,mismatch,piece,circuit})=>{
       window.s?.close()
       const other=mismatch && mismatch!=='piece' && i===1
       const protocol=window.protocol=await import(other?'/other-'+mismatch+'/protocol.js':'/protocol.js')
@@ -70,9 +82,10 @@ async function start(mismatch=false,choices=[4,4]) {
         ['info','join','submit','claim','cancel','respond','finalize'].map(k=>[k,data=>window.wallet(k,data)])
       ) : null
       if (funded) window.escrow.confirm=(session,sequence,hash)=>window.wallet('confirm',{session,sequence,hash})
-      window.s=protocol.peer({name:['Alice','Bob'][i],piece,maxRounds:2,ante:1,escrow:window.escrow},
+      const rules=circuit||mismatch==='circuit'||mismatch==='sets' ? {openingRoll:true} : {}
+      window.s=protocol.peer({name:['Alice','Bob'][i],piece,maxRounds:2,ante:1,escrow:window.escrow,...rules},
         {onChange(s,event){ if(event==='error' && !mismatch) console.error(s.status) }})
-    },{i,funded:!!lab,mismatch,piece:choices[i]})
+    },{i,funded:!!lab,mismatch,piece:choices[i],circuit})
     await assert.rejects(p.evaluate(()=>s.funded?s.fund():s.accept()),/Connect/)
   }
   const before=paid
@@ -136,7 +149,7 @@ try {
     await p.goto('http://127.0.0.1:'+server.address().port+'/')
   }
   const variants=['board','exchange','pool']
-  for (const key of variants) await start(key)
+  for (const key of [...variants,'circuit','sets']) await start(key)
   await start('piece')
   await start()
   await a.evaluate(()=>s.exit())
@@ -168,8 +181,12 @@ try {
     const balances=lab.snapshot().balances
     assert.equal(balances.alice+balances.bob,2000000)
     console.log('Both test wallets claimed their on-chain payouts. No units lost.')
-    await start(false,[2,4])
+    await start(false,[2,4],true)
     const genesis=await a.evaluate(()=>s.export())
+    for (const key of ['circuit','sets']) await assert.rejects(b.evaluate(async key=>{
+      const other=await import('/other-'+key+'/protocol.js')
+      await other.verifyProof(s.export(),s.sessionId)
+    },key),/signature|board/i)
     // Interrupt just the return signature. The other seat has the
     // completed proof, the proposer still holds its previous checkpoint.
     assert.equal(await a.evaluate(()=>s.state.actor),0)

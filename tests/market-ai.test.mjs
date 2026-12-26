@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {applyAction,createGame,legalActions} from '../src/engine.js'
+import {applyAction,boardFor,createGame,legalActions} from '../src/engine.js'
 import {botHistory} from '../src/bot-history.js'
 import {strategyFromClient} from '../src/ai-client.js'
 import {learnedBot} from '../src/learned.js'
@@ -38,6 +38,40 @@ test('trained policy keeps scoring through a long elimination game and handles i
   assert(['buy','auction'].includes(moves[learnedBot.choose({state:b,moves})].type))
 })
 
+test('a circuit and a restored earlier game can share one advisor without mixing their maps', async()=>{
+  for(const modern of [true,false,true]) {
+    let state=createGame(['Private A','Private B','Private C','Private D'],0,{openingRoll:true})
+    if(!modern) delete state.route
+    for(let i=0;i<4;i++) state=applyAction(state,{type:'roll',dice:[6-i,6]})
+    for(const tile of boardFor(state).filter(t=>t.kind==='property')) {
+      Object.assign(state.tiles[tile.id],{owner:0,basis:tile.price/2,shares:[25,25,25,25]})
+      state.bank+=tile.price/2
+    }
+    const cash=4000-state.bank
+    state.players.forEach((p,i)=>{p.balance=Math.floor(cash/4)+Number(i<cash%4)})
+    const moves=legalActions(state)
+    assert(moves.length>100)
+    assert(moves[learnedBot.choose({state,moves})])
+    for(const home of [false,true]) {
+      const strategy=strategyFromClient({query(text){
+        const data=JSON.parse(text)
+        assert(!text.includes('Private'))
+        if(!home)assert(text.length<=8192)
+        if(modern) {
+          assert.equal(data.route[25],19)
+          assert.match(data.rules,/complete pair or trio/)
+        } else {
+          assert(!Object.hasOwn(data,'route'))
+          if(home)assert.match(data.rules,/triplets starting/)
+        }
+        if(home)assert.equal(data.assets.length,modern?28:33)
+        return '{"index":0}'
+      }},{home})
+      assert.equal(await strategy.choose({state,moves}),0)
+    }
+  }
+})
+
 test('ordered 2-4 seat games use the enhanced rulebook, full history and legal offline choices',async()=>{
   for (const count of [2,3,4]) {
     let s=createGame(['Private A','Private B','Private C','Private D'].slice(0,count),0,{openingRoll:true})
@@ -49,7 +83,9 @@ test('ordered 2-4 seat games use the enhanced rulebook, full history and legal o
       step({type:'roll',dice:[i+1,2]})
     }
     assert.equal(s.actor,count-1)
-    step({type:'roll',dice:[1,1]})
+    // Slot two is a Community draw. Six still lands on a network.
+    step({type:'roll',dice:[3,3]})
+    assert.equal(s.players[s.actor].position,1)
     const moves=legalActions(s),history=botHistory(s)
     const decision=learnedBot.choose({state:s,moves,history})
     assert(['auction','buy'].includes(moves[decision].type))
@@ -59,6 +95,13 @@ test('ordered 2-4 seat games use the enhanced rulebook, full history and legal o
       assert.equal(data.doubles,1)
       assert.deepEqual(data.order,s.order)
       assert.deepEqual(data.openingRolls,s.openingRolls)
+      assert.deepEqual(data.route,s.route)
+      assert.equal(data.assets.length,28)
+      assert.deepEqual(data.assets.filter(row=>row[3]===0),[[7,60,24,0],[9,70,28,0]])
+      assert.match(data.rules,/Copper 7:60:24\/9:70:28/)
+      assert.match(data.rules,/Chance \(4\/13\/36\).*Community \(8\/14\/18\)/)
+      assert.match(data.rules,/Income Tax \(12\).*10%.*100.*Gas Fee \(23\).*75/)
+      assert.doesNotMatch(data.rules,/triplets starting|all three networks/)
       assert.match(data.rules,/Mortgage/)
       assert.match(data.rules,/hub/)
       assert.match(data.rules,/three doubles/)

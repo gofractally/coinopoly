@@ -3,8 +3,9 @@ import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { BOARD } from '../src/engine.js'
+import { boardFor, CIRCUIT } from '../src/engine.js'
 import { cardRule } from '../src/events.js'
+const BOARD = boardFor({route:CIRCUIT})
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
 const [game = '../Cryptopoly.html', folder] = process.argv.slice(2)
 if (folder) await mkdir(folder, { recursive: true })
@@ -25,6 +26,8 @@ try {
     const dialog = page.locator('dialog[open]')
     const click = (name) => dialog.getByRole('button', { name, exact: true }).click()
     await page.locator('header [data-do=help]').click()
+    assert.match(await dialog.innerText(),/Income Tax Due/)
+    assert.match(await dialog.innerText(),/22 networks/)
     await click('Browse both decks')
     for (const space of [BOARD[4], BOARD[14]]) {
       await click(space.name)
@@ -52,17 +55,26 @@ try {
     await click('Close')
     await page.locator('.tools [data-do=markets]').click()
     const ordered = BOARD.filter((t) => t.kind === 'property').sort((a, b) => b.cap - a.cap)
+    assert.equal(ordered.length,22)
     assert.deepEqual(
       await dialog.locator('.market-row strong').allTextContents(),
       ordered.map((t) => t.name),
     )
     assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
     await shot('rank')
-    await dialog.locator('[data-do=tile][data-id="8"]').click()
-    assert((await dialog.innerText()).includes('CoinPaprika'))
+    await dialog.locator('[data-do=tile][data-id="39"]').click()
+    assert.match(await dialog.locator('.source').innerText(),/CoinGecko/)
+    assert.deepEqual(await dialog.locator('.related strong').allTextContents(),['BCH','BTC'])
+    assert.equal(await dialog.locator('.rate-table dt').count(),7)
     await click('Close')
     await page.locator('.tools [data-do=tiles]').click()
-    await dialog.locator('[data-do=tile][data-id="14"]').click()
+    const tiles=dialog.locator('[data-do=tile]')
+    assert.deepEqual(await tiles.evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.id))),CIRCUIT)
+    assert.match(await tiles.nth(25).innerText(),/Bullish/)
+    assert.match(await tiles.nth(4).innerText(),/Income Tax Due/)
+    assert.match(await tiles.nth(38).innerText(),/Gas Fee/)
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await dialog.locator('[data-do=tile][data-id="8"]').click()
     await click('See all 9 Community cards')
     assert.equal(await dialog.locator('h3').innerText(), 'Block Found')
     assert.deepEqual(errors, [])

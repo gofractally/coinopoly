@@ -1,14 +1,14 @@
-Your rival owns Ethereum and Bitcoin Cash. You land on Bitcoin. Buy it to block their gold set, or start an auction and see how high they'll bid?
+Your rival owns Bitcoin Cash. You land on Bitcoin. Buy it to block their Cobalt pair, or start an auction and see how high they'll bid?
 
-Collect rent across 27 networks, four exchanges and two mining pools. Roll for turn order. Play until one person remains, or set a fixed number of rounds and finish with the most cash. Doubles earn another roll. Three in a row send you to Cold Storage.
+Collect rent across 22 networks, four exchanges and two mining pools. Follow the cyan line to find all four exchanges. Check the rent at every staking level before bidding. Roll for turn order. Play until one person remains, or set a fixed number of rounds and finish with the most cash. Doubles earn another roll. Three in a row send you to Cold Storage.
 
 ## Build a hub or sell shares?
 
-Own a color outright to build nodes. A fifth stake turns four nodes into a **Validator hub**. With a node on each of the three networks, you can take one public. Auction up to 99 of its 100 shares for cash now and split future rent with the buyer.
+Own a color outright to build nodes. A fifth stake turns four nodes into a **Validator hub**. With a node on every network in a pair or trio, you can take one public. Auction up to 99 of its 100 shares for cash now and split future rent with the buyer.
 
 ## Raise your hand
 
-Read the property card, then tap the asking price. Each bid restarts the seven-second clock. Trade cash, networks and shares. On multiplayer tables you can send an offer during another player’s turn. Reply in chat within 30 seconds. Type **/help** for commands. Your portfolio sits just above table chat.
+Read the property card, then tap the asking price. Each bid restarts the seven-second clock. Trade cash, networks and shares. On multiplayer tables you can send an offer during another player’s turn. Reply in chat within 30 seconds. Type **/help** for commands. Your portfolio sits just above table chat. End turn shows your available moves. Other players see when you are preparing a trade without seeing your draft.
 
 ## Choose a table
 

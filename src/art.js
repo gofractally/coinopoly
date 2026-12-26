@@ -1,7 +1,7 @@
 import { priceText } from './share-prices.js'
 import { lunarMap } from './lunar.js'
 // Original vector textures. Coordinates are in the local surface's design units.
-import { BOARD, GROUPS } from './engine.js'
+import { BOARD, GROUPS, boardSlot, boardFor, setsFor } from './engine.js'
 export const colors = ['#38e2dd', '#ff9964', '#ffe364', '#c88bff']
 // Both renderers use the same launch, coast and braking sequence. Bend the
 // route from the top row into the arena so its arc stays inside the camera.
@@ -351,7 +351,14 @@ export function coin(c, t, x, y, r) {
       p('M-5 27L5 27L3 32L6 41L0 47L-6 41L-3 32Z', 0, '#ffa834')
       p('M-9 -6C-10 -18 10 -18 9 -7Q9 -3 3 0Q0 1 0 5', 6, '#ffe186')
       disc(c, 0, 13, 3.6, '#ffe186')
-    } else if (k === 'fee') {
+    } else if (k === 'tax' && t.percent) {
+      // Perforated bank receipt and percentage stamp.
+      aura(c,0,1,72,'#ff915a4a')
+      p('M-31 -42H30V40L18 33L6 40L-6 33L-18 40L-31 33Z',0,'#ff9959')
+      p('M-26 -37H25V31L18 27L6 34L-6 27L-18 34L-26 29Z',0,'#fff1db')
+      p('M-17 -27H16M-15 17L14 -13',5,'#ac402b')
+      for(const sign of [-1,1])disc(c,sign*11,sign*11+2,5,'#ac402b',4)
+    } else if (k === 'fee' || k === 'tax') {
       c.rotate(0.13)
       p('M2 -38L-25 3H-4L-12 37L29 -7H8L20 -38Z', 0, '#e98b2d')
       c.translate(-3, -4)
@@ -405,18 +412,55 @@ export function coin(c, t, x, y, r) {
   }
   c.restore()
 }
-export function tileArt(id, tile, players, W = 260, H = 212, markers = true, price) {
-  const t = BOARD[id],
+// The same inset track is used as a WebGL decal and a canvas overlay.
+// It terminates at four opposing arrow badges. Historical boards have no track.
+export function exchangeTrack(c,w,h) {
+  const ink='#64ebff'
+  c.save()
+  c.scale(w/1600,h/1320)
+  c.lineJoin='round'
+  c.lineCap='round'
+  const ring=[[30,91],[91,30],[1509,30],[1570,91],[1570,1229],[1509,1290],[91,1290],[30,1229],[30,91]]
+  line(c,ring,13,'#072d4e80')
+  line(c,ring,4,'#65ddff9c')
+  for(let k=0;k<4;k++){
+    c.save()
+    c.translate([800,1600,800,0][k],[0,660,1320,660][k])
+    c.rotate(k*Math.PI/2)
+    line(c,[[-116,30],[-68,30],[-48,50],[48,50],[68,30],[116,30]],4,ink)
+    line(c,[[0,0],[0,29]],8,ink)
+    for(const x of [-126,126]){
+      disc(c,x,30,6,ink)
+      line(c,[[x*1.1,30],[x*1.72,30]],4,'#5ee2ff96')
+    }
+    line(c,[[0,9],[21,30],[0,51],[-21,30]],0,'#122957',true)
+    line(c,[[0,9],[21,30],[0,51],[-21,30],[0,9]],5,ink)
+    disc(c,0,30,6,'#e2ffff')
+    c.restore()
+  }
+  c.restore()
+}
+
+export function setPeers(board,a,b) {
+  const tile=board[a], other=board[b]
+  return !!tile && !!other && tile.kind===other.kind &&
+    (tile.kind==='exchange' || tile.kind==='pool' || (tile.kind==='property' && tile.group===other.group))
+}
+
+export function tileArt(id, tile, players, W = 260, H = 212, markers = true, price, state) {
+  const t = state ? boardFor(state)[id] : BOARD[id],
+    slot = boardSlot(state,id),
     c = canvas(W, H, 1.6),
     center = W / 2,
-    group = GROUPS[t.group],
+    group = (state ? setsFor(state) : GROUPS)[t.group],
     edge = BOARD.length / 4,
     corner = id % edge === 0
   const tint =
     group?.color ||
     {
       start: '#46e7da',
-      exchange: '#77c5ff',
+      exchange: '#63e9ff',
+      tax: '#ffbe7c',
       pool: '#ffb289',
       jail: '#83edff',
       fee: '#ffc95a',
@@ -429,7 +473,7 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true, pri
   box(c, 0, 0, W, H, 0, grad(c, 0, 0, 0, H, corner ? '#373050' : '#2a2c48', '#1c1d35', '#18192e'))
   aura(c, center, H * 0.33, W * 0.64, tint + (corner ? '3c' : '19'))
   if (group) {
-    const side = id < edge ? 'left' : id > edge * 3 ? 'bottom' : id > edge * 2 ? 'right' : 'top'
+    const side = slot < edge ? 'left' : slot > edge * 3 ? 'bottom' : slot > edge * 2 ? 'right' : 'top'
     const vertical = side === 'left' || side === 'right'
     const b = vertical ? 24 : 21
     const x = side === 'right' ? W - b : 0,
@@ -453,6 +497,12 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true, pri
         '#00000016',
       ),
     )
+    // Two or three short notches remain legible even with a pawn on the face.
+    const marks=group.size || 3
+    for(let n=0;n<marks;n++){
+      const shift=(n-(marks-1)/2)*23
+      disc(c,vertical?x+b/2:W/2+shift,vertical?H/2+shift:y+b/2,6,'#141226ba')
+    }
     c.save()
     c.translate(
       side === 'left' ? 9 : side === 'right' ? -9 : 0,
@@ -502,7 +552,20 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true, pri
   } else if (t.kind === 'exchange' || t.kind === 'pool') {
     const pool = t.kind === 'pool'
     const size = Math.min(H / 212, W / 225)
-    aura(c, center, 50, 145, pool ? '#ee77212e' : '#6098fb3c')
+    if (!pool) {
+      box(c,4,4,W-8,H-8,20,grad(c,0,0,W,H,'#126277','#163759','#122746'))
+      c.lineWidth=6
+      c.strokeStyle='#58dfffc9'
+      c.stroke()
+      // A cut crystal at the edge facing the center joins the four venues.
+      c.save()
+      const side = Math.floor(slot / edge)
+      c.translate([W,center,0,center][side],[H/2,H,H/2,0][side])
+      c.rotate(side*Math.PI/2)
+      path(c,'M0 -24L-24 0L0 24Z',tint)
+      c.restore()
+    }
+    aura(c, center, 50, 145, pool ? '#ee77212e' : '#5adeff2e')
     coin(c, t, center, H * 0.287, 44 * size)
     c.save()
     c.translate(42, H * 0.27)
@@ -510,7 +573,8 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true, pri
     if (pool) {
       path(c, 'M-17 16L13 -12M-11 -13Q6 -27 23 7', tint, 6)
     } else {
-      path(c, 'M-21 -8H18L9 -17M21 8H-18L-9 17', tint, 5)
+      disc(c,0,0,31,tint)
+      path(c,'M-19 -8H18L8 -18M19 8H-18L-8 18','#0a3047',6)
     }
     c.restore()
     text(c, t.name, center, H * 0.62, 30 * size, '#fff', 'Body', 800)
@@ -523,6 +587,12 @@ export function tileArt(id, tile, players, W = 260, H = 212, markers = true, pri
       owner || tint,
     )
   } else {
+    if(t.kind==='tax') {
+      coin(c,t,center,H*.27,45)
+      text(c,t.name,center,H*.6,t.percent?27:31,tint,'Body',800)
+      text(c,t.percent?'10% · max 100':'◈ '+t.fee,center,H*.82,26,'#ffdfb7')
+      return c.canvas
+    }
     if (markers || !corner) coin(c, t, center, H * 0.36, corner ? 54 : 58)
     text(
       c,
