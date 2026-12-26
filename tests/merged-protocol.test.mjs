@@ -286,27 +286,54 @@ test('signed rules preserve legacy openings, restrict OPLY and bind the order an
   assert.equal(fixed.data.state.phase,'order')
 })
 
-// Use structuredClone just as IndexedDB does, including nonextractable keys.
+// Keep IndexedDB's copy semantics (including nonextractable CryptoKeys).
+// This fixture uses one installation path. Compound keys sort by numeric
+// sequence, and range reads clone the stored rows only when restoring.
 function mockSlot(t) {
-  const values=new Map()
+  const slot='/game/'
+  const tables={practice:new Map(),practiceKeys:new Map(),practiceMoves:new Map()}
+  const stats={keyReads:0,keyWrites:0,moveReads:0,moveWrites:0,renewals:0}
   const db={
     close(){},
     transaction(){
       const tx={abort(){tx.cancelled=true}}
-      const store={
-        get(key){
-          const r={result:structuredClone(values.get(key))}
-          queueMicrotask(()=>{r.onsuccess?.(); if(tx.cancelled)tx.onabort(); else tx.oncomplete()})
-          return r
-        },
-        put(value,key){values.set(key,structuredClone(value))},
-        delete(key){values.delete(key)}
+      tx.objectStore=name=>{
+        const table=tables[name]
+        const index=key=>{
+          if (name==='practice' && key===slot) return key
+          if (key[0]!==slot || !Number.isInteger(key[1])) throw Error('Invalid row')
+          return key[1]
+        }
+        const rows=range=>[...table.keys()].filter(i=>i>=index(range.lower) && i<=index(range.upper)).sort((a,b)=>a-b)
+        return {
+          get(key){
+            const r={result:structuredClone(table.get(index(key)))}
+            queueMicrotask(()=>{r.onsuccess?.(); if(tx.cancelled)tx.onabort(); else tx.oncomplete()})
+            return r
+          },
+          getAll(range){
+            if(name==='practiceKeys') stats.keyReads++
+            if(name==='practiceMoves') stats.moveReads++
+            return {result:structuredClone(rows(range).map(i=>table.get(i)))}
+          },
+          add(value,key){
+            const i=index(key)
+            if(table.has(i)) throw Error('Duplicate row')
+            if(name==='practiceKeys') i===0 ? stats.keyWrites++ : stats.renewals++
+            if(name==='practiceMoves') stats.moveWrites++
+            table.set(i,structuredClone(value))
+          },
+          put(value,key){table.set(index(key),structuredClone(value))},
+          delete(key){
+            if(key?.lower) for(const i of rows(key)) table.delete(i)
+            else table.delete(index(key))
+          }
+        }
       }
-      tx.objectStore=()=>store
       return tx
     }
   }
-  const win={}
+  const win={IDBKeyRange:{bound:(lower,upper)=>({lower,upper})}}
   win.parent=win
   const env={window:win,location:new URL('https://example.org/game/index.html'),indexedDB:{
     open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req}
@@ -316,8 +343,42 @@ function mockSlot(t) {
     Object.defineProperty(globalThis,k,{value:v,configurable:true})
     t.after(()=>old ? Object.defineProperty(globalThis,k,old) : delete globalThis[k])
   }
-  return ()=>values.get('/game/')
+  return {head:()=>tables.practice.get(slot),keys:tables.practiceKeys,moves:tables.practiceMoves,stats}
 }
+
+test('practice appends one row per signed move without rereading keys or previous moves',async t=>{
+  const saved=mockSlot(t)
+  const s=await practice({names:['A','B'],autoSave:true,preset:'ipo'})
+  t.after(()=>s.close())
+  const {openSolo}=await import('../src/solo-save.js')
+  const slot=await openSolo()
+  t.after(()=>slot.close())
+  assert.equal((await slot.preview()).players,2)
+  const opening=saved.keys.get(0)
+  assert.ok(opening.seats.every(seat=>seat.sign.extractable===false))
+  await s.play({type:'ipo',id:1,shares:25,price:24})
+  await s.play({type:'bid',amount:35})
+  await s.play({type:'roll'})
+  const bundle=s.export()
+  assert.equal(saved.keys.get(0),opening)
+  assert.equal(saved.keys.size,1)
+  assert.deepEqual(saved.stats,{keyReads:0,keyWrites:1,moveReads:0,moveWrites:4,renewals:0})
+  assert.deepEqual([...saved.moves.values()],bundle.history)
+  assert.deepEqual(saved.head().proof,bundle.proof)
+  assert.equal(Object.hasOwn(saved.head(),'seats'),false)
+  assert.equal(Object.hasOwn(saved.head(),'history'),false)
+  assert.deepEqual((await slot.read()).bundle,bundle)
+  assert.equal(saved.stats.keyReads,1)
+  assert.equal(saved.stats.moveReads,1)
+  const missing=saved.moves.get(1)
+  saved.moves.delete(1)
+  await assert.rejects(restorePractice(),/Invalid solo practice save/)
+  saved.moves.set(1,missing)
+  await s.exit()
+  assert.equal(saved.moves.size,0)
+  assert.equal(saved.keys.size,0)
+  assert.equal(await slot.preview(),undefined)
+})
 
 test('private tournament save continues across signed dice renewal and clears at exit',async t=>{
   const saved=mockSlot(t)
@@ -336,13 +397,13 @@ test('private tournament save continues across signed dice renewal and clears at
     if(type==='roll'){
       count++
       if([255,256].includes(count)){
-        assert.equal(saved().tournament,true)
+        assert.equal(saved.head().tournament,true)
         const hash=s.stateHash
         const moves=botHistory(s.state)
         assert.equal(moves.match(/roll[1-6][1-6]/g)?.length,count)
         s.close()
         if(count===255) {
-          const seeds=saved().seats[0].renewals
+          const seeds=saved.keys.get(1)
           const original=seeds[0]
           seeds[0]='0'.repeat(64)
           await assert.rejects(restorePractice(),/renewal/)
@@ -359,6 +420,9 @@ test('private tournament save continues across signed dice renewal and clears at
   const bundle=s.export()
   assert.equal((await replay(bundle)).data.rolls,257)
   assert.ok(!JSON.stringify(bundle).includes('tournament'))
+  assert.equal(saved.stats.keyWrites,1)
+  assert.equal(saved.stats.renewals,1)
+  assert.equal(saved.stats.moveWrites,bundle.history.length)
   const renewed=bundle.history.filter(x=>x.action?.type==='roll')[254]
   renewed.reveals[0].next='0'.repeat(64)
   await assert.rejects(verifyProof(bundle))

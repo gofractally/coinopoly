@@ -2009,10 +2009,10 @@ async function findSave() {
   let store
   try {
     store = await openSolo()
-    const record = await store.read()
+    const record = await store.preview()
     if (ticket !== checkingSave || session || !record) return
     saveAvailable = true
-    const players = record.bundle?.meta?.names?.length
+    const players = record.players
     target.innerHTML = choice('resumeSolo','history','Resume solo game',
       [2,3,4].includes(players) ? players+' players · Saved on this device' : 'Saved on this device')
   } catch {

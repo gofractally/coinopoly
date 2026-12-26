@@ -29,3 +29,11 @@ Home caches its own shell. Coinopoly precaches its isolated practice frame at `/
 A solo game keeps one signed checkpoint per effective account, with its practice keys and future dice material in browser storage. These are separate from account keys. Local profiles are not a privacy boundary between people sharing a browser profile. Starting another solo game replaces the save. Settling clears it. A LAN game leaves the solo save alone. Clearing site data or storage eviction can remove cached files and progress. Open Home and the game while connected after an update.
 
 A small copy of your public Profiles picture stays on the game origin, scoped to your selected account. This local thumbnail is separate from signed history and model requests. If you remove the picture, opening the game online refreshes the icon. If you have no saved picture, the game draws your Psibase robot locally. Verified opponents’ public pictures remain in memory for their table. The app never contacts an external avatar service.
+
+## How solo saves work
+
+The browser stores the original signing keys and dice seeds once for each local game. A normal turn adds one signed move and updates a small checkpoint in the same IndexedDB transaction. A dice-chain renewal also adds a private seed record. Opening the launch screen reads only the checkpoint for a game in this format.
+
+Resuming loads the signed moves in sequence and runs the same roster, signature, dice renewal and final state checks. A tab with an older checkpoint cannot overwrite a newer turn or erase a replacement game. If an update fails, play can continue with a warning and the last complete save remains available.
+
+Existing single-record saves remain readable. After a successful restore, the next signed move converts the old save and commits the new move atomically. Close older tabs before updating. The previous version of the app cannot open a database upgraded to version 2.

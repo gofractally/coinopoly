@@ -1448,8 +1448,13 @@ function makeSession(options,callbacks,local,recovery=false) {
     next.proof.signatures=await Promise.all(privates.map(p=>signProof(p.sign,next.proof)))
     if (soloStore) {
       try {
-        const bundle={format:'cryptopoly/v1',meta,history:[...history,entry(next)],proof:next.proof}
-        await soloStore.write(bundle,soloKeys,current?.proof.hash,s.tournament,clocks.orders.save(next))
+        const until=clocks.orders.save(next)
+        if (current) {
+          await soloStore.append(next.proof,entry(next),soloKeys,current.proof.hash,s.tournament,until)
+        } else {
+          const opening={format:'cryptopoly/v1',meta,history:[entry(next)],proof:next.proof}
+          await soloStore.write(opening,soloKeys,undefined,s.tournament,until)
+        }
         if (next.proof.final) closeSave()
       } catch { saveFailed() }
     }
