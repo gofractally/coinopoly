@@ -1,4 +1,4 @@
-//! Only the AI methods used by Cryptopoly's solo opponents.
+//! AI requests for solo moves, character replies and optional chat moderation.
 pub const SERVICE: &str = "ai";
 
 psibase_client_plugin::interface! {

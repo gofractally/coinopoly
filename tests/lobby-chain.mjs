@@ -67,6 +67,20 @@ try {
   for (const bad of ['', ' ', 'two\nlines', 'hidden\u202e', '🪙'.repeat(61)]) {
     await assert.rejects(post(bad),/one line/)
   }
+  // Submit through the compiled plugin without relying on any UI checks.
+  for (const bad of [
+    'https : / / x . co', 'custom://game', 'hxxps://play', 'mailto:alice',
+    'ex ample [dot] com', 'e x a m p l e . c o m', 'foo[.]io', 'www dot foo dot xyz',
+    'foo。net', 'dіscord.gg/code', 'a@b.org', '127.0.0.1:8080', 't.me/game',
+    'f.u.c.k', '𝐟𝐮𝐜𝐤', 'sh1t', 'f***', 'send nudes', 'sexy pics',
+    'DM me', 'what’s your real name?', 'send me your phone #', 'how old are you?',
+    'where do you live?', 'text me on WhatsApp', 'call 555-123-4567',
+    'free gift card', 'free iPhone', 'Buy Nike shoes', 'buy my sneakers',
+    'follow me on TikTok', 'promo code', 'check out my store', 'click here', 'x'.repeat(20),
+  ]) {
+    await assert.rejects(post(bad), /game-friendly/i, bad)
+  }
+  assert.deepEqual((await lobby()).messages, [])
   for (const bad of [['',2],['012345abcdef',5],['012345ABCDEf',2],['host:alice',4]]) {
     await assert.rejects(list(...bad),/Invalid practice table/)
   }
@@ -107,7 +121,21 @@ try {
   assert.equal(recent[0].text,'Line 1')
   assert.equal(recent.at(-1).text,'Line 64')
   assert.ok(recent.every((m,i) => m.from==='bob' && m.id===String(i+6)))
+  for (const good of [
+    'Trade DOT for LINK?', 'I bid 3.75 PSI', 'Mt. Gox', 'Pass', 'Coinbase/Kraken/Bullish',
+    'Nice roll. GG!', 'Trade DOT to me', 'Mt.Gox', 'Always hit the moon', 'Cash item',
+    'I can sell you my last property', 'Send me your offer', 'Join my table @bob 🎲',
+  ]) {
+    now+=3
+    await post(good)
+    assert.equal((await lobby()).messages.at(-1).text,good)
+  }
+  now+=3
+  await assert.rejects(post('  JOIN MY TABLE @bob 🎲  '),/30 seconds/)
+  now+=27
+  await post('Join my table @bob 🎲')
   assert.deepEqual(lab.snapshot().balances,initial.balances)
+  console.log('Lobby: service-side filtering, ordinary game messages and duplicate cooldown passed.')
   console.log('Lobby: signed senders, live PQL, cooldowns, listing withdrawal, exact one-hour expiry, 64-message retention and unchanged wallet balances passed.')
 } finally {
   lab.close()

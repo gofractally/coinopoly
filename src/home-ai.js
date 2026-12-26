@@ -194,6 +194,18 @@ export async function liveBanter(selected, { consent, text, state, seat, profile
       typeof text !== 'string' || !text.trim() || text.length > 1024 ||
       new TextEncoder().encode(text).length > 1024 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text))
     throw Error('Live table chat unavailable')
+  return modelText(plugin, selected, 'ai_banter', { actor:seat, nickname, position, text }, signal)
+}
+
+// Model sharing permits discovery only. The client plugin submits moderation
+// with a separate Home purpose from both player advice and character replies.
+export function reviewWithHome(selected, text, signal) {
+  if (!bridge || !selected || typeof text !== 'string' || !text.trim() || text.length > 360)
+    throw Error('Chat review unavailable')
+  return modelText(bridge, selected, 'ai_review', { text }, signal)
+}
+
+async function modelText(plugin, selected, method, fields, signal) {
   const stop = new AbortController()
   const cancel = () => stop.abort()
   if (signal?.aborted) throw Error('Cancelled')
@@ -219,7 +231,7 @@ export async function liveBanter(selected, { consent, text, state, seat, profile
     check()
     if (!shared.some(m => m.identity === identity && m.provider === provider &&
         m.model === model && m.connection === connection)) throw Error('The selected model is no longer shared')
-    job = await plugin.call('ai_banter', { provider, model, connection, actor:seat, nickname, position, text })
+    job = await plugin.call(method, { provider, model, connection, ...fields })
     try {
       for (;;) {
         check()
@@ -233,6 +245,13 @@ export async function liveBanter(selected, { consent, text, state, seat, profile
           const { choices } = JSON.parse(result.reply)
           const message = Array.isArray(choices) && choices.length === 1 && choices[0]?.message
           const content = message?.content
+          if (method === 'ai_review') {
+            if (!message || message.tool_calls || message.function_call || message.refusal ||
+                (message.role && message.role !== 'assistant') || typeof content !== 'string' || content.length > 32 ||
+                (choices[0].finish_reason && choices[0].finish_reason !== 'stop'))
+              throw Error('Invalid review response')
+            return content
+          }
           if (message?.tool_calls || message?.function_call || message?.refusal ||
               (message?.role && message.role !== 'assistant') || typeof content !== 'string' ||
               content.length > 360 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>{}`]|https?:\/\/|www\./iu.test(content))

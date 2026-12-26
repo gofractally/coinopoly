@@ -1,0 +1,79 @@
+import {chatProblem} from './chat-safety.js'
+import {reviewChat} from './chat-review.js'
+
+export const hiddenChat='Keep chat friendly and about this game. Please rephrase.'
+export const unavailable='Chat review unavailable. Unchecked messages are hidden. Check Game settings.'
+const changed='Chat settings changed. Please try again.'
+export const limited='Chat review limit reached. Unchecked messages stay hidden. Try again later.'
+
+// One review per distinct line, including repeats in live PQL snapshots.
+// The cache and permission are held only for this Home session. Keep inbound
+// traffic from creating unbounded paid jobs or repeated approval prompts.
+export function createChatGuard(defaultInvoke) {
+  let selected=null, invoke=defaultInvoke, version=0, active=0, failed=false
+  const waiting=[], recent=[], inFlight=new Set(), cache=new Map(), listeners=new Set()
+  const notify=()=>{ for(const listener of listeners) listener() }
+  function configure(model,review=defaultInvoke) {
+    invoke=review
+    version++
+    selected=model || null
+    failed=false
+    cache.clear()
+    for(const c of inFlight)c.abort()
+    for(const job of waiting.splice(0)) job.done(changed)
+    notify()
+  }
+  function pump() {
+    while(active<2 && waiting.length){
+      const {text,done,generation}=waiting.shift()
+      if(generation!==version){done(changed);continue}
+      if(failed){done(unavailable);continue}
+      const now=performance.now()
+      while(recent.length && recent[0] <= now-600000)recent.shift()
+      if(recent.length>=100){done(limited);continue}
+      recent.push(now)
+      const controller=new AbortController(), model=selected
+      inFlight.add(controller)
+      active++
+      reviewChat(text,(line,signal)=>invoke(model,line,signal),{signal:controller.signal}).then(ok=>done(generation===version ? (ok?'':hiddenChat) : changed),()=>{
+        if(generation===version){
+          failed=true
+          done(unavailable)
+          notify()
+        } else done(changed)
+      }).finally(()=>{
+        inFlight.delete(controller)
+        active--
+        pump()
+      })
+    }
+  }
+  // In offline mode the result stays synchronous for the local engine.
+  function check(text,priority=false) {
+    const basic=chatProblem(text)
+    if(basic || !selected)return basic
+    const old=cache.get(text)
+    if(old!==undefined)return old
+    if(failed)return unavailable
+    if(waiting.length>=68)return limited
+    const generation=version
+    let done
+    const result=new Promise(resolve=>{done=resolve})
+    cache.set(text,result)
+    result.then(reason=>{
+      if(cache.get(text)!==result)return
+      if(reason===limited || reason===changed)cache.delete(text)
+      else cache.set(text,reason)
+      while(cache.size>192)cache.delete(cache.keys().next().value)
+    })
+    const job={text,generation,done}
+    if(priority)waiting.unshift(job)
+    else waiting.push(job)
+    pump()
+    return result
+  }
+  return {check,configure,get model(){return selected}, get failed(){return failed}, get version(){return version},
+    get status(){return failed?'AI review paused · Unchecked messages hidden': selected?'AI + local chat checks':'Local chat checks'},
+    subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener)}}
+}
+export const chatGuard=createChatGuard()

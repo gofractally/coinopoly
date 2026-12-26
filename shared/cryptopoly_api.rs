@@ -26,6 +26,8 @@ interface! {
         fn ai_move(provider:String, model:String, connection:String, actor:u8, board:String) -> String;
         /// Reply to one explicitly shared chat message under a separate approval.
         fn ai_banter(provider:String, model:String, connection:String, actor:u8, nickname:String, position:u8, text:String) -> String;
+        /// Check one line of chat with the shared model under a separate permission.
+        fn ai_review(provider:String, model:String, connection:String, text:String) -> String;
         fn ai_poll(id:String) -> String;
         fn ai_cancel(id:String);
         fn inspect(session:String) -> Vec<String>;

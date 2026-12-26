@@ -33,3 +33,9 @@
   .modal-body:has(.chat-quote) #chat-log {max-height:clamp(84px,calc(100dvh - 565px),34dvh)}
   #chat-log {max-height:clamp(135px,calc(100dvh - 460px),46dvh)}
 }
+
+#chat-safety {display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #4e4767;background:#1d1c33;border-radius:12px;min-width:0}
+#chat-safety small {color:#ccc9df;font-size:12px;line-height:1.45}
+#chat-safety label,#chat-safety select {min-width:0;width:100%;margin:0}
+#chat-safety button {justify-self:start;min-height:34px}
+#chat-safety .review-status {color:#72e6d1}

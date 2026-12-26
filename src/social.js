@@ -1,3 +1,4 @@
+import { chatGuard } from './chat-guard.js'
 import { icon } from './icons.js'
 
 // RTC carries table chat and voice. Entries remain in this tab for one match
@@ -47,10 +48,10 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   root.setAttribute('aria-label', 'Table chat')
   root.innerHTML = `<div class="calltools"></div>
    <div class="chatlines" role="log" aria-live="polite" aria-relevant="additions">
-    <div class="chatstart">${icon('lock-keyhole', 15)}<span>Private to this table. Messages disappear when you leave.</span></div>
+    <div class="chatstart">${icon('lock-keyhole', 15)}<span>Keep it friendly. No links, ads or personal details. Players may use AI to check text. Voice is unfiltered.</span></div>
    </div>
    <div class="quote-tray" aria-live="polite"></div>
-   <form class="writechat"><input type="text" maxlength="${limit}" name="message" autocomplete="off" placeholder="Message the table or type /help" aria-label="Message the table"><button type="submit" aria-label="Send message" title="Send message">${icon('send-horizontal', 17)}</button></form>`
+   <form class="writechat"><input type="text" maxlength="${limit}" name="message" autocomplete="off" placeholder="${chatGuard.model?'AI checks text · /help':'Message the table or type /help'}" aria-label="Message the table"><button type="submit" aria-label="Send message" title="Send message">${icon('send-horizontal', 17)}</button></form>`
   const get = (id) => root.querySelector(id)
   const lines = get('.chatlines'),
     tools = get('.calltools'),
@@ -100,7 +101,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     tools.innerHTML = `<span class="voice-caption ${both ? 'green' : ''}">${icon(localTrack && !muted ? 'mic' : 'mic-off', 14)}${text}${state}</span>
       ${blocked && localTrack ? btn('play', 'volume-2', 'Listen') : ''}${controls}`
     compose.disabled = stopped
-    form.querySelector('button').disabled = stopped
+    form.querySelector('button').disabled = stopped || checking
     changed()
   }
   async function playOne(p) {
@@ -248,22 +249,31 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   const sendButton = form.querySelector('button')
   sendButton.type = 'button'
   sendButton.addEventListener('click', sendText)
-  function sendText(e) {
+  let checking=false
+  async function sendText(e) {
     e.preventDefault()
     const text = normalize(compose.value)
-    if (!text || stopped) return
+    if (!text || stopped || checking) return
     // Commands originate only in local input. Received text is never executable.
     if (handleCommand?.(text,compose)) return
     if (!outgoing()) return notice('Please slow down and send again.')
+    const version=chatGuard.version
+    checking=true
+    sendButton.disabled=true
     try {
+      const reason=await chatGuard.check(text,true)
+      if(stopped || version!==chatGuard.version || normalize(compose.value)!==text)return
+      if(reason)return notice(reason)
       send({ text })
+      append(s.me, text)
+      compose.value = ''
+      compose.focus()
     } catch (e) {
       notice(e.message)
-      return
+    } finally {
+      checking=false
+      sendButton.disabled=stopped
     }
-    append(s.me, text)
-    compose.value = ''
-    compose.focus()
   }
   function receive(item, from = 1 - s.me) {
     const peer = peers[from]
@@ -275,7 +285,12 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       update()
     } else {
       const text = normalize(item.text)
-      if (text && peer.incoming()) append(from, text)
+      if (!text || !peer.incoming())return
+      const version=chatGuard.version
+      const verdict=chatGuard.check(text)
+      const show=reason=>{if(!reason && !stopped && version===chatGuard.version) append(from,text)}
+      if(typeof verdict==='string')show(verdict)
+      else void verdict.then(show)
     }
   }
   function stop() {
