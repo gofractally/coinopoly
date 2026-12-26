@@ -62,6 +62,7 @@ export async function createSandbox(sdk, release) {
     messageId = 0,
     user = null
   const messages = []
+  const streams = new Map()
   const sessions = new Map()
   let lastSession = 0,
     seeded = false
@@ -69,6 +70,7 @@ export async function createSandbox(sdk, release) {
   const machine = await createLab(
     (m) => {
       if (m.type === 'receipt') messages.push(m)
+      if (m.type === 'live' || m.type === 'live-end') streams.get(m.id)?.(m)
       if (m.session !== session || !current) return
       const req = current
       if (m.type === 'reply' && m.id === req.id) {
@@ -85,6 +87,8 @@ export async function createSandbox(sdk, release) {
               m.row.what !==
                 {
                   join: 'payment',
+                  stake_seat: 'payment',
+                  refund_seat: 'payment',
                   read_wallet: 'balances',
                   accept_cpl: 'accept',
                   collect_cpl: 'payment',
@@ -170,6 +174,17 @@ export async function createSandbox(sdk, release) {
   }
   return {
     call,
+    async watch(query, onFrame) {
+      if (!session) throw Error('Select a Home identity before subscribing')
+      const channel = session
+      const id = ++messageId
+      streams.set(id, onFrame)
+      await send({ type: 'live', id, query })
+      return () => {
+        streams.delete(id)
+        return machine.handle({ session: channel, type: 'stop', id })
+      }
+    },
     receipts: messages,
     snapshot: () => machine.snapshot(),
     close: () => machine.close(),

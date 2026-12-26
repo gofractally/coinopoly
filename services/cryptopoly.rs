@@ -143,6 +143,69 @@ pub mod tables {
             (self.session.clone(), self.index)
         }
     }
+    // A deposit belongs to this record until every seat approves exactly
+    // the same session. The approved digest is reserved by a unique index.
+    #[table(name = "SeatTable", index = 7)]
+    #[derive(
+        Debug,
+        Clone,
+        psio::PsszPack,
+        psio::PsszUnpack,
+        psio::PsszView,
+        psio::ToPsszSchema,
+        psio::JsonText,
+        psio::Serde,
+    )]
+    pub struct PaidTable {
+        pub id: String,
+        pub seats: u8,
+        pub token: u32,
+        pub ante: u64,
+        pub accounts: Vec<u64>,
+        pub deadline: u32,
+        pub status: String,
+        pub session: String,
+        pub confirmed: u8,
+        pub claimed: u8,
+    }
+    impl PaidTable {
+        #[primary_key]
+        fn pk(&self) -> String {
+            self.id.clone()
+        }
+        #[secondary_key(1)]
+        fn by_deadline(&self) -> (u32, String) {
+            (self.deadline, self.id.clone())
+        }
+        #[secondary_key(2)]
+        fn by_session(&self) -> String {
+            self.session.clone()
+        }
+    }
+
+    // A participant can always find an unresolved deposit even if the
+    // public table has expired or another participant has withdrawn.
+    #[table(name = "SeatIndexTable", index = 8)]
+    #[derive(
+        Debug,
+        Clone,
+        psio::PsszPack,
+        psio::PsszUnpack,
+        psio::PsszView,
+        psio::ToPsszSchema,
+        psio::JsonText,
+        psio::Serde,
+    )]
+    pub struct SeatIndex {
+        pub account: u64,
+        pub id: String,
+    }
+    impl SeatIndex {
+        #[primary_key]
+        fn pk(&self) -> (u64, String) {
+            (self.account, self.id.clone())
+        }
+    }
     #[table(name = "RoomTable", index = 0)]
     #[derive(
         Debug,
@@ -207,9 +270,10 @@ pub mod tables {
 pub mod service {
     use crate::tables::*;
     use cryptopoly_core::{
-        active_round, block, memo, native_installed, session_id, Ui, ALLOWED_NETWORK, APP,
+        active_round, block, memo, native_installed, seat_memo, session_id, Ui, ALLOWED_NETWORK, APP,
         CPL_INBOX, CPL_UNITS, EX, GAME_BITS, NATIVE_POWER, PSIDE_FIXTURE, PWP, START_CREDITS,
-        LOBBY_CAPACITY, LOBBY_POST_BYTES, LOBBY_SECONDS, WINDOW, WORK_BATCH,
+        LOBBY_CAPACITY, LOBBY_POST_BYTES, LOBBY_SECONDS, MAX_PENDING_SEATS, SEAT_WINDOW, WINDOW,
+        WORK_BATCH,
     };
     use psibase::services::tokens::{Address, Kind, Proxies, Terms, TokenSettings, TransferFlags};
     use psibase::services::{
@@ -319,6 +383,16 @@ pub mod service {
             .unwrap_or_else(|| abort_message("Unknown table"))
     }
     fn save(room: Room) {
+        if room.status == "settled" && room.token != 0 {
+            if let Some(stake) = SeatTable::read().get_index_by_session().get(&room.session) {
+                let pending = SeatIndexTable::read_write();
+                for (i, account) in stake.accounts.iter().enumerate() {
+                    if room.payouts[i] == 0 || room.claimed & (1 << i) != 0 {
+                        pending.erase(&(*account, stake.id.clone()));
+                    }
+                }
+            }
+        }
         RoomTable::read_write().put(&room).unwrap();
         Ui::Changed {
             session: room.session,
@@ -533,7 +607,7 @@ pub mod service {
 
     // One exact order with a session-specific memo. Replay cannot credit another
     // seat or table. A second join for this seat would revert the transaction.
-    fn payment(room: &Room) {
+    fn payment(token: u32, ante: u64, expected_memo: String) {
         let payer = get_sender();
         let order = get_current_action();
         let tx = transact::Wrapper::call().getTransaction();
@@ -553,21 +627,204 @@ pub mod service {
                 else {
                     return false;
                 };
-                args.token_id == room.token
-                    && args.amount.value == room.ante
+                args.token_id == token
+                    && args.amount.value == ante
                     && args.from == from
                     && args.to == to
                     && args.flags == TransferFlags::NONE
                     && args.terms == Terms::NONE
                     && args.data.is_empty()
-                    && args.memo.to_string() == memo(&room.session)
+                    && args.memo.to_string() == expected_memo
             }),
             "Expected the exact ante directly before join",
         );
         check(
-            tokens::Wrapper::call().canReceive(room.token, from, to) == tokens::RECEIVE_LANDS,
+            tokens::Wrapper::call().canReceive(token, from, to) == tokens::RECEIVE_LANDS,
             "Ante must land directly",
         );
+    }
+
+    fn paid_table(id: &String) -> PaidTable {
+        check(lower_hex(id, 32), "Invalid public table ID");
+        SeatTable::read()
+            .get_index_pk()
+            .get(id)
+            .unwrap_or_else(|| abort_message("Unknown public table"))
+    }
+
+    fn paid_seat(table: &PaidTable) -> usize {
+        let account = get_sender().value;
+        table.accounts.iter().position(|a| *a == account)
+            .unwrap_or_else(|| abort_message("No paid seat for this account"))
+    }
+
+    fn save_stake(table: &PaidTable, now: u32) {
+        SeatTable::read_write().put(table).unwrap();
+        Ui::LobbyChanged { time: now }.emit_public();
+    }
+
+    /// @action stakeSeat
+    /// @brief Create or join a paid public table in payment order. The host occupies seat one.
+    /// @param id Fresh 64-character lowercase hexadecimal table ID.
+    /// @param seats Total number of seats, including the host, from two to four.
+    /// @param token Token selected for every deposit.
+    /// @param ante Deposit in the token's smallest units.
+    /// @param create True only when the sender creates and funds the first seat.
+    /// @auth The sender must have transferred the exact ante to escrow immediately before this action.
+    #[action]
+    fn stakeSeat(id: String, seats: u8, token: u32, ante: u64, create: bool) {
+        let now = time();
+        let payer = get_sender().value;
+        check(payer != 0 && payer != APP.value, "Invalid seat account");
+        check(lower_hex(&id, 32), "Invalid public table ID");
+        check((2..=4).contains(&seats), "Choose 2 to 4 seats");
+        // The browser credential and payout protocol reserves exact integer
+        // arithmetic for four seats even when fewer accounts are playing.
+        check(token != 0 && (1..=(1u64 << 51) - 1).contains(&ante), "Invalid public ante");
+        let mut table = if create {
+            let tables = SeatTable::read();
+            check(
+                tables.get_index_pk().get(&id).is_none()
+                    && tables.get_index_by_session().get(&id).is_none()
+                    && RoomTable::read().get_index_pk().get(&id).is_none(),
+                "Public table ID already used",
+            );
+            // A closed table or a passed deadline frees the listing slot
+            // even when its depositors have not yet claimed their refunds.
+            let open = tables.get_index_by_deadline()
+                .range((now.saturating_add(1), String::new())..)
+                .take(LOBBY_CAPACITY).count();
+            check(open < LOBBY_CAPACITY, "The public table list is full");
+            PaidTable {
+                id: id.clone(),
+                seats,
+                token,
+                ante,
+                accounts: Vec::new(),
+                deadline: now.checked_add(SEAT_WINDOW)
+                    .unwrap_or_else(|| abort_message("Time out of range")),
+                status: "open".into(),
+                // A unique key outside the digest namespace until the first
+                // confirmation. The public view reports no session yet.
+                session: format!(":{id}"),
+                confirmed: 0,
+                claimed: 0,
+            }
+        } else {
+            let table = paid_table(&id);
+            check(
+                table.status == "open" && now < table.deadline && table.accounts.len() < seats as usize,
+                "Public table closed, full or expired",
+            );
+            check(
+                (table.seats, table.token, table.ante) == (seats, token, ante),
+                "Public table terms changed",
+            );
+            check(!table.accounts.contains(&payer), "Seat already funded");
+            table
+        };
+        let pending = SeatIndexTable::read_write();
+        let count = pending.get_index_pk()
+            .range((payer, String::new())..=(payer, "f".repeat(64)))
+            .take(MAX_PENDING_SEATS).count();
+        check(count < MAX_PENDING_SEATS, "Claim or finish a previous public table first");
+        asset(token);
+        payment(token, ante, seat_memo(&id));
+        table.accounts.push(payer);
+        if table.accounts.len() == seats as usize {
+            table.status = "full".into();
+            table.deadline = until(now);
+        }
+        pending.put(&SeatIndex { account: payer, id }).unwrap();
+        save_stake(&table, now);
+    }
+
+    /// @action activate
+    /// @brief Confirm one complete set of game terms. The last confirmation starts the funded game.
+    /// @param id Public table ID.
+    /// @param network The configured chain ID.
+    /// @param accounts Exactly the funded accounts in original payment order.
+    /// @param token Token of the deposits.
+    /// @param ante Amount already paid per seat.
+    /// @param keys Compressed public keys in seat order.
+    /// @param commitments Independent seed commitments in seat order.
+    /// @param nonce The shared session nonce.
+    /// @auth Each depositor must independently confirm identical terms within five minutes of filling.
+    #[action]
+    fn activate(
+        id: String,
+        network: String,
+        accounts: Vec<String>,
+        token: u32,
+        ante: u64,
+        keys: Vec<String>,
+        commitments: Vec<String>,
+        nonce: String,
+    ) {
+        let now = time();
+        let mut table = paid_table(&id);
+        check(
+            table.status == "full" && table.claimed == 0 && now < table.deadline,
+            "Table is not awaiting activation",
+        );
+        let bit = 1 << paid_seat(&table);
+        check(table.confirmed & bit == 0, "Already confirmed");
+        check(
+            table.token == token && table.ante == ante
+                && table.accounts.len() == table.seats as usize
+                && table.accounts.iter().map(u64::to_string).eq(accounts.iter().cloned()),
+            "Use the paid roster, token and ante",
+        );
+        asset(token);
+        let mut room = room_terms(network, accounts, token, ante, keys, commitments, nonce, now);
+        let tables = SeatTable::read();
+        check(
+            RoomTable::read().get_index_pk().get(&room.session).is_none()
+                && tables.get_index_pk().get(&room.session).is_none(),
+            "Session already used",
+        );
+        if table.confirmed == 0 {
+            check(
+                tables.get_index_by_session().get(&room.session).is_none(),
+                "Session already reserved",
+            );
+            table.session = room.session.clone();
+        } else {
+            check(table.session == room.session, "Seat confirmations disagree");
+        }
+        table.confirmed |= bit;
+        if table.confirmed == mask(table.accounts.len()) {
+            table.status = "active".into();
+            table.deadline = 0;
+            room.joined = table.confirmed;
+            room.status = "active".into();
+            room.deadline = 0;
+            save(room);
+        }
+        save_stake(&table, now);
+    }
+
+    /// @action refundSeat
+    /// @brief Withdraw before a table fills, or reclaim your deposit after the activation deadline.
+    /// @param id The public table ID shown when paying.
+    /// @auth Only the depositor can collect their own unclaimed ante. The first withdrawal closes the table.
+    #[action]
+    fn refundSeat(id: String) {
+        let now = time();
+        let mut table = paid_table(&id);
+        let bit = 1 << paid_seat(&table);
+        check(table.claimed & bit == 0, "Seat already refunded");
+        check(
+            matches!(table.status.as_str(), "open" | "cancelled")
+                || (table.status == "full" && now >= table.deadline),
+            "The game is active or still awaiting confirmations",
+        );
+        table.status = "cancelled".into();
+        table.deadline = 0;
+        table.claimed |= bit;
+        save_stake(&table, now);
+        SeatIndexTable::read_write().erase(&(get_sender().value, id.clone()));
+        release_tokens(table.token, table.ante, false, seat_memo(&id));
     }
 
     /// @action join
@@ -647,7 +904,7 @@ pub mod service {
         );
     }
 
-    fn register(
+    fn room_terms(
         network: String,
         accounts: Vec<String>,
         token: u32,
@@ -655,9 +912,8 @@ pub mod service {
         keys: Vec<String>,
         commitments: Vec<String>,
         nonce: String,
-        rounds: u32,
-    ) {
-        let now = time();
+        now: u32,
+    ) -> Room {
         let n = accounts.len();
         check(
             network == ALLOWED_NETWORK && lower_hex(&nonce, 32),
@@ -700,27 +956,49 @@ pub mod service {
             &commitments,
             &nonce,
         );
+        Room {
+            session,
+            accounts,
+            token,
+            ante,
+            keys,
+            commitments,
+            nonce,
+            status: "lobby".into(),
+            joined: 0,
+            responded: 0,
+            claimed: 0,
+            deadline: until(now),
+            sequence: 0,
+            hash: String::new(),
+            balances: vec![START_CREDITS; n],
+            payouts: vec![0; n],
+        }
+    }
+
+    fn register(
+        network: String,
+        accounts: Vec<String>,
+        token: u32,
+        ante: u64,
+        keys: Vec<String>,
+        commitments: Vec<String>,
+        nonce: String,
+        rounds: u32,
+    ) {
+        let now = time();
+        let n = accounts.len();
+        let proposed = room_terms(network, accounts, token, ante, keys, commitments, nonce, now);
+        let public = SeatTable::read();
+        check(
+            public.get_index_pk().get(&proposed.session).is_none()
+                && public.get_index_by_session().get(&proposed.session).is_none(),
+            "Session reserved for a public table",
+        );
         let mut room = RoomTable::read()
             .get_index_pk()
-            .get(&session)
-            .unwrap_or_else(|| Room {
-                session,
-                accounts,
-                token,
-                ante,
-                keys,
-                commitments,
-                nonce,
-                status: "lobby".into(),
-                joined: 0,
-                responded: 0,
-                claimed: 0,
-                deadline: until(now),
-                sequence: 0,
-                hash: String::new(),
-                balances: vec![START_CREDITS; n],
-                payouts: vec![0; n],
-            });
+            .get(&proposed.session)
+            .unwrap_or(proposed);
         let bit = 1 << seat(&room);
         check(
             room.status == "lobby" && now < room.deadline,
@@ -746,7 +1024,7 @@ pub mod service {
             table.put(&award).unwrap();
         } else {
             asset(token);
-            payment(&room);
+            payment(room.token, room.ante, memo(&room.session));
         }
         room.joined |= bit;
         if room.joined == mask(n) {
@@ -1229,6 +1507,12 @@ pub mod service {
         );
         room.claimed |= 1 << i;
         save(room);
+        release_tokens(token, amount, issue, memo(&session));
+    }
+
+    // Reuse the ordinary withdrawal path. Refunding a seat can only return
+    // already deposited units, never issue a reward or pay another account.
+    fn release_tokens(token: u32, amount: u64, issue: bool, note: String) {
         asset(token);
         if cpl_id() == Some(token) {
             let _reentry = psibase::recurse();
@@ -1241,7 +1525,7 @@ pub mod service {
                 },
                 destination(get_sender()),
                 Quantity::new(amount),
-                Memo::try_from(memo(&session)).unwrap(),
+                Memo::try_from(note).unwrap(),
                 vec![],
                 TransferFlags::NONE,
                 inbox_terms(),
@@ -1260,7 +1544,7 @@ pub mod service {
             from,
             to,
             Quantity::new(amount),
-            Memo::try_from(memo(&session)).unwrap(),
+            Memo::try_from(note).unwrap(),
             vec![],
             TransferFlags::NONE,
             Terms::NONE,

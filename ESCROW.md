@@ -1,8 +1,17 @@
 # Testing settlement in PsiDE
 
-**This build uses disposable test tokens.** No live service has been installed. The local test chain creates Alice, Bob, Carol, Door and Other with 100.0000 test PSI each. The shared sandbox also gives Alice and Bob 1,000.00 test CHIPS each. Closing the local server discards the ledger. The wallet in a normal practice game is a score display.
+**The PsiDE sandbox uses disposable test tokens.** A network-targeted build uses its configured chain. The local test chain creates Alice, Bob, Carol, Door and Other with 100.0000 test PSI each. The shared sandbox also gives Alice and Bob 1,000.00 test CHIPS each. Closing the local server discards the ledger. The wallet in a normal practice game is a score display.
 
-## Run a funded table in the sandbox
+## Open funded games
+
+Choose **Lobby → Funded games → Host game**, select a token, two to four seats and the amount per player. Review the full pot, token ID, issuer and payout rule. Approve the first payment to list the game. Another player selects **Review** and approves the same amount in Wallet. The chain gives the first distinct paying accounts the seats. A rejected payment, changed terms or lost race for the last seat rolls back the entire transaction.
+
+- **While open.** A listing lasts up to one hour. Any depositor may withdraw before it fills. This closes the listing and makes every remaining deposit independently refundable. Up to 64 public tables can be waiting for players or activations. Each account can have eight unresolved paid tables. Table IDs, accounts and payments are public. The chain retains a receipt for each used ID.
+- **Once full.** The host selects **Connect players**. The roster is fixed in payment order. Join the connection, select **Ready up** and **Confirm paid seat**. Activation binds the exact paid roster, token, amounts, network, commitments and game keys to one session. It never transfers another ante. The first confirmation locks the session. If players do not all confirm within five minutes, each can obtain their own refund. A disconnected player cannot restore a discarded session key.
+- **Recovery.** Reopen Lobby on the same account to see paid tables, or use **Find table by ID**. After activation, retain a signed backup for settlement or dispute. Deposits stop being refundable once the funded game begins.
+- **Payout.** All eligible seats divide the whole pot in proportion to final signed cash. A 2 PSI pot and balances of 1,200 and 800 credits yield 1.2 and 0.8 PSI. A sole eligible survivor receives the pot. Equal shares apply if all eligible balances are zero. Review the final amount and claim it. The dispute, forfeiture and rounding rules below apply.
+
+## Run a private funded table in the sandbox
 
 On the development Mac, keep `Open Cryptopoly Sandbox.command` beside `Cryptopoly-PsiDE.zip`. The launcher checks the ZIP digest, unpacks the verified build in a temporary directory and starts one local PsiDE ledger. It opens separate Alice and Bob tabs in your default browser. If the SDK moved, set `CLPSI_PSIDE_SDK` to the folder containing `native-profile.mjs`, `live.mjs` and `sdk/`.
 
@@ -34,6 +43,8 @@ node "$sdk/pside.mjs" deps check .
 node "$sdk/pside.mjs" build . --out ../Cryptopoly-build
 node "$sdk/pside.mjs" verify ../Cryptopoly-build --report json
 node tests/escrow.mjs "$sdk" ../Cryptopoly-build
+node tests/ante-chain.mjs "$sdk" ../Cryptopoly-build
+node tests/lobby-chain.mjs "$sdk" ../Cryptopoly-build
 node tests/accounts.mjs "$sdk" ../Cryptopoly-build
 node tests/token.mjs "$sdk" ../Cryptopoly-build
 node tests/cpl.mjs "$sdk" ../Cryptopoly-build
@@ -50,10 +61,10 @@ The integration test executes the compiled action and query services and the Hom
 
 - Each wallet authorizes an ordered roster of two to four seats. Each seat includes its account number, ephemeral signing key and salted hash-chain commitment. The service derives the table ID from the entire ordered set of terms and a fresh nonce. It uses the chain ID from the native block context.
 - Before opening a wallet request the game requires WebRTC readiness. The chain checks deposits and signed evidence. It cannot observe a peer connection or prove that a player stayed online.
-- The Home plugin composes one transaction containing `cryptopoly.prepare`, the wallet-approved `tokens.transfer` and `cryptopoly.join`. The service checks sender, token, amount, both addresses, transfer flags, terms, empty data, memo and action adjacency. Each seat can pay once. A failure rolls back the transaction. A direct transfer outside this workflow creates no game credit.
+- For a private room, the Home plugin composes one transaction containing `cryptopoly.prepare`, the wallet-approved `tokens.transfer` and `cryptopoly.join`. The service checks sender, token, amount, both addresses, transfer flags, terms, empty data, memo and action adjacency. Each seat can pay once. A failure rolls back the transaction. A direct transfer outside this workflow creates no game credit.
 - Token 1 must be native PSI from the PSI issuer with precision four. The service accepts other token IDs when the issuer has irrevocably disabled recall, freezing, cancellation and proxy controls. Cancelled tokens are rejected. The sole proxy exception is the exact game-issued CPL token described below. The service checks the asset again during deposit and withdrawal.
 - `tests/accounts.mjs` checks account resolution, mismatched contact rejection, Wallet grants and a complete test CHIPS payment, signed settlement and withdrawal through the compiled client. On an independent disposable chain, `tests/token.mjs` checks unsupported assets, missing and mismatched payments, rollback and withdrawals directly against the compiled service.
-- The table begins on the last deposit. If a lobby stays incomplete for 300 seconds after its first payment, anyone may cancel it and each funded seat may claim its own ante.
+- A private table begins on the last deposit. If a lobby stays incomplete for 300 seconds after its first payment, anyone may cancel it and each funded seat may claim its own ante.
 - Every move yields a checkpoint signed by every participant. The client verifies game transitions, successive seed reveals, resulting dice and signatures when replaying the exported transcript. The service verifies the compact certificate, the bound roster, credit limits and strictly increasing sequence. It trusts the unanimous signers for the underlying board transition. The project uses `verify-r1.verifySys` directly from the action service.
 - A unanimously signed exit settles immediately. Otherwise a participant calls `submit` with the latest certificate or `respond` to open against equal initial credits when there is no certificate. Each participant must appear by submitting valid newer evidence or responding before the deadline. A response preserves eligibility across subsequent evidence upgrades. A repeated or older certificate is rejected. A valid newer checkpoint starts a fresh 300 seconds. An ordinary response leaves the deadline unchanged.
 - The block timestamp is authoritative. At or after the deadline no evidence or response is accepted. Anyone can then call `finalize` to record the frozen result. A transaction is required because the chain has no background job for this game.

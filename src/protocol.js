@@ -841,7 +841,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   if (cfg.earn) check(!local && !recovery && (TEST_NETWORK || nativePower) && rewards?.enroll && rewards?.attest,
     'Free CPL rewards require a named PsiDE test table')
   const s = {
-    ...cfg, me:0, local, recovery, preset, tournament:local && options.tournament===true, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
+    ...cfg, stakeId:escrow?.stakeId, me:0, local, recovery, preset, tournament:local && options.tournament===true, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
     exitVotes:[], responded:[], evidence:null, terms:null, payouts:[], settlementBalances:null, stateHash:null, room:null, error:'',
     deadline:null, busy:false, finished:false, status:local?'Preparing practice':'Waiting for a peer',
     checkedIn:[false,false],checkIn,invite,join,connect,accept,fund,play,exit,declineExit,dispute,submit,finalize,claim,cancel,refresh,close,
@@ -1503,10 +1503,26 @@ function makeSession(options,callbacks,local,recovery=false) {
       check(canonical(room[k])===canonical(t[k]),'Escrow identity differs from the table')
     if (cfg.earn) check(room.rounds===cfg.maxRounds,'The scheduled rounds changed')
   }
+  let pendingPoll=null
   async function refresh(quiet=false) {
     check((cfg.funded || cfg.earn) && sessionId,'No wallet table selected')
-    const {room,now}=await wallet(sessionId)
+    const {room,now,stakeConfirmations}=await wallet(sessionId)
+    if (closed) return null
+    if (!room && s.stakeId && Number.isInteger(stakeConfirmations)) {
+      // A public deposit can only start play after every seat has
+      // confirmed these exact terms and the service creates the room.
+      if (s.room) return s.room
+      s.accepted=s.names.map((_,i)=>!!(stakeConfirmations & (1<<i)))
+      if (!pendingPoll && typeof window!=='undefined') pendingPoll=setInterval(async()=>{
+        if (polling || closed || s.busy) return
+        polling=true
+        try { await refresh(true) } catch(e) { clearInterval(pendingPoll);pendingPoll=null;fail(e) } finally { polling=false }
+      },3000)
+      if (!quiet) emit('status')
+      return null
+    }
     if (!room) return null
+    clearInterval(pendingPoll)
     checkRoom(room)
     if (quiet===true && canonical(room)===canonical(s.room)) return room
     const keepDeadline=s.room?.deadline===room.deadline && s.room?.status===room.status
@@ -1653,6 +1669,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     await refresh()
   }
   function close() {
+    clearInterval(pendingPoll)
     closed=true
     closeSave()
     clearInterval(poll)

@@ -59,6 +59,8 @@ pub const START_CREDITS: u32 = 1000;
 pub const LOBBY_SECONDS: u32 = 60 * 60;
 pub const LOBBY_CAPACITY: usize = 64;
 pub const LOBBY_POST_BYTES: usize = 240;
+pub const MAX_PENDING_SEATS: usize = 8;
+pub const SEAT_WINDOW: u32 = 60 * 60;
 
 /// Only the authenticated host and a short rendezvous code are public.
 /// Home exchanges the actual invitation privately after a seat request.
@@ -78,9 +80,24 @@ pub struct LobbyPost {
 }
 
 #[derive(Clone, Default, psio::GraphqlObject)]
+pub struct Stake {
+    pub id: String,
+    pub seats: u32,
+    pub token: u32,
+    pub ante: u64,
+    pub accounts: Vec<u64>,
+    pub remaining: u32,
+    pub status: String,
+    pub session: String,
+    pub confirmed: u32,
+    pub claimed: u32,
+}
+
+#[derive(Clone, Default, psio::GraphqlObject)]
 pub struct Lobby {
     pub games: Vec<OpenGame>,
     pub messages: Vec<LobbyPost>,
+    pub stakes: Vec<Stake>,
 }
 
 pub fn hex(value: &[u8]) -> String {
@@ -121,6 +138,10 @@ pub fn memo(session: &str) -> String {
     format!("Cryptopoly {session}")
 }
 
+pub fn seat_memo(id: &str) -> String {
+    format!("Cryptopoly seat {id}")
+}
+
 #[psibase::ui_events]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ui {
@@ -131,9 +152,11 @@ pub enum Ui {
 }
 
 pub mod query {
-    use crate::Lobby;
+    use crate::{Lobby, Stake};
     pub trait Read {
         fn lobby(&self) -> Lobby;
+        fn stake(&self, id: String) -> Option<Stake>;
+        fn my_stakes(&self, account: String) -> Vec<Stake>;
         fn work(&self, window: u32) -> String;
         fn leaderboard(&self, account: String, after: String, first: u32) -> String;
         fn allocation(&self, session: String, account: String) -> Vec<String>;
@@ -142,9 +165,18 @@ pub mod query {
     pub struct Query(pub Box<dyn Read>);
     #[psio::graphql_object]
     impl Query {
-        /// Open practice tables and up to 64 recent public messages.
+        /// Open practice tables, current paid tables and the latest public messages.
         fn lobby(&self) -> Lobby {
             self.0.lobby()
+        }
+        /// Look up a public deposit receipt, even after it leaves discovery.
+        fn stake(&self, id: String) -> Option<Stake> {
+            self.0.stake(id)
+        }
+        /// Pending deposits and active game handles for a decimal account number.
+        #[allow(non_snake_case)]
+        fn myStakes(&self, account: String) -> Vec<Stake> {
+            self.0.my_stakes(account)
         }
         /// Current or specified active PoWer Play round on an opted-in network.
         fn work(&self, window: u32) -> String {

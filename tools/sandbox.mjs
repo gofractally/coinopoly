@@ -61,6 +61,10 @@ const methods = new Set([
   'lobby',
   'post_lobby',
   'list_game',
+  'stake',
+  'stake_seat',
+  'activate',
+  'refund_seat',
   'read_wallet',
   'join',
   'submit',
@@ -186,7 +190,7 @@ function bridge(makePeer) {
                 ' to ' +
                 account(a.to),
               a.memo,
-              method === 'join'
+              method === 'join' || method === 'stake_seat'
                 ? 'Approve this one-time ante?'
                 : incoming
                   ? 'Receive this CPL in your wallet?'

@@ -55,3 +55,48 @@ dialog:has(#public-hall) {width:min(850px,95vw); max-height:94dvh}
   .nav:has(#hall-open:not([hidden])) .help {display:none}
   .nav #hall-open:not([hidden]) {padding:3px 6px; font-size:12px}
 }
+
+/* Keep paid tables and practice invites distinct, with a shared chat. */
+dialog:has(#ante-hall:not([hidden])) {width:min(960px,95vw)}
+.hall-grid:has(#ante-hall:not([hidden])) {grid-template-columns:minmax(340px,1.15fr) minmax(290px,1fr); align-items:start}
+#ante-hall[hidden],#ante-other[hidden],#ante-notice:empty,#ante-quote:empty,.ante-list:empty {display:none}
+#ante-hall {background:linear-gradient(125deg,#1b333d,#1c1b32 86%); border-color:#33565d; overflow-wrap:anywhere}
+#ante-hall h3 {display:flex; align-items:center; gap:7px}
+#ante-hall h3 svg {color:var(--bright);flex:none}
+#ante-hall h3 em {background:#164848; color:#92f8e6; margin:0}
+#ante-content {display:grid; grid-template-columns:minmax(0,1fr); gap:9px}
+#ante-content button:is([data-ante=create],[data-ante=post],[data-ante=join],[data-ante=connect],[data-ante=resume]) {
+  background:#69efd5; color:#121c2a; border:0; font-weight:800
+}
+#ante-content button:is([data-ante=post],[data-ante=join],[data-ante=connect],[data-ante=resume]) {min-height:40px}
+#ante-content button:is([data-ante=find],[data-ante=back]) {background:none; color:#a1e8de; padding:1px; min-height:24px; font-size:12px; border:0; justify-self:start}
+#ante-content button[data-ante=refund] {background:#322741; border-color:#5c475f; color:#ffcfaa}
+#ante-content button[data-ante=view] {background:#27334d; border-color:#414c65; color:#dcd8ff}
+#ante-content label {margin:0; display:grid; min-width:0; gap:4px; color:#d2cfe6; font-size:12px}
+#ante-content input,#ante-content select {margin:0; width:100%; background:#12172a}
+#ante-content code {display:block; margin-top:5px; font-size:12px}
+#ante-content .ante-fields {display:grid; grid-template-columns:minmax(0,1fr) 74px; gap:8px}
+.ante-fields label:nth-child(n+3) {grid-column:1/-1}
+.ante-game, #ante-quote {display:flex; justify-content:space-between;align-items:center;gap:6px}
+#ante-quote {border-radius:9px; background:#0b212b; color:#8cf7dd; padding:7px 10px; font-size:13px}
+.ante-list {max-height:220px; overflow:auto; scrollbar-width:thin}
+.ante-group > small {margin:4px 0; font-weight:750}
+.ante-game {padding:7px 0; border-top:1px solid var(--line)}
+.ante-game b span {font-size:12px; font-weight:550; color:#bcb8d4}
+.ante-facts {display:flex; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:10px; background:#101d2c; color:#c8c6dd; font-size:12px}
+.ante-facts b {display:block; color:#fff; font-size:14px; font-variant-numeric:tabular-nums}
+.ante-facts span:nth-child(2) b {color:var(--bright)}
+.ante-roster {display:flex; flex-wrap:wrap; gap:4px}
+.ante-roster span {padding:3px 7px; border-radius:6px; background:#1a4a4a; color:#aff8ea; font-size:12px}
+.ante-status, .ante-rules {font-size:13px}
+.ante-rules {display:grid;gap:4px; border-top:1px solid var(--line);padding-top:8px}
+#ante-notice {font-size:13px;color:#ffdb9e}
+@media(min-width:721px){
+  .hall-grid:has(#ante-hall:not([hidden])) .hall-talk {position:sticky;top:0;height:min(560px,67dvh);min-height:365px}
+}
+@media(max-width:440px){
+  #ante-hall .hall-row {flex-wrap:nowrap}
+  #ante-hall h3 {font-size:15px}
+  #ante-hall h3 svg {display:none}
+  #ante-hall button[data-ante=create] {font-size:12px; padding:5px 8px}
+}

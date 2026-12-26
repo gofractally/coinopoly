@@ -2,15 +2,39 @@
 #[psibase::service(name = "cryptopoly+1", query = "Query")]
 #[allow(non_snake_case)]
 mod service {
-    use cryptopoly::tables::{AwardTable, LeaderTable, ListingTable, LobbyMessageTable, RoomTable, ShareTable};
+    use cryptopoly::tables::{
+        AwardTable, LeaderTable, ListingTable, LobbyMessageTable, PaidTable, RoomTable,
+        SeatIndexTable, SeatTable, ShareTable,
+    };
     use cryptopoly_core::{
         block,
         query::{Query, Read},
-        Lobby, LobbyPost, OpenGame, ALLOWED_NETWORK, APP, LOBBY_CAPACITY, PSIDE_FIXTURE,
+        Lobby, LobbyPost, OpenGame, Stake, ALLOWED_NETWORK, APP, LOBBY_CAPACITY,
+        MAX_PENDING_SEATS, PSIDE_FIXTURE,
     };
     use psibase::services::http_server;
     use psibase::*;
     use serde_json::json;
+
+    fn public_seat(row: PaidTable, now: u32) -> Stake {
+        let status = if matches!(row.status.as_str(), "open" | "full") && now >= row.deadline {
+            "expired".into()
+        } else {
+            row.status
+        };
+        Stake {
+            id: row.id,
+            seats: row.seats.into(),
+            token: row.token,
+            ante: row.ante,
+            accounts: row.accounts,
+            remaining: row.deadline.saturating_sub(now),
+            status,
+            session: if row.confirmed == 0 { String::new() } else { row.session },
+            confirmed: row.confirmed.into(),
+            claimed: row.claimed.into(),
+        }
+    }
 
     struct Reader;
     impl Read for Reader {
@@ -25,7 +49,38 @@ mod service {
                 .get_index_pk().iter().take(LOBBY_CAPACITY)
                 .map(|r| LobbyPost { id: r.id, author: r.author, text: r.text })
                 .collect();
-            Lobby { games, messages }
+            let stakes = SeatTable::with_service(APP)
+                .get_index_by_deadline()
+                .range((now.saturating_add(1), String::new())..)
+                .rev()
+                .take(LOBBY_CAPACITY)
+                .map(|row| public_seat(row, now))
+                .collect();
+            Lobby { games, messages, stakes }
+        }
+        fn stake(&self, id: String) -> Option<Stake> {
+            if id.len() != 64 {
+                return None;
+            }
+            SeatTable::with_service(APP)
+                .get_index_pk()
+                .get(&id)
+                .map(|row| public_seat(row, block().1))
+        }
+        fn my_stakes(&self, account: String) -> Vec<Stake> {
+            let user = account.parse::<u64>().unwrap_or(0);
+            if user == 0 {
+                return vec![];
+            }
+            let (_, now) = block();
+            let tables = SeatTable::with_service(APP);
+            SeatIndexTable::with_service(APP)
+                .get_index_pk()
+                .range((user, String::new())..=(user, "f".repeat(64)))
+                .take(MAX_PENDING_SEATS)
+                .filter_map(|entry| tables.get_index_pk().get(&entry.id))
+                .map(|row| public_seat(row, now))
+                .collect()
         }
         fn work(&self, window: u32) -> String {
             if let Some((window, seed, difficulty, program, token)) =

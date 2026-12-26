@@ -56,13 +56,13 @@ const live = async block => {
 try {
   assert.equal(initial.chain,fixture)
   enter('')
-  assert.deepEqual(await lobby(), {games:[],messages:[]})
+  assert.deepEqual(await lobby(), {games:[],messages:[],stakes:[],myStakes:[]})
   await assert.rejects(post('Anonymous'), /sign|Home account/i)
   await assert.rejects(list('012345abcdef',2), /sign|Home account/i)
   enter('alice')
   const requestId = ++id
   await send({type:'live',id:requestId,query:query.request})
-  assert.deepEqual(await live(),{games:[],messages:[]})
+  assert.deepEqual(await live(),{games:[],messages:[],stakes:[],myStakes:[]})
   assert.equal(messages.filter(m=>m.type==='receipt').length,0)
   for (const bad of ['', ' ', 'two\nlines', 'hidden\u202e', '🪙'.repeat(61)]) {
     await assert.rejects(post(bad),/one line/)
@@ -80,7 +80,7 @@ try {
   await assert.rejects(list('001122334455',4),/10 seconds/)
   await send({type:'stop',id:requestId})
   enter('bob')
-  assert.deepEqual(await lobby(),{messages:text,games:[listing]})
+  assert.deepEqual(await lobby(),{messages:text,games:[listing],stakes:[],myStakes:[]})
   await assert.rejects(list('',0),/No listed game/)
   await post('Count me in')
   await list('001122334455',4)

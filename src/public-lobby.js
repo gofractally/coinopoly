@@ -1,5 +1,6 @@
 import {validAccount} from './invitations.js'
 import {random} from './receipts.js'
+import {anteLobby} from './ante-lobby.js'
 
 // A room reference addresses the host. It confers no authority to play,
 // transfer funds, auto-join or choose a network.
@@ -16,12 +17,12 @@ export function roomRef(value,home) {
 const remaining=until=>Math.max(0,Math.ceil((until-Date.now())/1000))
 const time=seconds=>Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s'
 
-export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,accountChanged,manual}) {
+export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,accountChanged,manual,connectStake,recoverStake}) {
   const me=inbox?.account
   const home=/^cryptopoly\./.test(location.host)
     ? location.protocol+'//home.'+location.host.slice(11)+'/@cryptopoly/'
     : location.origin+location.pathname
-  let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0
+  let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0,stakes
   let games=[],messages=[],source='',waitingUntil=0,waitingFor=''
   const requests=new Map(), selected=new Set()
   const $=selector=>root?.querySelector(selector)
@@ -48,6 +49,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     timer=undefined
     stop?.()
     stop=undefined
+    stakes=undefined
     following=false
     root=null
   }
@@ -119,6 +121,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
   }
   function acceptSnapshot(data){
     if(!active() || !current() || !Array.isArray(data?.games) || !Array.isArray(data?.messages))return
+    stakes?.snapshot(data)
     const prev=games.find(g=>g.host===me)?.code
     games=data.games.filter(g=>g && validAccount(g.host) && codePattern.test(g.code) && [2,3,4].includes(g.seats) && Number(g.expiresIn)>0)
       .map(g=>({...g,until:Date.now()+1000*Math.min(listingSeconds,Number(g.expiresIn))}))
@@ -160,6 +163,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
   function tick(){
     if(!active())return dispose()
     if(!current() && me) { release(); status('The active account changed. Reopen Cryptopoly.'); return dispose() }
+    stakes?.tick()
     if(table && !writing && remaining(table.until)===0){
       release()
       games=games.filter(g=>g.host!==me)
@@ -267,10 +271,11 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     dispose()
     if(table && !remaining(table.until)) release()
     modal('hall','Game lobby','<div id="public-hall">'+
-      '<div class="hall-grid"><div class="hall-browser"><section><div class="hall-row"><h3>Open games <em id="game-count">0</em></h3>'+button('refresh','Refresh')+'</div>'+
+      '<div class="hall-grid"><div class="hall-browser"><section id="ante-hall" hidden></section>'+
+      '<section><div class="hall-row"><h3>Practice games <em id="game-count">0</em></h3>'+button('refresh','Refresh')+'</div>'+
       '<div id="open-games"></div></section>'+
       '<section><h3>Join by code</h3><div class="hall-row"><input id="join-code" placeholder="Host.code or invite link" aria-label="Room code" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">'+button('code','Join',!current()||!canPlay())+'</div><div id="room-preview"></div></section>'+
-      '<section><h3>Host a room</h3><div id="room-host"></div></section></div>'+
+      '<section><h3>Host a practice room</h3><div id="room-host"></div></section></div>'+
       '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status"></small></div>'+
       '<div id="hall-feed" role="log" aria-label="Public chat" aria-live="polite"></div>'+
       '<div class="hall-row"><input id="hall-message" aria-label="Public message" placeholder="Message everyone…" maxlength="240" autocomplete="off" '+(!publicOK()?'disabled':'')+'>'+button('post','Post',!publicOK())+'</div>'+
@@ -278,6 +283,12 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       '<input hidden id="room-copy" aria-label="Copy invite" readonly><div id="room-notice" role="status"></div>'+
       button('manual','Manual connection options')+'</div>')
     root=document.getElementById('public-hall')
+    if(publicOK() && wallet.stakeSeat && wallet.stake && wallet.refundSeat) {
+      const panel=$('#ante-hall')
+      panel.hidden=false
+      stakes=anteLobby({root:panel,me,wallet,html,available:publicOK,write,read,connectStake,recoverStake,
+        canSeat:()=>canPlay() && !table && !remaining(waitingUntil)})
+    }
     $('#hall-status').textContent=publicOK()?'Connecting':'Sign in to Home'
     root.addEventListener('click',async e=>{
       const b=e.target.closest('button[data-hall]')
@@ -324,7 +335,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     if (canPlay())open()
     else notify('Invite saved. Open Lobby when you finish this game.')
   }
-  return {open,route,dispose,
+  return {open,route,dispose,stakeBusy:()=>!!stakes?.busy(),
     expects(host){return host===waitingFor && remaining(waitingUntil)>0},
     invited(){waitingFor='';waitingUntil=0;pending=null},
     request(user,code,expires){

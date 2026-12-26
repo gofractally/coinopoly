@@ -3,7 +3,7 @@
 mod ai;
 use cryptopoly_client_api::{self as api, live as view, ApiHandler};
 use cryptopoly_core::{
-    memo, session_id, ALLOWED_NETWORK, CPL_INBOX, CPL_LABEL, CPL_UNITS, EX, NATIVE_POWER,
+    memo, seat_memo, session_id, ALLOWED_NETWORK, CPL_INBOX, CPL_LABEL, CPL_UNITS, EX, NATIVE_POWER,
     PSIDE_FIXTURE, WORK_BATCH,
 };
 use psibase_client_plugin::{self as pcp, envelope, host, kind, live::Live, Error, Remote, Result};
@@ -35,11 +35,40 @@ psio_pql_macros::pql_query! {
 psio_pql_macros::pql_query! {
     mod public_lobby,
     schema = "api/node.bin",
-    query = "query { lobby { games { host code seats remaining } messages { id author text } } }",
+    query = r#"query($account:String!) {
+        lobby {
+            games { host code seats remaining }
+            messages { id author text }
+            stakes { id seats token ante accounts remaining status session confirmed claimed }
+        }
+        myStakes(account:$account) { id seats token ante accounts remaining status session confirmed claimed }
+    }"#,
+}
+
+psio_pql_macros::pql_query! {
+    mod stake_lookup,
+    schema = "api/node.bin",
+    query = "query($id:String!){ stake(id:$id) { id seats token ante accounts remaining status session confirmed claimed } }",
+}
+
+// PQL generates a distinct Rust type for each selection path. All three
+// projections use the same account spelling and exact minimum-unit strings.
+macro_rules! stake_view {
+    ($row:expr) => {{
+        let row = $row;
+        view::Stake {
+            id: row.id.clone(), seats: row.seats, token: row.token, ante: row.ante.to_string(),
+            accounts: row.accounts.iter().map(|&account| kept::written(account)).collect(),
+            remaining: row.remaining, status: row.status.clone(), session: row.session.clone(),
+            confirmed: row.confirmed, claimed: row.claimed,
+        }
+    }};
 }
 
 fn lobby_request() -> Result<Vec<u8>> {
-    public_lobby::Variables {}.request().map_err(Error::new)
+    let user = host::user();
+    let account = if user.is_empty() { "0".into() } else { number(&user)? };
+    public_lobby::Variables { account }.request().map_err(Error::new)
 }
 
 async fn lobby_page(bytes: &[u8]) -> Result<view::Lobby> {
@@ -47,23 +76,30 @@ async fn lobby_page(bytes: &[u8]) -> Result<view::Lobby> {
         public_lobby::Answer::Data { errors, .. } if !errors.is_empty() => {
             return Err(Error::new(errors[0].message.clone()))
         }
-        public_lobby::Answer::Data { data: Some(data), .. } => data.lobby,
+        public_lobby::Answer::Data { data: Some(data), .. } => data,
         public_lobby::Answer::Refused(why) => return Err(Error::new(why)),
         _ => return Err(Error::new("The lobby's app and service versions differ")),
     };
     // Long account names need the registered spelling for an addressed invitation.
     kept::worded_now(|| view::Lobby {
-        games: data.games.iter().map(|r| view::Game {
+        games: data.lobby.games.iter().map(|r| view::Game {
             host: kept::written(r.host), code: r.code.clone(), seats: r.seats, expiresIn: r.remaining,
         }).collect(),
-        messages: data.messages.iter().map(|r| view::Message {
+        messages: data.lobby.messages.iter().map(|r| view::Message {
             from: kept::written(r.author), text: r.text.clone(), id: r.id.to_string(),
         }).collect(),
+        stakes: data.lobby.stakes.iter().map(|r| stake_view!(r)).collect(),
+        myStakes: data.my_stakes.iter().map(|r| stake_view!(r)).collect(),
     }).await
 }
 
 async fn read_lobby() -> Result<view::Lobby> {
-    lobby_page(&host::query_as(host::PQL, lobby_request()?).await?).await
+    let user = host::user();
+    let lobby = lobby_page(&host::query_as(host::PQL, lobby_request()?).await?).await?;
+    if user != host::user() {
+        return Err(Error::new("Account changed"));
+    }
+    Ok(lobby)
 }
 
 fn selection(query: &[u8], page: &view::Lobby) -> Vec<u8> {
@@ -99,6 +135,19 @@ macro_rules! query {
             _ => return Err(Error::new("App and query definitions differ")),
         }
     }};
+}
+
+fn check_id(id: &str) -> Result<()> {
+    if id.len() != 64 || !id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(Error::new("Invalid funded table ID"));
+    }
+    Ok(())
+}
+
+async fn read_stake(id: String) -> Result<Option<view::Stake>> {
+    check_id(&id)?;
+    let data = query!(stake_lookup, stake_lookup::Variables { id });
+    kept::worded_now(|| data.stake.as_ref().map(|row| stake_view!(row))).await
 }
 
 fn own() -> Result<()> {
@@ -214,6 +263,35 @@ async fn cpl_id() -> Result<u32> {
 }
 fn inbox(user: &str) -> wallet::Address {
     wallet::Address::held(api::SERVICE, user, CPL_INBOX)
+}
+
+// A seat reservation and a private join use identical Wallet authority.
+// Never submit a bare payment. The service checks the adjacent transfer
+// and credits that account, token, amount and memo in the same transaction.
+async fn deposit(
+    user: &str, token: u32, ante: u64, note: String, method: &str, args: Vec<u8>,
+) -> Result<String> {
+    let wallet = wallet::api::Proxy(Remote::new(wallet::SERVICE).timeout(0));
+    let amount = wallet.to_decimal(token, ante).await?;
+    unchanged(user)?;
+    let tx = host::open_transaction().await?;
+    let ready = async {
+        tx.add("prepare", to_pssz(&(token,))).await?;
+        if !wallet.request_payment(
+            tx.handle(), token, amount, wallet::Address::own(user),
+            wallet::Address::own(api::SERVICE), note, None, "/".into(),
+        ).await? {
+            return Err(Error::of(kind::DECLINED, "Ante declined"));
+        }
+        unchanged(user)?;
+        tx.add(method, args).await?;
+        unchanged(user)
+    }.await;
+    if let Err(e) = ready {
+        let _ = tx.drop().await;
+        return Err(e);
+    }
+    Ok(tx.submit().await?.id)
 }
 
 // One Wallet action per request. Incoming funds can only go to the
@@ -403,6 +481,60 @@ impl ApiHandler for Game {
     async fn lobby(&self) -> Result<String> {
         own()?;
         Ok(psio::to_json(&read_lobby().await?))
+    }
+    async fn stake(&self, id: String) -> Result<String> {
+        own()?;
+        Ok(psio::to_json(&read_stake(id).await?))
+    }
+    async fn stake_seat(
+        &self, id: String, seats: u8, token: u32, ante: u64, create: bool,
+    ) -> Result<String> {
+        let me = signed()?;
+        check_id(&id)?;
+        if !(2..=4).contains(&seats) || token == 0 || !(1..=(1u64 << 51) - 1).contains(&ante)
+        {
+            return Err(Error::new("Invalid seat count, token or ante"));
+        }
+        deposit(
+            &me, token, ante, seat_memo(&id), "stakeSeat",
+            to_pssz(&(id, seats, token, ante, create)),
+        ).await
+    }
+    async fn activate(
+        &self, id: String, network: String, accounts: Vec<String>, token: u32,
+        ante: u64, keys: Vec<String>, commitments: Vec<String>, nonce: String,
+    ) -> Result<String> {
+        let me = signed()?;
+        check_id(&id)?;
+        if network != ALLOWED_NETWORK || token == 0 || ante == 0
+            || !accounts.contains(&number(&me)?)
+        {
+            return Err(Error::new("Wrong network, identity or stake"));
+        }
+        // This confirmation binds the paid deposit to the agreed roster
+        // and session. No further Wallet payment is requested.
+        act(
+            "activate",
+            to_pssz(&(id, network, accounts, token, ante, keys, commitments, nonce)),
+        ).await
+    }
+    async fn refund_seat(&self, id: String) -> Result<String> {
+        let me = signed()?;
+        let seat = read_stake(id.clone()).await?
+            .ok_or_else(|| Error::new("Unknown funded table"))?;
+        if seat.token > 1 && lookup_cpl().await? == Some(seat.token) {
+            // As for claim(), move only this refund through the player's
+            // CPL inbox. Declining leaves the original deposit untouched.
+            let units = seat.ante.parse::<u64>().map_err(|_| Error::new("Invalid deposit"))?;
+            let amount = wallet::api::Proxy(Remote::new(wallet::SERVICE))
+                .to_decimal(seat.token, units).await?;
+            return cpl_payment(
+                &me, seat.token, amount, None, seat_memo(&id),
+                Some(("refundSeat", to_pssz(&(id,)))),
+            ).await;
+        }
+        unchanged(&me)?;
+        act("refundSeat", to_pssz(&(id,))).await
     }
     async fn post_lobby(&self, text: String) -> Result<String> {
         act("postLobby", to_pssz(&(text,))).await
@@ -800,42 +932,10 @@ impl ApiHandler for Game {
             &commitments,
             &nonce,
         );
-        let wallet = wallet::api::Proxy(Remote::new(wallet::SERVICE));
-        let amount = wallet.to_decimal(token, ante).await?;
-        let tx = host::open_transaction().await?;
-        let ready = async {
-            tx.add("prepare", to_pssz(&(token,))).await?;
-            if !wallet
-                .request_payment(
-                    tx.handle(),
-                    token,
-                    amount,
-                    wallet::Address::own(&user),
-                    wallet::Address::own(api::SERVICE),
-                    memo(&session),
-                    None,
-                    "/".into(),
-                )
-                .await?
-            {
-                return Err(Error::of(kind::DECLINED, "Ante declined"));
-            }
-            if user != signed()? {
-                return Err(Error::new("Account changed"));
-            }
-            tx.add(
-                "join",
-                to_pssz(&(network, accounts, token, ante, keys, commitments, nonce)),
-            )
-            .await?;
-            Ok(())
-        }
-        .await;
-        if let Err(e) = ready {
-            let _ = tx.drop().await;
-            return Err(e);
-        }
-        Ok(tx.submit().await?.id)
+        deposit(
+            &user, token, ante, memo(&session), "join",
+            to_pssz(&(network, accounts, token, ante, keys, commitments, nonce)),
+        ).await
     }
     async fn submit(
         &self,

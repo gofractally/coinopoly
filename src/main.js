@@ -5,6 +5,7 @@ import { tableOffers, packageOffer } from './chat-offers.js'
 import { portfolio } from './portfolio.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
+import { paidOptions, paidTable } from './paid-table.js'
 import './public-lobby.css'
 import { learnedBot } from './learned.js'
 import { hasHomeAI, homeModels, homeOpponent, modelTerms, onHomeAccountChange } from './home-ai.js'
@@ -211,11 +212,14 @@ function modal(name, title, body) {
   dialog.append(toastNode)
 }
 function closeDialog() {
-  if (cplPending() || (page === 'lobby' && lobby?.busy)) {
+  if (cplPending() || (page === 'lobby' && lobby?.busy) || (page==='hall' && hall?.stakeBusy?.())) {
     toast('Wait for the pending approval to finish.')
     return
   }
-  if (page === 'lobby' && lobby?.funded && lobby.accepted[lobby.me]) {
+  if (page === 'lobby' && lobby?.stakeId && !lobby.room) {
+    if(lobby.accepted[lobby.me] && lobby.connected && !lobby.connectionLost &&
+       !window.confirm('Close this connection? You cannot rejoin after confirming. If the match starts, use the escrow backup. Otherwise claim your refund in Lobby after the timer ends.')) return
+  } else if (page === 'lobby' && lobby?.funded && lobby.accepted[lobby.me]) {
     replace(lobby)
     settlement()
     return
@@ -1913,7 +1917,7 @@ async function startDock() {
         moving ||
         working ||
         cplPending() ||
-        (page && page !== 'new' && !(page==='hall' && hall?.expects(offer.from))) ||
+        (page && page !== 'new' && !(page==='hall' && !hall?.stakeBusy?.() && (offer.stakeId || hall?.expects(offer.from)))) ||
         (!session.local && !session.finished) ||
         rewardPending(session) ||
         (session.funded &&
@@ -1922,8 +1926,19 @@ async function startDock() {
       )
         return false
       incoming = offer
-      hall?.invited()
-      showInvitation()
+      if (offer.stakeId) {
+        // A public invite addresses a paid roster. Verify it before changing
+        // the current view, then verify it again on explicit acceptance.
+        paidTable(wallet, invites.account, offer.stakeId, offer.accounts || [offer.from,invites.account], offer)
+          .then(()=>{
+            if(incoming!==offer)return
+            if(page && page!=='new' && (page!=='hall' || hall?.stakeBusy?.())) throw Error('Finish the current action and reconnect.')
+            showInvitation()
+          }).catch(()=>{if(incoming===offer)cancelPending()})
+      } else {
+        hall?.invited()
+        showInvitation()
+      }
     },
     onStatus: connectionStatus,
     onDecline: (account, why) => failIntroduction(why || 'Invitation ended.'),
@@ -1936,7 +1951,7 @@ async function startDock() {
           piece,
           callbacks: peerCallbacks,
           rewards: mesh.config.earn ? wallet : undefined,
-          escrow: mesh.config.funded ? wallet : undefined,
+          escrow: mesh.config.funded ? pending.paidWallet || wallet : undefined,
         })
         if (pending !== connecting || page !== 'connect') return game.close()
         lobby = game
@@ -1955,6 +1970,31 @@ async function startDock() {
       (['settled','cancelled'].includes(session.room?.status) && (session.room.claimed & (1 << session.me) || Number(session.room.payouts?.[session.me])===0)))
   hall=publicLobby({
     inbox:invites, wallet, html, modal, notify:toast, canPlay,
+    async connectStake(row,asset) {
+      if(!canPlay() || practiceOnly() || row.accounts[0]!==invites.account || page!=='hall')
+        throw Error('Open your paid table through Lobby.')
+      const names=row.accounts.slice(1)
+      const opts=paidOptions(row)
+      const paidWallet=await paidTable(wallet,invites.account,row.id,row.accounts,opts)
+      if(!canPlay() || page!=='hall' || practiceOnly())return
+      if(names.length>1){
+        connectingPage({...opts,group:true,accounts:row.accounts,stakeId:row.id,asset,paidWallet},names.join(', @'),false)
+        try { await groups.send(names,opts,row.id) } catch(e){failIntroduction(e.message)}
+      } else {
+        const target=lobby=protocol.peer({...opts,name:'@'+invites.account,piece,escrow:paidWallet},peerCallbacks)
+        target.asset=asset
+        connectingPage(target,names[0],false)
+        try { await invites.send(names[0],target,row.id) } catch(e){failIntroduction(e.message)}
+      }
+    },
+    async recoverStake(id){
+      if(!id || practiceOnly())throw Error('Connect through Home to recover a table.')
+      if(session?.sessionId===id && session.funded){await session.refresh();settlement();return}
+      if(!canPlay())throw Error('Finish your current table first.')
+      const found=protocol.backups().find(item=>item.session===id)
+      if(found) await recover(found.bundle)
+      else recoveryMenu()
+    },
     accountChanged(count){
       const badge=$('#hall-open em')
       badge.hidden=!count
@@ -2090,14 +2130,14 @@ function showInvitation() {
   const funding = offer.funded
   modal(
     'invite',
-    'Game invitation',
+    offer.stakeId ? 'Your paid table is ready' : 'Game invitation',
     `
-    <div class="invited"><i>${I('mail', 25)}</i><div><strong>@${html(offer.from)}</strong><small>Private table · ${lengthText(offer.maxRounds)} · ${offer.accounts?.length || 2} seats</small></div></div>
+    <div class="invited"><i>${I('mail', 25)}</i><div><strong>@${html(offer.from)}</strong><small>${offer.stakeId ? 'Paid table' : 'Private table'} · ${lengthText(offer.maxRounds)} · ${offer.accounts?.length || 2} seats</small></div></div>
     ${offer.group ? row('Invited', offer.accounts.map((n) => '@' + html(n)).join(' · ')) : ''}
     ${offer.earn ? powerNotice() : row(funding ? (TEST_NETWORK ? 'Test ante' : 'Ante') : 'Practice ante', `<span id="offerCost">${funding ? 'Checking token #' + offer.tokenId : html(anteText(offer))}</span>`)}
     <p id="offerDetails">Only join if you recognize the host. Joining starts a direct connection and may share network details.</p>
     ${piecesMarkup()}
-    <p>Joining reserves your seat. All players review the terms before the game starts.${funding ? ' You approve your transfer separately.' : ''}</p>
+    <p>${offer.stakeId ? 'Your deposit is in escrow. Confirming this roster uses the same ante. No further payment is required.' : 'Joining reserves your seat. All players review the terms before the game starts.'+(funding ? ' You approve your transfer separately.' : '')}</p>
     ${session.evidence?.sequence && !session.finished ? warn('Joining replaces your local practice match.') : ''}
     <div class="join-actions">${btn('declineInvite', 'Decline', 'x')}${btn('joinInvite', 'Join room', 'arrow-right', 'primary', funding ? 'disabled' : '')}</div>
   `,
@@ -2140,7 +2180,7 @@ function connectingPage(s, account, guest) {
     `
     <div class="invited"><i>${I('radio', 26)}</i><div><strong>@${html(account)}</strong><small id="introWait" role="status">${guest ? 'Accepting invitation…' : 'Sending invitation…'}</small></div></div>
     ${row('Seats', (s.accounts?.length || 2) + ' · invite only')}${row('Game length', lengthText(s.maxRounds))}${row(s.earn ? 'PoWeR Play' : s.funded ? 'Ante' : 'Practice ante', html(anteText(s)))}
-    <p>${guest ? 'Checking the account, game keys and WebRTC connection.' : 'Ask each player to open Cryptopoly in Home. The invitation expires after 90 seconds.'} No funds have moved.</p>
+    <p>${guest ? 'Checking the account, game keys and WebRTC connection.' : 'Ask each player to open Cryptopoly in Home. The invitation expires after 90 seconds.'} ${s.stakeId ? 'Your ante is already in escrow.' : 'No funds have moved.'}</p>
     ${btn('close', guest ? 'Leave room' : 'Cancel invite', 'x', 'wide')}`,
   )
 }
@@ -2159,10 +2199,12 @@ async function joinInvite() {
   const offer = incoming
   if (!offer || !invites) return
   const asset = offer.funded ? await window.cryptopolyEscrow.token(offer.tokenId) : null
+  const paidWallet=offer.stakeId ? await paidTable(window.cryptopolyEscrow,invites.account,offer.stakeId,
+    offer.accounts || [offer.from,invites.account],offer) : undefined
   if (incoming !== offer || page !== 'invite') return
   incoming = null
   if (offer.group) {
-    connectingPage({ ...offer, asset }, offer.from, true)
+    connectingPage({ ...offer, asset, paidWallet }, offer.from, true)
     try {
       await groups.accept(offer)
     } catch (e) {
@@ -2181,7 +2223,7 @@ async function joinInvite() {
       tokenId: offer.tokenId,
       earn: offer.earn,
       rewards: offer.earn ? window.cryptopolyEscrow : undefined,
-      escrow: offer.funded ? window.cryptopolyEscrow : undefined,
+      escrow: offer.funded ? paidWallet || window.cryptopolyEscrow : undefined,
     },
     peerCallbacks,
   ))
@@ -2438,7 +2480,7 @@ function newTable(mode = 'solo') {
           ? '<div class="connected">' + I('bot') + ' Offline solo · Local computer players</div>'
           : `<div class="segments ${invites ? 'with-dock' : ''}">${label('solo', 'Solo', 'bot')}${invites ? label('account', 'Invite', 'user-round-plus') : ''}${label('host', invites ? 'Manual host' : 'Host', 'radio')}${label('join', invites ? 'Manual join' : 'Join', 'link-2')}</div>`
     }
-    ${invites && !practiceOnly() ? btn('hall','Game lobby · Find a game or share a room code','users-round','wide lobby-shortcut') : ''}
+    ${invites && !practiceOnly() ? btn('hall','Lobby · Post an ante or join a game','users-round','wide lobby-shortcut') : ''}
     ${homeFrame && !practiceOnly() && mode === 'solo' ? btn('mode-lanHost', 'Play on the local network', 'radio', 'wide lan-open') : ''}
     ${
       named
@@ -2718,11 +2760,12 @@ function drawRoom(l) {
       'lobby',
       l.lan ? 'Local waiting room' : named ? 'Waiting room' : 'Confirm table',
       `<div class="room-grid">
-      <div class="room-info"><div class="room-banner">${I('shield-check', 17)}<span>WebRTC verified</span><small>${l.lan ? 'Local' : named ? 'Private' : 'Invite codes'} · ${l.names.length} / ${l.names.length}</small></div>
+      <div class="room-info"><div class="room-banner">${I('shield-check', 17)}<span>WebRTC verified</span><small>${l.stakeId ? 'Paid seats' : l.lan ? 'Local' : named ? 'Private' : 'Invite codes'} · ${l.names.length} / ${l.names.length}</small></div>
       <div id="roster"></div>
       <div class="room-terms"><div><small>Each ante</small><b>${html(anteText(l))}</b></div><div><small>Pot</small><b>${html(anteText(l, l.names.length))}</b></div><div><small>Game length</small><b>${lengthText(l.maxRounds)}</b></div></div>
       <div class="smallprint">${l.earn ? 'PoWeR Play · No deposit' : l.funded ? (TEST_NETWORK ? 'Test ledger · token #' : 'Wallet · token #') + l.tokenId + (l.asset ? ' · issuer @' + html(l.asset.issuer) : '') : l.lan ? 'LAN practice · Unverified names · No earnings' : 'Practice · simulated funds'}</div>
-      ${l.earn ? powerNotice() : isCpl(l.asset) ? cplCard() : ''}
+      ${l.funded ? '<p class="smallprint">The pot is split by final cash. A sole survivor gets the full pot. If all eligible players have zero cash, they split it equally. Respond to disputes within five minutes to remain eligible.</p>' : ''}
+      ${l.earn ? powerNotice() : isCpl(l.asset) && !l.stakeId ? cplCard() : ''}
       <details class="terms-detail"><summary>Table ID and verification</summary>
         ${row('Players', l.names.map(html).join(' · '))}${l.funded ? row('Account IDs', l.terms.accounts.map(html).join(' · ')) + row('Network', short(CHAIN_ID)) + row('Minimum units', html(l.terms.ante)) : ''}
         <code class="hash">${[l.sessionId, ...l.terms.commitments].map(html).join('<br>')}</code>
@@ -2730,7 +2773,7 @@ function drawRoom(l) {
         <div id="roomControls"></div></div>
       <section class="room-social"><div class="chathead"><b>${I('messages-square', 18)} Table chat</b>${contactButton(l)}</div><div id="waitingChat"></div></section></div>`,
     )
-    if (isCpl(l.asset)) void mountCpl($('.room-info [data-free]'), { fail: error }).catch(error)
+    if (isCpl(l.asset) && !l.stakeId) void mountCpl($('.room-info [data-free]'), { fail: error }).catch(error)
     l.social?.mount($('#waitingChat'))
   }
   $('#roster').innerHTML = l.names
@@ -2738,7 +2781,7 @@ function drawRoom(l) {
       const p = l.pieces[i]
       const status = l.accepted[i]
         ? l.funded
-          ? 'Funded'
+          ? l.stakeId ? 'Confirmed' : 'Funded'
           : 'Accepted'
         : l.checkedIn[i]
           ? 'Ready'
@@ -2757,7 +2800,7 @@ function drawRoom(l) {
           l.earn
             ? 'Enable PoWeR Play'
             : l.funded
-              ? 'Approve ' + testLabel + 'ante'
+              ? l.stakeId ? 'Confirm paid seat' : 'Approve ' + testLabel + 'ante'
               : 'Accept practice ante',
           'shield-check',
           'primary wide',
@@ -2766,11 +2809,11 @@ function drawRoom(l) {
   if ($('.room-info [data-free]')) $('.room-info [data-free]').hidden = agreed
   $('#roomControls').innerHTML =
     (named && !agreed
-      ? `<small>${!all ? 'Ready locks your choice. No payment yet.' : l.earn ? 'Ready. Enable CPU work to start.' : 'All players are ready. Confirm your own ante.'}</small>`
+      ? `<small>${l.stakeId ? 'Deposit received. Confirming uses that deposit without a second transfer.' : !all ? 'Ready locks your choice. No payment yet.' : l.earn ? 'Ready. Enable CPU work to start.' : 'All players are ready. Confirm your own ante.'}</small>`
       : '') +
     action +
     (l.funded
-      ? `<div class="escrow-actions">${btn('backupLobby', 'Backup', 'download', 'quiet')}${btn('refreshLobby', 'Refresh', 'refresh-cw', 'quiet')}${agreed ? btn('manageLobby', 'Manage escrow', 'wallet', 'quiet') : ''}</div>`
+      ? `<div class="escrow-actions">${btn('backupLobby', 'Backup', 'download', 'quiet')}${btn('refreshLobby', 'Refresh', 'refresh-cw', 'quiet')}${agreed && !l.stakeId ? btn('manageLobby', 'Manage escrow', 'wallet', 'quiet') : ''}</div>`
       : '')
 }
 
@@ -2912,6 +2955,8 @@ function settlement() {
             `<div class="payout"><span>${avatar(i, 34)}${name(i)}${disputed && s.responded[i] ? I('check', 17) : ''}</span><span>${num(s.settlementBalances?.[i] ?? v.balance)}</span><b>${value(i)}</b></div>`,
         )
         .join('')
+    if (settled && paid && room?.status==='settled')
+      content += '<p>The full pot follows eligible players’ final cash balances. When every eligible balance is zero, the split is equal. Each player claims their own payout.</p>'
     if (!settled)
       content += `<p>All funds, including the bank’s share, follow eligible players’ final cash balances. ${p.phase === 'over' ? 'Properties have been sold.' : 'For an early exit, sell your properties first to include their value.'}</p>`
     if (disputed) {
