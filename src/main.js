@@ -9,6 +9,7 @@ import { paidOptions, paidTable } from './paid-table.js'
 import { chatBlocks } from './chat-blocks.js'
 import { warningText } from './chat-moderation.js'
 import { chatGuard } from './chat-guard.js'
+import { chatSync } from './chat-sync.js'
 import { chatPreferences } from './chat-preferences.js'
 import { claimReview } from './claim-review.js'
 import './claim-review.css'
@@ -1976,7 +1977,7 @@ async function startDock() {
     },
   }
   invites = await invitations(callbacks)
-  if(invites?.account)chatBlocks.scope(invites.account)
+  if(!chatSync.managed && invites?.account)chatBlocks.scope(invites.account)
   groups = await groupInvites(callbacks)
   const canPlay=()=>session && !lobby && !incoming && !connecting && !localLink && !moving && !working && !cplPending() &&
     (session.local || session.finished) && !rewardPending(session) && (!session.funded ||
@@ -2641,7 +2642,7 @@ async function refreshModels(request) {
 }
 function showProfile(user) {
   profile = validAccount(user) ? user : ''
-  chatBlocks.scope(profile)
+  if(!chatSync.managed)chatBlocks.scope(profile)
   document.documentElement.dataset.homeProfile = profile
   void setPlayerIcon(profile, homeFrame && !inOfflineFrame && navigator.onLine)
 }
@@ -2654,8 +2655,10 @@ chatGuard.subscribe(()=>{
     input.placeholder=chatGuard.failed?'AI review paused · Settings':chatGuard.model?'AI checks text · /help':'Message the table or type /help'
 })
 onHomeAccountChange((user) => {
-  chatGuard.configure(null)
-  chatBlocks.scope(user)
+  if(!chatSync.managed){
+    chatGuard.configure(null)
+    chatBlocks.scope(user)
+  }
   if(page==='settings')closeDialog()
   if (homeFrame && !inOfflineFrame && user !== profile) showProfile(user)
   ++discovery
@@ -3357,7 +3360,7 @@ async function command(type, id) {
       settings()
       return
     case 'saveSettings':
-      saveChatPreferences?.()
+      if(saveChatPreferences?.()===false)return
       saveChatPreferences=undefined
       rememberIdle(Number($('#idle-pref').value))
       speed = Number($('#speed').value)

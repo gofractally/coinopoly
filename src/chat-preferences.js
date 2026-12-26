@@ -1,5 +1,7 @@
-import {hasHomeAI, homeModels, modelTerms, reviewWithHome} from './home-ai.js'
+import {hasHomeAI, homeModels, modelTerms} from './home-ai.js'
 import {chatGuard} from './chat-guard.js'
+import {applyReview, resolveReview} from './chat-model.js'
+import {chatSync} from './chat-sync.js'
 import {chatBlocks} from './chat-blocks.js'
 
 // A new strike can arrive while the settings dialog is open.
@@ -72,57 +74,141 @@ function policyField(root) {
   return update
 }
 
+// Only the currently open settings dialog owns a form. Do not retain old
+// drafts or subscribe once per visit.
+function refreshSettings() {
+  globalThis.document?.querySelector('dialog[open] #chat-safety')?.dispatchEvent(new Event('chat-settings'))
+}
+chatSync.subscribe(refreshSettings)
+chatGuard.subscribe(refreshSettings)
+
+const syncInfo={
+  loading:['Loading encrypted settings…'],
+  permission:['Enable encrypted sync','Enable sync','Saving a review change asks Files for up to 128 KiB. Sync includes your model choice, extra rules, account warnings and blocks. Future changes sync automatically and may use network resources.'],
+  saving:['Saving encrypted settings…'],
+  synced:['Encrypted settings synced','Refresh'],
+  error:['Sync incomplete','Retry','Latest changes may still be pending. Retry before switching devices.'],
+  locked:['Chat paused','Retry','Could not read your encrypted settings. Retry Files access or choose local checks only to resume without the saved rules.'],
+}
+
+function showSync(root) {
+  const {phase,user}=chatSync.status
+  const panel=root.querySelector('.chat-sync')
+  const text=syncInfo[phase]
+  panel.hidden=!text
+  if(!text)return
+  panel.dataset.phase=phase
+  panel.querySelector('strong').textContent=text[0]+(user?' · @'+user:'')
+  const note=panel.querySelector('small'), action=panel.querySelector('button')
+  note.hidden=!text[2]
+  note.textContent=text[2] || ''
+  action.hidden=!text[1]
+  action.textContent=text[1] || ''
+}
+
+const same=(a,b)=>a===b || !!(a && b && a.connection===b.connection && a.identity===b.identity && a.model===b.model && a.provider===b.provider)
+
 export function chatPreferences(root) {
   const enabled=hasHomeAI()
-  const initial=chatGuard.model
   root.innerHTML='<b>Chat safety</b><small>Local text checks always run. No links, ads, product pitches or personal details.</small>'+
-    (enabled?'<label>Text review<select aria-label="Text review"><option value="">Local checks only</option></select></label>'+
-      '<small class="review-status" role="status"></small><button class="quiet" type="button">Share models</button>'+
-      '<div class="chat-policy" hidden><label>Extra rules (optional)<textarea rows="2" placeholder="Example: Hide messages about prices outside this game." aria-describedby="chat-policy-note"></textarea></label>'+
-      '<small class="policy-count"></small><small id="chat-policy-note">Extra rules can only tighten safety. For this Home session, the provider receives your rules and each distinct message before you send or see it, including recent public posts and bot replies. Checks may cost money. Unchecked text stays hidden if review stops.</small></div>':
-      '<small>Open the game in Home to add a shared AI model for text review.</small>')+
+    '<div class="chat-sync" role="status" hidden><strong></strong><button type="button"></button><small></small></div>'+
+    '<div class="chat-conflict" role="alert" hidden><small>Settings changed while you were editing. Choose which version to save.</small><button type="button">Use updated settings</button><button type="button">Keep my edits</button></div>'+
+    '<label>Text review<select aria-label="Text review"></select></label>'+
+    '<small class="review-status" role="status"></small><button class="quiet" type="button">Share models</button>'+
+    '<div class="chat-policy" hidden><label>Extra rules (optional)<textarea rows="2" placeholder="Example: Hide messages about prices outside this game." aria-describedby="chat-policy-note"></textarea></label>'+
+    '<small class="policy-count"></small><small id="chat-policy-note">Rules can only tighten safety. Your provider receives the rules and each distinct message before you send or see it, including recent public posts and bot replies. Checks may cost money. Unchecked text stays hidden if review stops.</small></div>'+
     '<b class="block-title">Warnings &amp; blocked players</b>'+
-    '<small>Two warnings, then a third strike automatically blocks that player’s text and voice. Voice is unfiltered. Blocks apply to your account on this device. Guest blocks last for this session.</small>'+
+    '<small>Two warnings, then a third strike automatically blocks that player’s text and voice. Voice is unfiltered. Blocks are specific to your account. Guest blocks last for this session.</small>'+
     '<div class="chat-blocks" aria-live="polite"></div>'
   blockList(root)
-  if(!enabled)return ()=>{}
   const select=root.querySelector('select'), info=root.querySelector('.review-status'), button=root.querySelector('button.quiet')
-  const policy=root.querySelector('.chat-policy'), readPolicy=policyField(root)
-  let models=initial?[initial]:[]
-  const same=(a,b)=>a && b && a.connection===b.connection && a.identity===b.identity && a.model===b.model && a.provider===b.provider
-  const choice=()=>select.value?models[Number(select.value)-1]:null
-  const explain=()=>{
-    policy.hidden=!choice()
-    info.textContent=choice()?((chatGuard.failed && same(choice(),initial)?chatGuard.status+' · ':'')+modelTerms(choice())):'No text is sent for AI review.'
+  const policy=root.querySelector('.chat-policy'), input=policy.querySelector('textarea'), readPolicy=policyField(root)
+  const conflict=root.querySelector('.chat-conflict'), retry=root.querySelector('.chat-sync button')
+  let version,user,models=[],dirty=false,requestId=0
+  const choice=()=>models[Number(select.value)-1] || null
+  function explain() {
+    const model=choice()
+    policy.hidden=!model
+    info.textContent=select.value==='paused'?'Unchecked messages stay hidden.':
+      model?.unavailable?'This model is unavailable here. Share it in AI or choose another review mode. Unchecked messages stay hidden.':
+      model?((chatGuard.failed && same(model,chatGuard.model)?'Review paused. Save to retry. ':'')+modelTerms(model)):
+      enabled?'No text is sent for AI review.':'Open this game in Home to add a shared AI model for text review.'
   }
-  function fill(models,current) {
-    select.length=1
-    models.forEach((m,i)=>select.add(new Option('AI + local · '+m.label,String(i+1),false,same(m,current))))
+  function fill(current,list,paused) {
+    select.replaceChildren(new Option('Local checks only',''))
+    if(paused) {
+      const placeholder=new Option('Chat paused','paused',false,true)
+      placeholder.disabled=true
+      select.prepend(placeholder)
+      select.value='paused'
+    }
+    models=list
+    models.forEach((m,i)=>select.add(new Option((m.unavailable?'Unavailable · ':'AI + local · ')+m.label,String(i+1),false,same(m,current))))
     explain()
   }
-  fill(models,initial)
-  select.addEventListener('change',explain)
   async function read(request) {
-    const version=chatGuard.version
+    const id=++requestId
     button.disabled=true
     try {
       const list=await homeModels(request)
-      if(!root.isConnected || version!==chatGuard.version)return
-      const current=choice()
-      // A revoked or missing model must not silently switch the user to basic.
-      models=initial && !list.some(m=>same(m,initial))?[initial,...list]:list
-      fill(models,current)
-      if(!list.length)info.textContent=initial?'Model unavailable. Choose another model or local checks.':'Share a model in Home to enable AI review.'
+      if(!root.isConnected || id!==requestId || version!==chatGuard.version)return
+      // Keep a missing model visible until the player changes their choice.
+      const selected=resolveReview(choice(),list)
+      const missing=selected?.unavailable?selected:resolveReview(chatGuard.model,list)
+      fill(selected,missing?.unavailable?[missing,...list]:list,select.value==='paused')
       button.textContent=list.length?'Refresh shared models':'Share models'
     } catch {
-      if(root.isConnected)info.textContent='Could not get models. Check Home permissions.'
-    } finally {button.disabled=false}
+      if(root.isConnected && id===requestId)info.textContent='Could not get models. Check Home permissions.'
+    } finally {if(id===requestId)button.disabled=false}
   }
+  function load() {
+    version=chatGuard.version
+    user=chatSync.status.user
+    dirty=false
+    conflict.hidden=true
+    input.value=chatGuard.policy
+    readPolicy()
+    fill(chatGuard.model,chatGuard.model?[chatGuard.model]:[],chatGuard.suspended)
+    ++requestId
+    if(enabled && !chatGuard.suspended)void read(false)
+  }
+  function refresh() {
+    showSync(root)
+    const loading=chatSync.status.phase==='loading'
+    if(user!==chatSync.status.user || (version!==chatGuard.version && !dirty))load()
+    else if(version!==chatGuard.version)conflict.hidden=false
+    select.parentElement.hidden=!enabled && !chatGuard.suspended && !chatGuard.model
+    button.hidden=!enabled || chatGuard.suspended
+    select.disabled=input.disabled=loading
+    explain()
+  }
+  root.addEventListener('chat-settings',refresh)
+  select.addEventListener('change',()=>{dirty=true;explain()})
+  input.addEventListener('input',()=>{dirty=true})
   button.addEventListener('click',()=>void read(true))
-  void read(false)
+  retry.addEventListener('click',async()=>{
+    retry.disabled=true
+    try {await chatSync.retry()} finally {retry.disabled=false}
+  })
+  conflict.querySelector('button').addEventListener('click',load)
+  conflict.querySelector('button:last-child').addEventListener('click',()=>{
+    version=chatGuard.version
+    conflict.hidden=true
+  })
+  load()
+  refresh()
   return ()=>{
-    const model=choice(), text=model?readPolicy():''
-    if((!same(model,chatGuard.model) && (model || chatGuard.model)) || chatGuard.failed || text!==(chatGuard.policy || ''))
-      chatGuard.configure(model,reviewWithHome,text)
+    refresh()
+    if(!conflict.hidden || (dirty && select.disabled)) {
+      ;(conflict.hidden?retry.parentElement:conflict).scrollIntoView({block:'nearest'})
+      return false
+    }
+    if(select.disabled || select.value==='paused' || !enabled && !chatGuard.suspended)return
+    const model=choice(), text=readPolicy()
+    if(!same(model,chatGuard.model) || chatGuard.suspended || chatGuard.failed && !model?.unavailable || text!==chatGuard.policy) {
+      dirty=false
+      if(chatSync.status.phase==='local')applyReview(model,text)
+      else chatSync.save(model,text)
+    }
   }
 }

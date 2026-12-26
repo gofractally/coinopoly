@@ -1,6 +1,15 @@
 use psibase_client_plugin::interface;
 pub const SERVICE: &str = "cryptopoly";
 pub const SCHEMA: &[u8] = include_bytes!("../client-plugin/api/schema.bin");
+
+/// The Files content ID and the Vault-sealed bytes read at that ID.
+/// Both fields use the standard hexadecimal byte encoding in the view.
+#[derive(Clone, psio::PsszPack, psio::PsszUnpack, psio::ToPsszSchema, psio::JsonText)]
+pub struct SettingsFile {
+    pub id: [u8; 36],
+    pub bytes: Vec<u8>,
+}
+
 interface! {
     pub trait Api = "cryptopoly" {
         fn login(user: String, service: String, chain: String);
@@ -34,6 +43,14 @@ interface! {
         fn resolve(user: String) -> Vec<String>;
         fn add_contact(user: String, account: String) -> bool;
         fn pick_contact() -> String;
+        /// Does this account already allow Cryptopoly to write its Files folder?
+        fn settings_allowed(user: String) -> bool;
+        /// Ask Files for up to 128 KiB when this account enables sync.
+        fn settings_request(user: String) -> bool;
+        /// Read the sealed chat settings and their content ID from one snapshot.
+        fn settings_read(user: String) -> Option<SettingsFile>;
+        /// Write only if the ID is unchanged (none to create). False means reread and reconcile.
+        fn settings_write(user: String, bytes: Vec<u8>, was: Option<[u8; 36]>) -> bool;
         fn cpl() -> Vec<String>;
         fn accept_cpl() -> String;
         fn cpl_inbox() -> String;

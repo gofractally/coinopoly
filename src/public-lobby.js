@@ -26,6 +26,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     ? location.protocol+'//home.'+location.host.slice(11)+'/@cryptopoly/'
     : location.origin+location.pathname
   let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0,stakes
+  let offGuard,offBlocks,lines=[]
   let games=[],source='',waitingUntil=0,waitingFor=''
   const requests=new Map(), selected=new Set()
   const $=selector=>root?.querySelector(selector)
@@ -48,6 +49,9 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     }
   }
   function dispose() {
+    offGuard?.()
+    offBlocks?.()
+    lines=[]
     clearInterval(timer)
     timer=undefined
     stop?.()
@@ -135,8 +139,12 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     source=''
     paintGames()
     if(!table && prev!==games.find(g=>g.host===me)?.code)paintHost()
+    lines=data.messages.slice(-64).filter(m=>m && validAccount(m.from) && typeof m.text==='string' && m.text.length<=240)
+    paintFeed()
+  }
+  function paintFeed(){
+    if(!active() || !current())return
     const feed=$('#hall-feed')
-    const lines=data.messages.slice(-64).filter(m=>m && validAccount(m.from) && typeof m.text==='string' && m.text.length<=240)
     const version=chatGuard.version
     // Backlog should be filtered without replying to people for old posts.
     feed.backlog??=new Set(lines.map(m=>String(m.id)))
@@ -315,7 +323,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status"></small></div>'+
       '<div id="hall-feed" role="log" aria-label="Public chat" aria-live="polite"></div>'+
       '<div class="hall-row"><input id="hall-message" aria-label="Public message" placeholder="Message everyone…" maxlength="240" autocomplete="off" '+(!publicOK()?'disabled':'')+'>'+button('post','Post',!publicOK())+'</div>'+
-      '<small>Public posts stay on chain. Listings last up to an hour. No links, ads or personal details. '+html(chatGuard.status)+'. Change in Game settings.</small></section></div>'+
+      '<small>Public posts stay on chain. Listings last up to an hour. No links, ads or personal details. <span data-chat-status>'+html(chatGuard.status)+'</span>. Change in Game settings.</small></section></div>'+
       '<input hidden id="room-copy" aria-label="Copy invite" readonly><div id="room-notice" role="status"></div>'+
       button('manual','Manual connection options')+'</div>')
     root=document.getElementById('public-hall')
@@ -349,6 +357,11 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     paintJoin()
     source=publicOK()?'Loading the table list…':'Sign in through Home for public games.'
     paintGames()
+    // Refilter even when a quiet lobby has no new PQL snapshot.
+    offGuard=chatGuard.subscribe(()=>{if(lines.length)paintFeed()})
+    offBlocks=chatBlocks.subscribe(()=>{
+      if(active() && current()){paintGames();if(lines.length)paintFeed()}
+    })
     timer=setInterval(tick,1000)
     if(publicOK()) {
       void read()

@@ -54,3 +54,8 @@
 #chat-safety details small {display:block;margin-bottom:6px}
 #chat-safety time {display:block;color:#a6a1c2;font-size:11px}
 #chat-safety details button {min-height:34px;margin-bottom:10px;font-size:12px}
+#chat-safety [hidden] {display:none}
+#chat-safety .chat-sync:not([hidden]),#chat-safety .chat-conflict:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 10px;border-radius:9px;background:#15142a}
+#chat-safety .chat-sync strong {flex:1 1 115px;overflow-wrap:anywhere;font-size:12px;color:#72e6d1}
+#chat-safety .chat-sync:is([data-phase=locked],[data-phase=error]) strong,#chat-safety .chat-conflict small {color:#ffcf83}
+#chat-safety :is(.chat-sync,.chat-conflict) button {font-size:12px;padding:6px 10px}
