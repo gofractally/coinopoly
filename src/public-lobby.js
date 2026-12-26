@@ -3,6 +3,8 @@ import {random} from './receipts.js'
 
 // A room reference addresses the host. It confers no authority to play,
 // transfer funds, auto-join or choose a network.
+const listingSeconds=60*60
+const privateRoomSeconds=5*60
 const codePattern=/^[0-9a-f]{12}$/
 export function roomRef(value,home) {
   let raw=String(value).trim()
@@ -119,7 +121,11 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     if(!active() || !current() || !Array.isArray(data?.games) || !Array.isArray(data?.messages))return
     const prev=games.find(g=>g.host===me)?.code
     games=data.games.filter(g=>g && validAccount(g.host) && codePattern.test(g.code) && [2,3,4].includes(g.seats) && Number(g.expiresIn)>0)
-      .map(g=>({...g,until:Date.now()+1000*Math.min(300,Number(g.expiresIn))}))
+      .map(g=>({...g,until:Date.now()+1000*Math.min(listingSeconds,Number(g.expiresIn))}))
+    if(table?.listed) {
+      const own=games.find(g=>g.host===me && g.code===table.code)
+      if(own) table.until=Math.min(table.until,own.until)
+    }
     source=''
     paintGames()
     if(!table && prev!==games.find(g=>g.host===me)?.code)paintHost()
@@ -214,13 +220,13 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     if(action==='create'||action==='recover'){
       const own=action==='recover'&&games.find(g=>g.host===me && remaining(g.until))
       if(action==='recover'&&!own)throw Error('The room has expired.')
-      table=own?{...own,listed:true}:{code:random().slice(0,12),seats:Number($('#room-seats').value),until:Date.now()+300000,listed:false}
+      table=own?{...own,listed:true}:{code:random().slice(0,12),seats:Number($('#room-seats').value),until:Date.now()+privateRoomSeconds*1000,listed:false}
       paintHost()
     } else if(action==='list'){
       const t=table
       await write(()=>wallet.listGame(t.code,t.seats))
       t.listed=true
-      t.until=Date.now()+300000
+      t.until=games.find(g=>g.host===me && g.code===t.code)?.until ?? Date.now()+listingSeconds*1000
       paintHost()
     } else if(action==='close'||action==='unlist') {
       await unlist()
@@ -268,7 +274,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status"></small></div>'+
       '<div id="hall-feed" role="log" aria-label="Public chat" aria-live="polite"></div>'+
       '<div class="hall-row"><input id="hall-message" aria-label="Public message" placeholder="Message everyone…" maxlength="240" autocomplete="off" '+(!publicOK()?'disabled':'')+'>'+button('post','Post',!publicOK())+'</div>'+
-      '<small>Posts and public listings are on-chain transactions visible to everyone. A listing lasts five minutes. The chain retains history. Keep private details in table chat.</small></section></div>'+
+      '<small>Posts and public listings are on-chain transactions visible to everyone. Listings last up to one hour. The chain retains history. Keep private details in table chat.</small></section></div>'+
       '<input hidden id="room-copy" aria-label="Copy invite" readonly><div id="room-notice" role="status"></div>'+
       button('manual','Manual connection options')+'</div>')
     root=document.getElementById('public-hall')

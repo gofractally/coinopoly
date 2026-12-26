@@ -247,7 +247,7 @@ pub mod service {
         now.checked_add(WINDOW)
             .unwrap_or_else(|| abort_message("Time out of range"))
     }
-    /// Advertise a practice table for five minutes. Zero seats and an empty
+    /// Advertise a practice table for up to one hour. Zero seats and an empty
     /// code withdraw your own listing. This action has no escrow authority.
     #[action]
     fn listGame(code: String, seats: u8) {

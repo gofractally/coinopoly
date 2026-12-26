@@ -10,7 +10,7 @@ interface! {
         fn lobby() -> String;
         /// Publish one line as the signed-in account.
         fn post_lobby(text: String) -> String;
-        /// List a practice game for five minutes, or withdraw with ("", 0).
+        /// List a practice game for up to one hour, or withdraw with ("", 0).
         fn list_game(code: String, seats: u8) -> String;
         /// Optional advice for a local practice opponent. No escrow privilege.
         fn ai_status() -> String;
