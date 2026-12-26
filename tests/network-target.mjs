@@ -39,7 +39,7 @@ try {
   for (const [method, args] of [
     ['work_round', { window: 0 }],
     ['enroll', { ...terms, token: 0, ante: '100000', rounds: 1 }],
-    ['accept_cpl', {}],
+    ['accept_oply', {}],
   ])
     await assert.rejects(
       lab.call('alice', method, args),

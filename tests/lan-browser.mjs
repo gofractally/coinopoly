@@ -13,7 +13,7 @@ const server = http.createServer(async (req, res) => {
   )
     return res.end('<!doctype html><title>Local match</title>')
   res.setHeader('content-type', 'application/javascript')
-  res.end(await readFile(new URL('../src' + req.url, import.meta.url)))
+  res.end(await readFile(new URL((['/network.js', '/invitation-codec.js'].includes(req.url) ? '../src' : '../src') + req.url, import.meta.url)))
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const browser = await chromium.launch({ channel: 'chrome', headless: true })

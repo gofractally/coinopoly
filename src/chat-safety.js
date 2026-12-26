@@ -95,7 +95,7 @@ export function chatProblem(text) {
   if (crude.test(normal) || crude.test(masked) || suggestive.test(plain) ||
       /\b(?:f[*#]+(?:ck|k)?|s[h*][*#]+t?|b[*#]+ch|a[*#]{2,})(?![a-z])|🍆(?:💦|🍑)|🍑(?:💦|🍆)/u.test(normal)) return language
   // Keep explicit game prices distinct from phone numbers.
-  const nonPrices = normal.replace(/\b\d+(?:\.\d+)?\s*(?:psi|cpl|btc|eth|credits?|shares?)\b/g, '')
+  const nonPrices = normal.replace(/\b\d+(?:\.\d+)?\s*(?:psi|oply|cpl|btc|eth|credits?|shares?)\b/g, '')
   if (solicitations.test(normal) || contacts.some(rule => rule.test(plain)) ||
       /(?:^|[^a-z\d])(?:\+?\d[ ().-]*){9,14}\d(?![a-z\d])|\b\d{3}[-. ]\d{4}\b/.test(nonPrices)) return personal
   if (brands.test(normal) || brands.test(masked) || promotionsWithGaps.test(normal) || promotions.some(rule => rule.test(plain))) return products

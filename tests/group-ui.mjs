@@ -63,7 +63,7 @@ try {
         if (
           payment === 'earn' &&
           msg.includes('test token #3') &&
-          (msg.includes('Accept CPL') || msg.includes('Receive this CPL in your wallet?'))
+          (msg.includes('Accept OPLY') || msg.includes('Receive this OPLY in your wallet?'))
         )
           return d.accept()
         if (
@@ -177,13 +177,14 @@ try {
   while ((await a.locator('#decision').getAttribute('data-phase')) !== 'over') {
     await advanceTable()
     if (payment === 'earn' && await a.locator('#powerStatus').getByText('Resume').isVisible()) {
-      assert((await a.locator('#powerStatus').innerText()).includes('0/' + users.length))
+      await a.locator('#powerStatus').getByText(new RegExp((users.length-1)+'/'+(users.length**2)+' proofs')).waitFor({timeout:125000})
+      console.log('Verified all other miners while roller was paused')
       await click(a, 'pauseWork', '#powerStatus')
     }
   }
   await all((p) => title(p, 'Game over'))
   for (const p of pages) await click(p, 'agree')
-  await all((p) => title(p, 'Final payouts'))
+  await all((p) => p.getByRole('heading',{name:'Final payouts',exact:true}).waitFor({timeout:125000}))
   const values = await all((p) => p.locator('dialog .payout b').allTextContents())
   for (const v of values) assert.deepEqual(v, values[0])
   const total = values[0].reduce((sum, x) => sum + Number(x.replaceAll(',', '')), 0)
@@ -195,7 +196,7 @@ try {
       await p
         .getByText(
           payment === 'earn'
-            ? 'Your test CPL payout has been claimed.'
+            ? 'Your test OPLY payout has been claimed.'
             : 'Your test payout has been claimed.',
           { exact: true },
         )
@@ -220,6 +221,12 @@ try {
   assert.deepEqual(data.meta.introduction.accounts, users)
   assert.deepEqual(data.meta.pieces, [5, 6, 1, 2].slice(0, users.length))
   assert.equal(data.proof.signatures.length, users.length)
+  if (payment==='earn') {
+    assert.equal(data.meta.allSeatBits,13)
+    assert.equal(data.completion.nonces.length,users.length**2)
+    assert.equal(data.completion.rolls.length,users.length)
+    assert.equal(data.completion.windows.length,users.length**2)
+  }
   assert(!proof.includes('saving up for Bitcoin') && !proof.includes('a=fingerprint'))
   if (dir) await file.saveAs(join(dir, 'group.json'))
   await click(a, 'verify')

@@ -201,7 +201,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
   }
   function tick(){
     if(!active())return dispose()
-    if(!current() && me) { release(); status('The active account changed. Reopen Cryptopoly.'); return dispose() }
+    if(!current() && me) { release(); status('The active account changed. Reopen Coinopoly.'); return dispose() }
     stakes?.tick()
     if(table && !writing && remaining(table.until)===0){
       release()
@@ -289,7 +289,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     else if(action==='share') {
       const url=link()
       if(navigator.share) {
-        try {await navigator.share({title:'Join my Cryptopoly table',text:'Cryptopoly · '+ownRef(),url});return}
+        try {await navigator.share({title:'Join my Coinopoly table',text:'Coinopoly · '+ownRef(),url});return}
         catch(e){if(e.name==='AbortError')return}
       }
       return copy(url)

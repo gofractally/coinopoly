@@ -9,7 +9,7 @@ const sdk=process.argv[2]
 const files=new Map()
 for (const f of ['table','mesh','invitations','invitation-codec','protocol','receipts','engine','bot-history','share-prices','events','market','network',
   'chat-guard','chat-safety','chat-review','chat-blocks','chat-moderation'])
-  files.set('/'+f+'.js',await readFile(new URL('../src/'+f+'.js',import.meta.url)))
+  files.set('/'+f+'.js',await readFile(new URL((['network','invitation-codec'].includes(f)?'../src/':'../src/')+f+'.js',import.meta.url)))
 for (const name of ['peer-preview.mjs','peer-codec.mjs']) files.set('/'+name,await readFile(join(sdk,name)))
 files.set('/schema',await readFile(new URL('../ui/message-schema',import.meta.url)))
 const server=http.createServer((req,res)=>{
@@ -134,8 +134,9 @@ try {
         }
         const post=c=>{
           check(c.session===room.session && c.signatures.length===n,'invalid certificate')
-          if (earn) check(c.nonces.length===count && c.rolls.every((h,i)=>jobs[i]?.hash===h &&
-            jobs[i].round.window===c.windows[i]),'missing roll')
+          if (earn) check(c.nonces.length===count*n && c.nonces.every((nonce,k)=>
+            jobs[k]?.hash===c.rolls[Math.floor(k/n)] && jobs[k].account===String(500+k%n) &&
+            jobs[k].round.window===c.windows[k] && nonce===String(100+k)),'missing seat proof')
           posted++
           Object.assign(room,{status:'settled',hash:c.hash,balances:c.balances,payouts:calculatePayouts(room.ante,c.balances)})
         }
@@ -162,7 +163,7 @@ try {
             room.payouts=calculatePayouts(room.ante,room.balances,room.accounts.map((_,j)=>!!(room.responded&(1<<j))))
           },
           attest:async c=>{check(earn,'unexpected award');post(c)},
-          acceptCpl:async()=>{confirmed++},
+          acceptOply:async()=>{confirmed++},
           claim:async()=>{room.claimed|=1<<i}
         })
       }
@@ -171,17 +172,22 @@ try {
           onChange(s,event){if(event==='error') faults.push(s.status)},
           createPower:()=>({
             queue(job) {
-              check(job.index%n===i && job.account===String(500+i) &&
+              check(job.round.target===13 && job.account===String(500+i) &&
                 job.round.window>=2 && job.round.window<=Math.floor(now/420),'wrong job')
-              jobs[job.index]=job
+              const k=job.index*n+i
+              check(!jobs[k],"duplicate seat job")
+              jobs[k]=job
               queued++
               if (mode==='fail') throw Error('worker failed')
-              return new Promise(resolve=>delayed.push(()=>resolve(String(100+job.index))))
+              return new Promise(resolve=>delayed.push(()=>resolve(String(100+k))))
             },
             stop(){}
           }),
-          verifyPower:async job=>mode!=='invalid' && job.nonce===String(100+job.index) &&
-            jobs[job.index].hash===job.hash && jobs[job.index].account===job.account
+          verifyPower:async job=>{
+            const k=job.index*n+Number(job.account)-500
+            return mode!=='invalid' && job.nonce===String(100+k) &&
+              jobs[k].hash===job.hash && jobs[k].account===job.account
+          }
         }})
       if (n===2) {
         guests.length=0
@@ -253,9 +259,9 @@ try {
           }
         }
         if (mode==='last') {
-          await wait(()=>queued===count)
+          await wait(()=>queued===count*n)
           delayed.forEach(fn=>fn())
-          await wait(()=>players.every(s=>s.work.verified===n))
+          await wait(()=>players.every(s=>s.work.verified===count*n))
           check(players.every(s=>s.state.phase!=='over'),'mistook rolls for a completed game')
         } else check(players.every(s=>s.state.phase==='over'),'match did not finish')
       }
@@ -263,7 +269,7 @@ try {
       await wait(()=>players.every(s=>s.finished))
       check(signed(),'different final states')
       if (mode==='earn' || mode==='invalid') {
-        check(queued===count && !posted && players.every(s=>s.work.status==='finishing'),'work blocked moves')
+        check(queued===count*n && !posted && players.every(s=>s.work.status==='finishing'),'work blocked moves')
         delayed.reverse().forEach(fn=>fn())
       }
       if (mode==='earn' || paid) {
@@ -271,13 +277,13 @@ try {
         check(posted===1,'posted more than once')
         if (earn) {
           await wait(()=>players.every(s=>s.export().completion))
-          check(players.every(s=>s.work.status==='settled' && s.work.verified===count && s.work.mine===rounds),'bad proof count')
+          check(players.every(s=>s.work.status==='settled' && s.work.verified===count*n && s.work.mine===count),'bad proof count')
           const altered=players[0].export()
           altered.completion.nonces[0]='1234'
           await verifyProof(altered).then(()=>{throw Error('modified completion accepted')},()=>{})
         }
         for (const s of players) if (Number(s.payoutUnits[s.me])) await s.claim()
-        check(!earn || confirmed>0,'CPL acceptance omitted')
+        check(!earn || confirmed>0,'OPLY acceptance omitted')
       } else if (earn) {
         await wait(()=>players.every(s=>s.work.status==='ineligible'))
         check(!posted,'ineligible match paid')

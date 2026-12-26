@@ -47,16 +47,17 @@ const methods = new Set([
   'resolve',
   'token',
   'tokens',
-  'cpl',
-  'accept_cpl',
+  'oply',
+  'accept_oply',
+  'faucet_oply',
   'enroll',
   'attest',
   'work_round',
   'prove',
   'award',
-  'collect_cpl',
-  'send_cpl',
-  'cpl_inbox',
+  'collect_oply',
+  'send_oply',
+  'oply_inbox',
   'leaderboard',
   'lobby',
   'post_lobby',
@@ -168,14 +169,14 @@ function bridge(makePeer) {
           let question
           if (a.what === 'balances') {
             question =
-              'Allow Cryptopoly to read your balances, pending transfers and accepted or rejected tokens on this device?'
+              'Allow Coinopoly to read your balances, pending transfers and accepted or rejected tokens on this device?'
           } else if (a.what === 'accept') {
             question =
-              'Accept CPL (test token #' +
+              'Accept OPLY (test token #' +
               a.token +
               ') in @' +
               a.user +
-              '’s wallet?\nCPL totals are public. The issuer @cryptopoly can see and restrict transfers, recall, freeze or cancel this game token. Transfers to @ex are blocked.'
+              '’s wallet?\nRanked results are public. The issuer @cryptopoly can see and restrict transfers, recall, freeze or cancel this game token. Transfers to @ex are blocked.'
           } else if (a.what === 'payment') {
             const incoming = a.from.trustee === 'cryptopoly' && a.to.beneficiary === a.user
             const account = (who) =>
@@ -194,7 +195,7 @@ function bridge(makePeer) {
               method === 'join' || method === 'stake_seat'
                 ? 'Approve this one-time ante?'
                 : incoming
-                  ? 'Receive this CPL in your wallet?'
+                  ? 'Receive this OPLY in your wallet?'
                   : 'Approve this one-time transfer?',
             ].join('\n')
           } else throw Error('Unexpected test Wallet approval.')
@@ -319,6 +320,12 @@ const server = createServer(async (req, res) => {
     req.headers['sec-fetch-site'] === 'same-origin'
   )
     return attachStream(req.url.split('/')[1], res)
+  // Test accounts have no public photo. Keep the local avatar without a network proxy.
+  if (req.url === '/proxy/profiles/graphql' && req.method === 'POST' &&
+      req.headers['sec-fetch-site'] === 'same-origin') {
+    req.resume()
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"data":{"avatar":""}}')
+  }
   if (req.method === 'GET' && assets.has(req.url)) {
     const [type, data] = assets.get(req.url)
     res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(data)

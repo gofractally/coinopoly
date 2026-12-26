@@ -1,6 +1,8 @@
 // The standalone build never registers a Home plugin. Registration alone
 // opens no connection and spends no calls.
 import { founders } from './founders.js'
+import { boardFor, sharesOf, setsFor, buildThreshold, marketShares } from './engine.js'
+import { chatProblem } from './chat-safety.js'
 import { encodeMoves, strategyFromClient } from './ai-client.js'
 
 // The Mac model has a small context. Empty holdings can be represented by
@@ -275,5 +277,71 @@ async function modelText(plugin, selected, method, fields, signal) {
     clearTimeout(timer)
     signal?.removeEventListener('abort', cancel)
     cancelJob()
+  }
+}
+
+// An optional local chat adapter is independent of the Home strategy and
+// review grants. Bind the exact adapter for this table, never look up a
+// substitute provider after the player opts in.
+export function localChatModel() {
+  const model=globalThis.coinopolyChat
+  if (typeof model?.ask==='function') return model
+}
+const aliases=['Nova','Atlas','Echo']
+function chatBoard(state, nick, seat, me) {
+  const tiles=boardFor(state)
+  const players=state.players.map((player,i)=>{
+    const label=i===me?'You (human)':i===seat?nick+' (your seat)':'Seat '+(i+1)
+    return label+' · '+(player.out?'out':player.balance+' credits at '+tiles[player.position].name)
+  })
+  // Only public numeric values and fixed board labels. Never forward
+  // account names, prior messages, the game log, seeds or the state object.
+  const rows=[
+    'Your fictional game nickname is '+nick+'. Use no names or name prefixes in your reply. Do not present yourself as a real person.',
+    'Only discuss this board. Do not claim a move, trade or payment was made by chat. Use one short plain line of at most 180 characters.',
+    'Round '+state.round+(state.maxRounds?' of '+state.maxRounds:'')+', '+state.phase+', seat '+(state.actor+1)+' acting.',
+    ...players.map((line,i)=>(i+1)+' '+line),
+    'Build with at least '+buildThreshold(state)+' shares in every unmortgaged member of a color. Each asset has 100 shares.',
+    'Listings show name, list price, color, holdings (seat=shares), market shares and stakes.',
+  ]
+  const sets=setsFor(state)
+  for (const place of tiles) {
+    if (!place.price) continue
+    const id=place.id, asset=state.tiles[id]
+    const pieces=state.players.flatMap((_,i)=>{
+      const held=sharesOf(state,id,i)
+      return held?[i+1+'='+held]:[]
+    })
+    const pool=marketShares(state,id)
+    rows.push([place.name,place.price,sets[place.group]?.name || place.kind,
+      pieces.join(',') || 'unclaimed',pool?'pool '+pool:'',asset.level?'stakes '+asset.level:'',
+      asset.mortgaged?'mortgaged':''].filter(Boolean).join(' '))
+  }
+  return rows.join('\n').slice(0,3200)
+}
+
+export async function localBanter(model,{consent,text,seat,profile,state,me},signal) {
+  const nick=profile?.nick
+  if (consent!==true || !model || model!==localChatModel() || !Number.isInteger(me) ||
+      !Number.isInteger(seat) || seat===me || !state?.players?.[me] || !state.players[seat] ||
+      !founders.some(f=>f.nick===nick) || typeof text!=='string' || text.length>240 || chatProblem(text))
+    throw Error('Local AI chat unavailable')
+  signal?.throwIfAborted()
+  const payload={seat:aliases[seat>me?seat-1:seat],context:chatBoard(state,nick,seat,me),
+    messages:[{speaker:'You',text}]}
+  const job=new AbortController()
+  const cancel=()=>job.abort()
+  signal?.addEventListener('abort',cancel,{once:true})
+  const timeout=setTimeout(cancel,30000)
+  try {
+    const stop=new Promise((_,reject)=>job.signal.addEventListener('abort',()=>reject(Error('Cancelled')),{once:true}))
+    const line=await Promise.race([model.ask(payload,job.signal),stop])
+    if (model!==localChatModel() || typeof line!=='string' || line.length>240 ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>{}`]|\b(Nova|Atlas|Echo)\b/iu.test(line) || chatProblem(line))
+      throw Error('Expected one short local AI reply')
+    return line.trim()
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort',cancel)
   }
 }

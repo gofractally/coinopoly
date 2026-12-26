@@ -1,20 +1,20 @@
 ## Test play only
 
-Game credits, properties, nodes and shares have no value outside the game. This build has not been audited for live use. Never send real assets to Cryptopoly.
+Game credits, properties, nodes and shares have no value outside the game. This build has not been audited for live use. Never send real assets to Coinopoly.
 
 ## Wallet choices
 
-Practice is unlimited. Free PoWeR Play games require 2–4 accounts, CPU work and signed completion proofs for every scheduled roll. The reward pool is 1,000.00 CPL per seat, divided by final balances. Only completed, verified games qualify. You can pause or stop at any time. Ending early, missing work or losing a required signature can void rewards for everyone. The test worker targets about 22% of a single CPU core during search. Device performance, power consumption and heat can vary. This build mines no real PSI.
+Practice is unlimited. All tokens on this disposable test ledger have no cash value. Closing or resetting the ledger erases its balances, scores and games. Wallet games require explicit payments and are unranked. Check the account, token ID, issuer and amount at each approval. Balance access can expose wallet balances, pending transfers and token acceptance preferences. An approved payment can complete after you disconnect.
 
-The sandbox issues **cryptopoly.cpl** from **@cryptopoly**. Transfer CPL to another test account or choose another eligible test token. All test tokens have no cash value. Closing or resetting the test ledger erases its balances and games.
+The test token `cryptopoly.oply` is issued by @cryptopoly. Mint 1,000.00 OPLY to your inbox on demand, without payment or work. Collection and sending are separate actions. The native issuer can see transfers and retains the issuer controls required for a transfer hook, including recall, freeze and cancellation. OPLY cannot be sent to @ex or to addresses held by @ex.
 
-**CPL totals are public.** The leaderboard identifies beneficiaries and includes pending transfers. The game pot is excluded. The issuer can see all CPL transfers and retains the token controls required by the native issuer hook, including recall, freeze and cancellation. CPL cannot be sent to @ex or to addresses held by @ex.
+**Ranked games require explicit consent to CPU use.** Two to four accounts must each provide a proof for every scheduled roll and sign the same completion. The verified result divides 1,000.00 OPLY per seat according to final cash. Each account’s cumulative result adds its allocation minus 1,000.00, including losses. The score and number of games are public. Claiming, minting and transferring tokens have no effect on the result.
 
-Optional Wallet access lets Cryptopoly read balances, pending transfers and token acceptance settings. Each payment requires separate approval. Check the account, token ID, issuer and amount. An approved payment can complete after you disconnect.
+A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI.
 
 ## Offline practice
 
-Cryptopoly looks up the public Profiles pictures of your active Home account and verified opponents. It saves a thumbnail of your own picture per account for offline play. Clearing site data removes it. Other players’ thumbnails stay in memory for the table. Missing pictures use robots generated on the device. The app sends no pictures in game messages, signed proofs or AI requests.
+Coinopoly looks up the public Profiles pictures of your active Home account and verified opponents. It saves a thumbnail of your own picture per account for offline play. Clearing site data removes it. Other players’ thumbnails stay in memory for the table. Missing pictures use robots generated on the device. The app sends no pictures in game messages, signed proofs or AI requests.
 
 Home remembers successful login names and confirmed role paths for offline display. Only the selected name goes to the practice frame. The browser stores game files and one practice match per effective account, including its local game keys and roll seeds. Anyone sharing that browser profile may see those names and games. Local network games use unverified nicknames and simulated balances, with no transactions, mining or rewards. Starting a new solo match replaces the save. Finishing or settling clears it. Removing site data also removes your offline copy and progress. Practice tokens have no redemption value.
 

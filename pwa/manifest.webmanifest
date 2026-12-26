@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Cryptopoly",
-  "short_name": "Cryptopoly",
+  "name": "Coinopoly",
+  "short_name": "Coinopoly",
   "description": "Buy networks, build validator hubs and trade shares with up to three computer opponents. Play offline on this device.",
   "lang": "en",
   "start_url": "./",

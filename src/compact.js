@@ -1,7 +1,7 @@
 // Clipboard/file transport only. CP1 and CPLAN1 remain the protocol formats.
 // Version 2 carries the original JSON bytes in a zlib stream with URL-safe
 // base64. Never normalize the SDP, credentials, or signed fields.
-const invalid = 'Paste a complete Cryptopoly invite or answer.'
+const invalid = 'Paste a complete Coinopoly invite or answer.'
 const maxLength = 64000
 // Both legacy prefixes leave room for at most 15,998 base64 quartets.
 const maxBytes = 15998 * 3

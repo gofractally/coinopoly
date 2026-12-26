@@ -145,19 +145,22 @@ const ping = (table,nonce) => encoder.encode(['cryptopoly/ping/v1',table,nonce].
 export const signPing = (key,table,nonce) => signBytes(key,ping(table,nonce))
 export const checkPing = (key,table,nonce,sig) => checkBytes(key,ping(table,nonce),sig)
 
-// A normal exit signature can also mean an early cash-out. Only sign this
-// additional message after the scheduled final turn and every roll proof.
-function completedBytes(c, rounds) {
+export const RANKED_BITS=13
+function completedBytes(c, rounds, archived=false) {
   const count=c.balances.length*rounds
+  const proofs=archived ? count : count*c.balances.length
   check(Number.isInteger(rounds) && rounds>=1 && rounds<=32 && hex32(c.session) && hex32(c.hash) &&
     Array.isArray(c.balances) && c.balances.length>=2 && c.balances.length<=4 &&
     Array.from(c.balances).every(v=>Number.isSafeInteger(v) && v>=0) &&
-    [c.rolls,c.windows,c.nonces].every(a=>Array.isArray(a) && a.length===count) &&
+    Array.isArray(c.rolls) && c.rolls.length===count &&
+    [c.windows,c.nonces].every(a=>Array.isArray(a) && a.length===proofs) &&
     Array.from(c.rolls).every(hex32) && new Set(c.rolls).size===count &&
     Array.from(c.windows).every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff) &&
     Array.from(c.nonces).every(n=>typeof n==='string' && /^(0|[1-9][0-9]{0,19})$/.test(n) && BigInt(n)<=U64),
     'Invalid game completion certificate')
-  return encoder.encode(['cryptopoly/completed/v1',c.session,rounds,c.hash,c.balances.join(','),
+  const header=archived ? ['cryptopoly/completed/v1',c.session,rounds] :
+    ['cryptopoly/completed/v2',c.session,rounds,RANKED_BITS]
+  return encoder.encode([...header,c.hash,c.balances.join(','),
     c.rolls.join(','),c.windows.join(','),c.nonces.join(',')].join('|'))
 }
 export const signCompletion = async (key,c,rounds) => signBytes(key,completedBytes(c,rounds))
@@ -215,8 +218,11 @@ export async function initial(meta) {
   // The digest identifies the assets. New opening-roll games also sign their
   // circuit in state, keeping the permanent tile IDs independent of position.
   check(meta.openingRoll===undefined || typeof meta.openingRoll==='boolean','Invalid opening rules')
-  const state = (preset ? createIpoGame : createGame)(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true})
-  const boardHash = meta.openingRoll
+  const ranked=Object.hasOwn(meta,'allSeatBits')
+  if(ranked) check(meta.allSeatBits===RANKED_BITS && meta.earn===true && token==='OPLY',
+    'Invalid ranked proof schedule')
+  const state = (preset ? createIpoGame : createGame)(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true,ranked})
+  const boardHash = meta.openingRoll || ranked
     ? await boardDigest(BOARD_VERSION,boardFor(state),setsFor(state))
     : await boardDigest(originalVersion,HISTORICAL_BOARD,GROUPS)
   const data = { boardHash, pieces:[...pieces], state, heads:terms.commitments, rolls:0, diceHash:session, token, ante }
@@ -245,9 +251,10 @@ export async function initial(meta) {
     data.introduction=intro
   }
   if(terms.token===0 || Object.hasOwn(meta,'earn')){
-    check(maxRounds>0 && !meta.openingRoll && terms.token===0 && meta.earn===true && token==='CPL' && ante===100000 &&
+    check(maxRounds>0 && !meta.openingRoll && terms.token===0 && meta.earn===true && (ranked || token==='CPL') && ante===100000 &&
       !!data.introduction && !data.asset && !preset, 'Rewards require a free named match')
     data.earn=true
+    if (ranked) data.allSeatBits=RANKED_BITS
   }
   if (preset) Object.assign(data,{mode:meta.mode,preset:meta.preset})
   return { data, action:null, reveals:[], proof:await receipt(session,0,null,data,null,false) }
@@ -286,6 +293,7 @@ export async function advance(current, input, reveals=[]) {
 // Reconstruct only released openings. No order, prices or rule switches
 // proposed by a peer or stored in unsigned metadata are used here.
 async function priorOpenings(data) {
+  if (data.allSeatBits) return []
   if (data.openingRoll) {
     const boardHash=await boardDigest(originalVersion,BOARD,GROUPS)
     // Rebuild the old game, including the IPO preset's original prices,
@@ -349,7 +357,8 @@ export async function replay(bundle, expectedSession, {history=false}={}) {
       'Completion does not match the signed game')
     // Replay checks transcript coverage and both attestations. The issuing
     // service separately verifies each work ticket against its ledger window.
-    await Promise.all(keys.map((key,i)=>checkCompletion(key,c,rounds,c.signatures[i])))
+    const bytes=completedBytes(c,rounds,!current.data.allSeatBits)
+    await Promise.all(keys.map((key,i)=>checkBytes(key,bytes,c.signatures[i])))
   }
   return current
 }

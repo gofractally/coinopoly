@@ -49,7 +49,7 @@ function click(a, p = 1) {
   node.start(t)
   ping(620 + Math.random() * 170, 94, 0.058, p * 0.44, a, 'triangle')
 }
-export function sound(id, impacts = [], speed = 1) {
+export function sound(id, impacts, speed = 1) {
   if (!enabled || !ctx) return
   if (id === 'launch') {
     const t = ctx.currentTime
@@ -71,8 +71,12 @@ export function sound(id, impacts = [], speed = 1) {
     source.start(t)
     ping(74, 240, 1.25, 0.3, 0.04, 'triangle')
   } else if (id === 'dice') {
-    click(0, .52)
-    if (speed > .2) for (const hit of impacts) click(hit.time * speed, hit.power)
+    if (!impacts) {
+      ;[0.015, 0.08, 0.325, 0.36, 0.555, 0.6, 0.72, 0.77, 0.84, 0.885, 0.93].forEach((d,i) => click(d, 1.55 - i * 0.124))
+    } else {
+      click(0, .52)
+      if (speed > .2) for (const hit of impacts) click(hit.time * speed, hit.power)
+    }
   } else if (id === 'land') ping(220, 75, 0.19, 0.4)
   else if (id === 'jump') ping(450, 690, 0.09, 0.15)
   else if (id === 'buy') {

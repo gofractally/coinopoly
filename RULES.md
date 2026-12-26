@@ -1,9 +1,8 @@
-# How to play Cryptopoly
+# How to play Coinopoly
 
 **Portfolio** shows your investments alongside **Shares**, where ownership pies show how many shares each player and the bank’s pool hold. Look for the **80%** indicator to see which holdings meet the building threshold. After you roll, **Trade** opens the offer editor, **Buy / sell** lists market quotes, player offers and bank options, **Stake** shows construction choices and **ICO** lets you auction your shares. Other players can see that you’re preparing a trade. Your draft stays private.
 
 Roll manually or wait seven seconds for an automatic roll. Clicking or typing restarts the roll timer, and opening a dialog pauses it. This includes opening rolls and tiebreaks. **End turn** and **Take extra turn** have their own seven-second countdown. A dialog freezes the remaining time and a signed change starts a fresh countdown. Automatic actions use the same signatures as manual ones and require no extra ledger transaction.
-
 
 Each seat starts at **Block Reward** with **1,000 credits**. Choose a game length when you create the table.
 
@@ -14,12 +13,12 @@ The game credits track the match. The ante and settlement token are separate ter
 
 ## Turn order and play
 
-Modern tables begin with **opening rolls**. Each player rolls two dice without moving a piece. The highest total goes first. Tied players reroll within their group until all positions are resolved. The opening order governs play, and seat IDs, pieces and share ledgers stay the same. A round ends once the last active player finishes all of their rolls.
+Unranked tables begin with **opening rolls**. Each player rolls two dice without moving a piece. The highest total goes first. Tied players reroll within their group until all positions are resolved. Ranked games skip opening rolls and use fixed seat order with one roll per seat each round. In all games, seat IDs, pieces and share ledgers stay the same. A round ends once the last active player finishes all of their rolls.
 
 1. **Roll first.** Every device verifies the pair before your piece moves clockwise. The animation cannot change the result. Passing or landing on Block Reward mines a block worth up to 45 credits.
 2. **Resolve the space.** Buy at list price or open an auction. A network purchase gives you 80 of its 100 shares. Exchanges and mining pools are sold whole. Visiting a network costs its rent less your own dividend.
 3. **Manage assets** during the purchase decision or before ending the turn. You have up to eight portfolio moves per turn. Sending a turn-based offer uses one even if the recipient declines. You can chat before rolling. Trades, purchases, building and other economic moves must wait for the signed roll.
-4. **End your turn** when you’re done. On a modern table, doubles give you another turn after you resolve the space. Three consecutive doubles trigger **Double Spend Attack** and send you directly to Cold Storage before movement or a payout. Entering Cold Storage cancels an extra roll.
+4. **End your turn** when you’re done. In an unranked game, doubles give you another turn after you resolve the space. Three consecutive doubles trigger **Double Spend Attack** and send you directly to Cold Storage before movement or a payout. Entering Cold Storage cancels an extra roll.
 
 ### Table chat, pause and clocks
 
@@ -72,7 +71,9 @@ Every stake adds 20% of its cost to that network’s trading pool. The operator 
 
 **IPO.** Buying a network from the bank at list price or winning its auction is the initial public offering. You receive 80 shares and become the operator. The bank reserves one quarter of the actual sale price as cash in a new market with 20 shares. Every network has its own pool.
 
-**Instant trades.** The automated market maker uses a constant-product formula. Let `Q` be credits in the pool, `M` the number of pooled shares and `n` your lot size. The spot price is `Q / M`. Buying costs `ceil(Q × n / (M − n))` credits. Selling pays `floor(Q × n / (M + n))`. Each trade leaves at least one share in the pool and at least one with players. Zero-credit trades are unavailable. Check the whole-lot quote. Larger orders move the price more, so multiplying the spot price by your quantity can understate what you’ll pay.
+**Pool controls.** Choose Buy from pool or Sell to pool. Each Buy adds one share to your draft and each Sell subtracts one. At zero there is no order. Keep tapping to reverse direction if eligible. You can also type a whole quantity, drag the slider or use Max. Review the total, cash after trading, price impact and any loss of building rights. Only **Send** submits the displayed trade. On the board, the inner bar shows each seat’s share in its color and the pool’s share in gray.
+
+**Pool prices.** The automated market maker uses a constant-product formula. Let `Q` be credits in the pool, `M` the number of pooled shares and `n` your lot size. The spot price is `Q / M`. Buying costs `ceil(Q × n / (M − n))` credits. Selling pays `floor(Q × n / (M + n))`. Each trade leaves at least one share in the pool and at least one with players. Zero-credit trades are unavailable. Check the whole-lot quote. Larger orders move the price more, so multiplying the spot price by your quantity can understate what you’ll pay.
 
 **A Hive example.** Hive sells for 90. Its pool opens with 22.5 credits and 20 shares, or 1.125 credits per share. Assume no intervening trades.
 
@@ -105,7 +106,7 @@ Press `/` during play or enter `/help` in chat. The command list includes move s
 
 **Trading.** Offer a package of cash, wholly owned assets and listed share lots. Both sides must contribute something. A listed lot can contain any whole number of shares the seller owns. The recipient can accept the package as a single transaction, send a counteroffer, or decline. Use **Ask the table for offers** to invite players in turn order. Declining moves to the next eligible player. An acceptance ends the invitations. Every new offer or counter gets **30 seconds**. Expiry declines it. Chat and ordinary turn activity do not reset this deadline.
 
-Trades preserve the listing, nodes and original purchase basis. Mortgaged assets cannot be included. Historical tables retain single-asset offers and share-lot trades.
+Trades preserve the listing, nodes and original purchase basis. Mortgaged assets cannot be included.
 
 **Control.** Operating a network counts toward color-set rent bonuses. The operator keeps control below 80 shares until another player reaches 80 or the operator sells out. In the latter case the largest remaining player holding takes over, with ties going to the lowest seat ID. The bank never operates a network through its pool.
 
@@ -132,19 +133,25 @@ Count only the active holdings of the player who owns the space. For example, la
 
 **Shortfalls.** The game first mortgages eligible assets and then sells eligible holdings. It seeks the smallest amount that covers the shortfall or the largest available if none does. It cannot force a sale of another player’s shares. An uncovered compulsory payment eliminates a player in an elimination game. Payments to the bank keep at least one credit in circulation.
 
-### Historical and reward tables
+## Ranked OPLY
 
-Pre-circuit games retain their signed rules. Buyers start with whole assets. Building requires 100% ownership across the set. A historical IPO requires a node on every network in the set and sells a lot of 1–99 shares. There is no automated market. The 27-network board includes Namecoin, Arbitrum, Polygon, Sui and Stellar. Earlier fixed-round games retain seat order, no doubles bonus, compulsory sales without mortgages and turn-based auctions. These rules also apply to the fixed schedules required by free PoWeR Play.
+**Ranked OPLY · PoWeR Play** is free to enter. Two to four distinct accounts agree to a fixed number of rounds and opt in after WebRTC verification. Seat order is fixed. There are no opening rolls or bonus turns. Each seat independently searches for a proof on every signed roll, including the other players’ rolls. The game can continue while proofs are pending.
+
+Only complete games with a verified proof schedule and every signature count. The ledger divides 1,000.00 OPLY per seat in proportion to closing credits. Your score changes by your allocation minus 1,000.00. For example, a two-player finish of 1,200 and 800 adds +200 and −200 to the respective scores. The public leaderboard shows cumulative net and completed games. Claiming your allocation later does not change your score.
+
+Open **OPLY ranks** to mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
+
+A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. [Mining details](MINING.md) explain how the browser budgets CPU time.
 
 ## Other spaces
 
-**Cold Storage** on space 10 is safe to visit. **SEC** on space 30 and the **Exchange Freeze** and **Lose Keys** cards send you there and lock your validator. An even total unlocks it and moves you immediately. An odd total costs you that move and releases you for the following turn. Only historical rules allow paying 25 before rolling to unlock.
+**Cold Storage** on space 10 is safe to visit. **SEC** on space 30 and the **Exchange Freeze** and **Lose Keys** cards send you there and lock your validator. An even total unlocks it and moves you immediately. An odd total costs you that move and releases you for the following turn.
 
 **The Moon** on space 20 is a safe stop with no fee or payout. **Rocket to the Moon** flies you there directly. The flight skips all intervening spaces and earns no extra Block Reward. You keep any reward earned on the original roll.
 
 ### Chance and Community
 
-Spaces 7, 22 and 36 draw from the same ten **Chance** cards. Spaces 2, 17 and 33 draw from nine **Community** cards. Each draw is derived from the previous and current dice, round, seat and landing space. A card can repeat. On modern tables, about one in ten eligible favorable draws for the first active seat flips to an adverse card, and about one in ten eligible adverse draws for the last active seat flips to a favorable card. Middle seats and Rocket to the Moon are unaffected. The adjustment leaves the signed dice unchanged. Historical Chance has nine cards and no adjustment. Open a deck on the board, browse both in Help or read [the cards and their sources](HISTORY.md).
+Spaces 7, 22 and 36 draw from the same ten **Chance** cards. Spaces 2, 17 and 33 draw from nine **Community** cards. Each draw is derived from the previous and current dice, round, seat and landing space. A card can repeat. About one in ten eligible favorable draws for the first active seat flips to an adverse card, and about one in ten eligible adverse draws for the last active seat flips to a favorable card. Middle seats and Rocket to the Moon are unaffected. The adjustment leaves the signed dice unchanged. Open a deck on the board, browse both in Help or read [the cards and their sources](HISTORY.md).
 
 The bank sets aside credits for trading pools, stake refunds and eligible asset sales. **Block Reward** and ordinary bank payouts use only the surplus and can pay zero. Three special rules apply to cards.
 
@@ -154,29 +161,10 @@ The bank sets aside credits for trading pools, stake refunds and eligible asset 
 
 ## Integrating a strategy
 
-The engine in `src/engine.js` supports two to four seats, elimination (`maxRounds: 0`) and one to 32 fixed rounds. Pass `{ openingRoll: true }` as the third argument to `createGame(names, maxRounds, options)` or `createIpoGame(names, maxRounds, options)` for modern rules. Use `boardFor(state)` to look up persistent tile IDs. Translate between visible positions and IDs with `tileAtSlot(state, slot)` and `boardSlot(state, id)`. Use `setsFor(state)` for the correct version of the color sets. `legalActions(state)` lists available intents. The actor can differ from the turn owner during trade or a historical auction. For live auctions, use `auctionAsk(state)` and `auctionCanBid(state, seat)` to get the exact ask and eligible seats. Use `botAuctionBid(state, seat)` for a local bidder and `botAction(state)` for a local move. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
+The engine in `src/engine.js` supports two to four seats, elimination (`maxRounds: 0`) and one to 32 fixed rounds. Pass `{ openingRoll: true }` as the third argument to `createGame(names, maxRounds, options)` or `createIpoGame(names, maxRounds, options)` for unranked play. Use `boardFor(state)` to look up persistent tile IDs. Translate between visible positions and IDs with `tileAtSlot(state, slot)` and `boardSlot(state, id)`. Use `setsFor(state)` for the correct version of the color sets. `legalActions(state)` lists available intents. The actor can differ from the turn owner during a trade. For live auctions, use `auctionAsk(state)` and `auctionCanBid(state, seat)` to get the exact ask and eligible seats. Use `botAuctionBid(state, seat)` for a local bidder and `botAction(state)` for a local move. The built-in strategy weighs opponents' positions, expected rent, reserve values, remaining rounds and cash needed for future turns. It needs no network or API key.
 
-A different strategy can pick an intent from the same public state and send it through the normal match protocol. The protocol supplies the dice for a roll. Keep secrets and signing keys outside the strategy. `applyAction(state, action)` validates the completed action and returns a fresh state. `ownershipMasks(state)` returns compact bitsets for bank holdings and the assets operated by each seat. On modern tables it includes a mortgage mask. For public networks use `sharesOf(state, id, seat)` for ownership, `canIPO(state, id, seat)` for offering eligibility and `splitShares(state, id, amount)` for per-seat payouts. Bit i maps to space i on the board. Each mask is an exact 40-bit nonnegative integer, including Bitcoin at bit 39. Use `Math.floor(mask / 2 ** i) % 2` to read a bit without JavaScript’s 32-bit truncation.
+A different strategy can pick an intent from the same public state and send it through the normal match protocol. The protocol supplies the dice for a roll. Keep secrets and signing keys outside the strategy. `applyAction(state, action)` validates the completed action and returns a fresh state. `ownershipMasks(state)` returns compact bitsets for bank holdings and the assets operated by each seat. It includes a mortgage mask. For public networks use `sharesOf(state, id, seat)` for ownership, `canIPO(state, id, seat)` for offering eligibility and `splitShares(state, id, amount)` for per-seat payouts. Bit i maps to asset ID i. Use boardSlot for visible positions. Use `Math.floor(mask / 2 ** i) % 2` to read a bit without JavaScript’s 32-bit truncation.
 
 For a network at space `id`, `stakeCost(state, id)` quotes the cost of one additional stake and `unstakeValue(state, id)` quotes one available refund. A zero quote means the network cannot accept or release a stake in its current condition. `totalStaked(state, id)` returns the full principal of every stake on that network. Only legal `stake` and `unstake` actions can change the count during management.
 
-Run the rules checks with `node --test tests/engine.test.mjs` on a current Node.js installation.
-
-### Let a host choose moves
-
-A trusted host can expose `globalThis.cryptopolyStrategy.choose(request, signal)` to use a shared policy. The host receives a copy of the public game state, the public move history when available, and an ordered list of legal moves. It returns the zero-based index of one move, synchronously or by promise. An invalid index, a rejection or a two-second timeout selects the built-in strategy.
-
-```js
-globalThis.cryptopolyStrategy = {
-  async choose({task, state, moves}, signal) {
-    if (task !== 'cryptopoly.move.v1' || signal.aborted) return -1
-    if (state.phase === 'buy' && state.players[state.actor].balance > 500)
-      return moves.findIndex(move => move.type === 'buy')
-    return -1
-  }
-}
-```
-
-Install only trusted host code. The hook runs in the same JavaScript realm as the game. The supplied strategy is local. If you add an external model, keep credentials at its service and send only the public fields it needs.
-
-The optional `node tests/engine-browser.mjs` check requires Chrome and `playwright-core`. It checks the visible pips for every dice pair and clicks every board space in WebGL and Canvas rendering.
+See [computer strategies and model permissions](AI.md) for integration details.

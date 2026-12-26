@@ -53,7 +53,7 @@ async function installProfiles(page, i) {
     }
     if (req.method() === 'GET' && req.url() === base + '/proxy/profiles/avatar/alice')
       return route.fulfill({
-        path: fileURLToPath(new URL('../assets/cpl.png', import.meta.url)),
+        path: fileURLToPath(new URL('../assets/oply.png', import.meta.url)),
         contentType: 'image/png',
       })
     errors.push('Unexpected Profiles request ' + req.url())
@@ -86,8 +86,8 @@ async function checkProfiles(selector) {
   })
 }
 const practice = process.argv.includes('--practice')
-const cpl = process.argv.includes('--earn')
-if (cpl && process.argv.includes('--store'))
+const oply = process.argv.includes('--earn')
+if (oply && process.argv.includes('--store'))
   await both((p) => p.setViewportSize({ width: 1280, height: 800 }))
 // A signed opening roll can change the first seat, and doubles keep the same seat.
 async function advanceTable() {
@@ -116,15 +116,15 @@ try {
     p.on('dialog', async (d) => {
       const msg = d.message()
       if (
-        cpl &&
+        oply &&
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
         msg.includes('test token #3') &&
-        (msg.includes('Accept CPL') || msg.includes('Receive this CPL in your wallet?'))
+        (msg.includes('Accept OPLY') || msg.includes('Receive this OPLY in your wallet?'))
       )
         return d.accept()
       if (
-        cpl &&
+        oply &&
         i === 0 &&
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
@@ -138,7 +138,7 @@ try {
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
         msg.includes(
-          '@' + users[i] + ' pays 2.50 of test token #' + (cpl ? 3 : 2) + ' to @cryptopoly',
+          '@' + users[i] + ' pays 2.50 of test token #' + (oply ? 3 : 2) + ' to @cryptopoly',
         ) &&
         msg.includes('Approve this one-time ante?')
       ) {
@@ -176,21 +176,21 @@ try {
   await click(a, 'mode-account', 'header')
   await a.fill('#opponent', 'bob')
   assert.equal(await a.inputValue('#payment'), 'practice')
-  if (cpl) await a.selectOption('#payment', 'earn')
+  if (oply) await a.selectOption('#payment', 'earn')
   else if (!practice) {
     if ((await a.inputValue('#payment')) !== 'sandbox') await a.selectOption('#payment', 'sandbox')
     await a.selectOption('#token', '2')
     await a.fill('#ante', '2.50')
     await a
       .locator('#assetHint')
-      .filter({ hasText: cpl ? 'Issuer @cryptopoly' : '2 decimal places' })
+      .filter({ hasText: oply ? 'Issuer @cryptopoly' : '2 decimal places' })
       .waitFor()
   } else {
     await a.selectOption('#payment', 'practice')
     await a.fill('#token', 'WAVE')
     await a.fill('#ante', '250')
   }
-  if (!cpl) await a.selectOption('#finish', 'limit')
+  if (!oply) await a.selectOption('#finish', 'limit')
   await a.fill('#rounds', '1')
   await a.locator('dialog [data-do=piece][data-id="4"]').click()
   await snapshot(a, 'host')
@@ -206,7 +206,7 @@ try {
   await both(async (p) => {
     const txt = await p.locator('dialog').innerText()
     assert(txt.includes('@alice') && txt.includes('@bob'))
-    assert(txt.includes(practice ? '250 WAVE' : cpl ? '2,000 CPL' : '2.50 CHIPS'), txt)
+    assert(txt.includes(practice ? '250 WAVE' : oply ? '2,000 OPLY' : '2.50 CHIPS'), txt)
     assert.equal(await p.locator('dialog [data-do=ante]').count(), 0)
     assert.equal(await p.evaluate(() => streams.length), 0)
   })
@@ -269,8 +269,8 @@ try {
     'Bidirectional synthetic audio, mute, leave, chat continuity and approval gates passed.',
     approvals,
   )
-  assert.deepEqual(approvals, practice || cpl ? [] : ['alice', 'bob'])
-  await a.locator('#decision[data-phase=' + (cpl ? 'roll' : 'order') + ']').waitFor()
+  assert.deepEqual(approvals, practice || oply ? [] : ['alice', 'bob'])
+  await a.locator('#decision[data-phase=' + (oply ? 'roll' : 'order') + ']').waitFor()
   while ((await a.locator('#decision').getAttribute('data-phase')) !== 'over') {
     await advanceTable()
   }
@@ -282,7 +282,7 @@ try {
   assert.deepEqual(values[0], values[1])
   assert.equal(
     values[0].reduce((sum, x) => sum + Number(x.replaceAll(',', '')), 0).toFixed(2),
-    cpl ? '2000.00' : practice ? '500.00' : '5.00',
+    oply ? '2000.00' : practice ? '500.00' : '5.00',
   )
   await snapshot(a, 'settled')
   if (!practice)
@@ -290,13 +290,13 @@ try {
       await click(p, 'claim')
       await p
         .getByText(
-          cpl ? 'Your test CPL payout has been claimed.' : 'Your test payout has been claimed.',
+          oply ? 'Your test OPLY payout has been claimed.' : 'Your test payout has been claimed.',
           { exact: true },
         )
         .waitFor()
     }
   await click(a, 'close', '.modal-head')
-  if (cpl) {
+  if (oply) {
     await click(a, 'leaders', 'header')
     await a.locator('#holders .rank-row').last().waitFor()
     await snapshot(a, 'leaders')
@@ -307,24 +307,24 @@ try {
         ),
       )
     const before = await getRank()
-    await a.locator('[data-cpl=transfer]').click()
+    await a.locator('[data-oply=transfer]').click()
     await a.fill('#recipient', '@ex')
     await a.fill('#transferAmount', '1.25')
-    await a.click('#cplSend button')
-    await a.getByText('CPL cannot be sent to @ex.', { exact: true }).waitFor()
+    await a.click('#oplySend button')
+    await a.getByText('OPLY cannot be sent to @ex.', { exact: true }).waitFor()
     assert.deepEqual(await getRank(), before)
     await a.fill('#recipient', '@bob')
-    await a.click('#cplSend button')
-    await a.getByText('1.25 CPL sent to @bob.', { exact: true }).waitFor()
+    await a.click('#oplySend button')
+    await a.getByText('1.25 OPLY sent to @bob.', { exact: true }).waitFor()
     const after = await getRank()
     assert.equal(after.bob, before.bob + 125)
     assert.equal(after.alice, before.alice - 125)
     await click(b, 'close', '.modal-head')
     await click(b, 'leaders', 'header')
-    await b.locator('[data-cpl=collect]').click()
-    await b.getByText('CPL collected into your wallet.', { exact: true }).waitFor()
+    await b.locator('[data-oply=collect]').click()
+    await b.getByText('OPLY collected into your wallet.', { exact: true }).waitFor()
     assert.deepEqual(await getRank(), after)
-    console.log('CPL transfer block, beneficiary ranking and inbox collection passed.')
+    console.log('OPLY transfer block, beneficiary ranking and inbox collection passed.')
 
     await click(a, 'close', '.modal-head')
   }
@@ -340,9 +340,9 @@ try {
       !proof.includes('a=fingerprint'),
   )
   const data = JSON.parse(proof)
-  if (cpl) {
+  if (oply) {
     assert.equal(data.meta.earn, true)
-    assert.equal(data.meta.token, 'CPL')
+    assert.equal(data.meta.token, 'OPLY')
     const board = await a.evaluate(() => globalThis.cryptopolyEscrow.leaderboard())
     assert.equal(board.rows.length, 2)
     assert.equal(

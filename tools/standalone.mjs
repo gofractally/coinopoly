@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const { build } = await import(process.env.ESBUILD_MODULE || 'esbuild')
 const project = fileURLToPath(new URL('../', import.meta.url))
-const out = resolve(process.argv[2] || '../Cryptopoly.html')
+const out = resolve(process.argv[2] || '../Coinopoly.html')
 const bundle = await build({
   absWorkingDir: project,
   entryPoints: ['src/main.js'],

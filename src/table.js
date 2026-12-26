@@ -32,7 +32,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   const intro=lan ? null : {id:mesh.id,accounts:[...mesh.names],instances:[...mesh.instances]}
   check(!(cfg.earn || cfg.funded) || ledger?.info,'The named table requires a signed-in wallet')
   check(!cfg.earn || ((TEST_NETWORK || NATIVE_POWER) && rewards.enroll && rewards.attest),
-    'Free CPL rewards are unavailable on this network')
+    'Free OPLY rewards are unavailable on this network')
   const network=ledger ? CHAIN_ID : '0'.repeat(64)
   const s={
     ...cfg,stakeId:escrow?.stakeId,me,names:[...names],pieces:[piece],local:false,recovery:false,group:true,
@@ -123,7 +123,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,
       token:cfg.token,ante:cfg.ante}
     if (intro) meta.introduction=intro
-    if (cfg.earn) meta.earn=true
+    if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
     // Never sign or disclose a local wallet balance with the token metadata.
     if (asset) meta.asset=copy(asset)
     keys=await importKeys(meta.publicKeys,terms)
@@ -593,7 +593,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     wake()
   }
   async function dispute() {
-    check(!closed && !s.finished && !cfg.earn,'Only completed matches can earn CPL')
+    check(!closed && !s.finished && !cfg.earn,'Only completed matches can earn OPLY')
     if (cfg.funded) {
       const room=await refresh()
       check(['active','disputed'].includes(room?.status),'Escrow is not active')
@@ -632,7 +632,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (cfg.funded) { await refresh(); wake() }
   }
   async function finalize() {
-    check(!cfg.earn,'A timed-out game does not earn CPL')
+    check(!cfg.earn,'A timed-out game does not earn OPLY')
     if (cfg.funded) {
       check((await refresh())?.status==='disputed','No open dispute')
       await escrow.finalize(session)
@@ -649,7 +649,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   async function claim() {
     const room=await refresh()
     check(finished(room) && !bit(room.claimed,me) && Number(room.payouts[me])>0,'No unclaimed payout')
-    if (cfg.earn) await rewards.acceptCpl()
+    if (cfg.earn) await rewards.acceptOply()
     await ledger.claim(session)
     await refresh()
   }

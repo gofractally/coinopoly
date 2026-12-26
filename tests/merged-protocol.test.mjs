@@ -107,7 +107,11 @@ test('turn options validate and chat history is bounded',async t=>{
   for (const text of ['', '\n', 'too\nmany lines','x'.repeat(241)]) {
     assert.throws(()=>s.chat(text),/message/)
   }
-  for (let i=0;i<102;i++) s.chat(String(i))
+  const tick=clock(t)
+  for (let i=0;i<102;i++) {
+    s.chat(String(i))
+    tick(3)
+  }
   assert.equal(s.messages.length,100)
   assert.deepEqual(s.messages[0],{seat:0,text:'2'})
 })
@@ -258,7 +262,7 @@ test('peer sessions synchronize mutual pause and time out offers without timing 
   assert.deepEqual(await verifyProof(host.export()),host.evidence)
 })
 
-test('signed rules preserve legacy openings, restrict CPL and bind the order and clock',async t=>{
+test('signed rules preserve legacy openings, restrict OPLY and bind the order and clock',async t=>{
   const legacy=await practice({maxRounds:2})
   t.after(()=>legacy.close())
   assert.equal(legacy.state.phase,'roll')

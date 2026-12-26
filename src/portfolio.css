@@ -180,3 +180,41 @@
   .position-row small { grid-column: 1/-1; gap: 2px 5px; }
   .position-row .set-dot { display: none; }
 }
+
+/* The pool editor keeps both one-share controls and direct numeric entry. */
+.pool-stepper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(78px, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.modal-body .pool-stepper label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+  font-size: 12px;
+  text-align: center;
+  color: #dedaf6;
+}
+.modal-body .pool-stepper input,
+.modal-body .pool-stepper button {
+  min-width: 0;
+  height: 44px;
+  padding: 0 4px;
+  margin: 0;
+  font-size: 16px;
+  gap: 4px;
+}
+.modal-body .pool-stepper input {
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pool-stepper .pool-buy { color: #8bf4d4; background: #19473f; border-color: #327f71; }
+.pool-stepper .pool-sell { color: #ffb1ac; background: #512d42; border-color: #93495e; }
+.pool-stepper b { font-size: 20px; line-height: 1; }
+.pool-stepper + .market-size { align-items: center; }
+.pool-stepper + .market-size #lotSlider { min-width: 0; flex: 1; }
+.pool-stepper + .market-size #marketMax { margin: 0; min-height: 36px; }

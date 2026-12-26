@@ -12,21 +12,19 @@ Choose **New game → Invite**. Enter one to three other accounts, separated by 
 | Table | What you authorize |
 | --- | --- |
 | Free practice | Simulated stakes. No token transfers and no rewards. |
-| PoWeR Play | No ante. Each enrolled account enables a local CPU worker for its own signed rolls. Completing every scheduled turn and signing all proofs can earn a proportional share of 1,000 CPL per seat. |
+| PoWeR Play | No ante. Each enrolled account enables local CPU work for every signed roll. Completing every scheduled turn and signing all proofs can earn a proportional share of 1,000 OPLY per seat. |
 | Funded | A separate wallet approval for your exact ante. Check the token ID, issuer and precision. Balance access and contact access are separate choices. |
 
-**PoWeR Play is optional.** The worker aims for about 22% of one CPU core during search. You can pause and resume. Stopping before completion forfeits rewards for everyone. Keep all tabs open through final signatures and settlement. There is no starter grant. The supplied fixture issues test CPL only. Native PSI rewards require a separately configured network, an upgraded PoWer Play service, an eligible proof and a funded round. See [how rewards are verified](PROTOCOL.md#optional-proof-of-work).
+A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. Keep every tab open until the final signatures and settlement. [Mining and consent](MINING.md) explains the work budget.
 
 ## Conversation
 
-Table chat uses the ordered WebRTC channels. The app limits messages to 360 characters and eight messages per four seconds per sender, displays plain text and keeps the latest 100 entries in memory. Conversation stays out of game signatures, exports and AI requests.
+Table chat uses the ordered WebRTC channels. The app limits messages to 360 characters and eight messages per four seconds per sender, displays plain text and keeps the latest 100 entries in memory. Conversation stays out of game signatures and exports. Optional Home text review can send each message to a selected model. See [chat safety](appstore/terms.md#chat-safety).
 
-**Join voice** requests microphone access separately. Each pair uses one audio transceiver. Leaving stops local capture. Cryptopoly requests no video and does not record or transcribe. A peer could record independently. Microphone failure leaves text and game controls available. You can add another verified player to Contacts from the room. The local launcher uses a temporary contact list.
+**Join voice** requests microphone access separately. Each pair uses one audio transceiver. Leaving stops local capture. Coinopoly requests no video and does not record or transcribe. A peer could record independently. Microphone failure leaves text and game controls available. You can add another verified player to Contacts from the room. The local launcher uses a temporary contact list.
 
 ## If someone disconnects
 
-A failed connection blocks new approvals. A wallet request already approved can still complete. Check the ledger before starting another table. In a funded game, save a backup before paying. If the lobby never fills, cancellation becomes available after 300 seconds. After funding, use the last signed checkpoint to settle or start the five-minute dispute process. Every seat must respond on the ledger to remain eligible in a dispute.
+A failed connection blocks new approvals. A wallet request already approved can still complete. Check the ledger before starting another table. In a funded game, save a backup before paying. If the private room never fills, cancellation becomes available after 300 seconds. After funding, use the last signed checkpoint to settle or start the five-minute dispute process. Every seat must respond on the ledger to remain eligible in a dispute.
 
 The room has no replacement players, automatic reconnection or host migration. A funded backup restores settlement options only. Free work has no deposit to recover and requires a completed game. See [named invitations](INVITATIONS.md) and [funded recovery](PROTOCOL.md#funded-exit-and-recovery).
-
-For browser checks on a fresh disposable launcher, `node tests/room-ui.mjs 4873` covers two seats and `node tests/group-ui.mjs 4873 "" practice 4` covers four. Substitute the launcher's actual port. The scripts use Chrome, Playwright Core and synthetic audio.

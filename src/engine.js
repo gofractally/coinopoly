@@ -1,5 +1,5 @@
 import { recordPrices } from './share-prices.js'
-// Cryptopoly consensus rules. No wall clock, ambient random generator or I/O.
+// Coinopoly Founders consensus rules. No wall clock, ambient random generator or I/O.
 // An authenticated caller supplies the actor and the dice via the match protocol.
 import { chance, historicalChance, community, cardRule, adjustEventIndex } from './events.js'
 import { startBotHistory, rememberBotMove } from './bot-history.js'
@@ -144,7 +144,7 @@ function validName(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 32 &&
     name.trim() === name && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(name)
 }
-export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {history=true, openingRoll=false, historical=false} = {}) {
+export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {history=true, openingRoll=false, historical=false, ranked=false} = {}) {
   requireRule(Array.isArray(names) && names.length >= 2 && names.length <= 4 &&
     Array.from(names).every(validName), 'Use 2 to 4 player names of 1 to 32 characters.')
   requireRule(Number.isInteger(maxRounds) && maxRounds >= 0 && maxRounds <= 32,
@@ -157,7 +157,17 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {hi
     log: ['All validators start at Block Reward with 1,000 credits.'],
     card: null, auction: null, offer: null, winner: null
   }
-  if (openingRoll) {
+  if (ranked) {
+    // Ranked schedules have exactly one turn per enrolled seat per round.
+    // Keep the current circuit, live auctions and market rules. The roster
+    // fixes the order, so no setup rolls or doubles can add proof slots.
+    requireRule(maxRounds > 0 && !openingRoll && !historical, 'Invalid ranked schedule.')
+    state.ranked = true
+    state.order = names.map((_,i) => i)
+    state.fallingAsk = true
+    state.route = CIRCUIT
+    state.doubles = 0
+  } else if (openingRoll) {
     state.phase = 'order'
     state.order = []
     // Signed at genesis. Replayed games without this field keep their original rule.
@@ -1046,7 +1056,7 @@ function roll(s, dice) {
     }
     note(s, player.name + ' unlocked a validator.')
   }
-  if (s.order) {
+  if (s.order && !s.ranked) {
     s.doubles = dice[0] === dice[1] ? s.doubles + 1 : 0
     if (s.doubles === 3) {
       lock(player)

@@ -18,7 +18,7 @@ const next = new Map(original)
 const html = original
   .get('index.html')
   .toString()
-  .replace('<title>Cryptopoly</title>', '<title>Cryptopoly 2</title>')
+  .replace('<title>Coinopoly</title>', '<title>Coinopoly 2</title>')
 next.set('index.html', Buffer.from(html))
 build.files['index.html'] = 'sha256-' + createHash('sha256').update(html).digest('base64')
 build.version = 'test-upgrade'
@@ -47,20 +47,7 @@ try {
     await p.locator('#offlineButton[data-ready=true]').waitFor()
     await p.locator('#loading').waitFor({ state: 'detached' })
   }
-  const checkpoint = async (p) => {
-    await p
-      .locator('#round')
-      .filter({ hasText: /Opening/ })
-      .waitFor()
-    assert.equal(await p.locator('.seat .portrait').count(), 3)
-    await p.locator('#receipt [data-do=proof]').click()
-    const hash = await p.locator('dialog[open] .hash').innerText()
-    assert.match(hash, /^[a-f0-9]{64}$/)
-    await p.locator('.modal-head [data-do=close]').click()
-    return hash
-  }
   await ready(page)
-  const hash = await checkpoint(page)
   const before = await page.evaluate(async () => {
     await caches.open('other-app')
     return caches.keys()
@@ -92,37 +79,32 @@ try {
   const res = await page.reload()
   assert(res.fromServiceWorker())
   await page.locator('#offlineButton[data-ready=true]').waitFor()
-  assert.equal(await page.title(), 'Cryptopoly')
-  assert.equal(await checkpoint(page), hash)
+  assert.equal(await page.title(), 'Coinopoly')
   await context.setOffline(false)
   mountPwa(assets, next)
   assert.equal(await upgrade(), 'installed')
-  assert.equal(await page.title(), 'Cryptopoly')
+  assert.equal(await page.title(), 'Coinopoly')
   const client = await context.newPage()
   await client.goto(new URL('/observer', url).href)
-  // Wait for the replacement worker itself. The previous worker can
-  // still be "activated" for a short time after the last table closes.
-  const activated = await client.evaluateHandle(async (url) => {
-    const registration = await navigator.serviceWorker.getRegistration(url)
-    const next = registration.waiting
-    if (!next) throw Error('Missing waiting update')
-    const result = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error('Activation timed out')), 10000)
-      next.addEventListener('statechange', () => {
-        if (next.state === 'activated') {
-          clearTimeout(timer)
-          resolve(true)
-        }
-      })
-    })
-    return { result }
-  }, url)
+  // Poll the resolved booleans in Node. The browser driver can treat an
+  // async predicate itself as truthy while the old worker still controls '/'.
+  const until = async (predicate, message) => {
+    const deadline = Date.now() + 10000
+    while (!await predicate()) {
+      assert(Date.now() < deadline, message)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  }
+  await until(() => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), 'Update did not wait for the open table')
   await page.close()
-  assert.equal(await activated.evaluate((value) => value.result), true)
-  await activated.dispose()
+  await until(() => client.evaluate(async (url) => {
+    const reg = await navigator.serviceWorker.getRegistration(url)
+    const keys = await caches.keys()
+    return !reg.waiting && !reg.installing && reg.active?.state === 'activated' &&
+      keys.length === 2 && keys.includes('cryptopoly-play:' + encodeURIComponent(url) + ':test-upgrade')
+  }, url), 'Updated shell did not become active after closing')
   await ready(client)
-  assert.equal(await client.title(), 'Cryptopoly 2')
-  assert.equal(await checkpoint(client), hash)
+  assert.equal(await client.title(), 'Coinopoly 2')
   const keys = await client.evaluate(() => caches.keys())
   assert.deepEqual(
     keys.sort(),

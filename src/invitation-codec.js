@@ -6,7 +6,7 @@ const writer = new TextEncoder()
 const reader = new TextDecoder('utf-8', { fatal: true })
 const types = ['invite', 'accept', 'decline', 'cancel', 'verify', 'verified', 'signal']
 function requireWire(value) {
-  if (!value) throw new Error('Invalid Cryptopoly invitation envelope.')
+  if (!value) throw new Error('Invalid Coinopoly invitation envelope.')
 }
 export function encodeEnvelope(type, body, id) {
   const call = type === 'verify' || type === 'verified'
