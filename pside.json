@@ -1,5 +1,5 @@
 {
-  "name": "Cryptopoly",
+  "name": "Coinopoly",
   "cargo": "service-v1",
   "implementation": "rust",
   "components": [

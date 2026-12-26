@@ -10,7 +10,7 @@ import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 import {
   check, random, newSeat, soloSeat, termsId, importKeys, canonical, sha, hex, hex32, checkReveal, validPiece,
   initial, advance, signProof, checkSignature, signPing, checkPing, replay, calculatePayouts,
-  signCompletion, checkCompletion, LEGACY_BOARD_HASH
+  RANKED_BITS, signCompletion, checkCompletion, LEGACY_BOARD_HASH
 } from './receipts.js'
 export { verifyProof, calculatePayouts, termsId } from './receipts.js'
 
@@ -77,9 +77,10 @@ export function tableOptions(options) {
   }
   if (options.earn===true) {
     check(maxRounds>0 && !rules.openingRoll,'Rewards require fixed rounds without opening rolls')
-    check(!options.escrow && (options.token??'CPL')==='CPL' && (options.tokenId??0)===0 &&
-      Number(options.ante??100000)===100000,'Rewards require a free CPL table')
-    return {token:'CPL',tokenId:0,ante:100000,anteUnits:'100000',maxRounds,funded:false,earn:true,...rules}
+    check(!options.escrow && (options.token??'OPLY')==='OPLY' && (options.tokenId??0)===0 &&
+      Number(options.ante??100000)===100000,'Rewards require a free OPLY table')
+    check(options.allSeatBits===undefined || options.allSeatBits===RANKED_BITS,'Incompatible ranked proof schedule')
+    return {token:'OPLY',tokenId:0,ante:100000,anteUnits:'100000',maxRounds,funded:false,earn:true,allSeatBits:RANKED_BITS,...rules}
   }
   const token = String(options.token ?? (options.tokenId!==undefined ? String(options.tokenId) : options.escrow?'PSI':'CREDITS')).trim().toUpperCase()
   const tokenId = Number(options.tokenId ?? (/^[1-9][0-9]*$/.test(token) ? token : 1))
@@ -123,7 +124,7 @@ function unpack(text, type) {
     const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(value.slice(4)),x=>x.charCodeAt(0))))
     check(data.description.type===type && typeof data.description.sdp==='string','Invalid description')
     return data
-  } catch { throw new Error('Paste the complete Cryptopoly '+(type==='offer'?'invite':'answer')+'.') }
+  } catch { throw new Error('Paste the complete Coinopoly Founders '+(type==='offer'?'invite':'answer')+'.') }
 }
 
 export async function gather(pc) {
@@ -222,21 +223,22 @@ export async function restorePractice(callbacks={}) {
   }
 }
 
-const waitingWork=total=>({status:'waiting',rolls:0,total,verified:0,mine:0,progress:null,error:''})
+const waitingWork=total=>({status:'waiting',rolls:0,total,verified:0,mine:0,submitted:0,lastProof:null,progress:null,error:''})
 
-// The native ticket scope is the exact game and signed post-roll hash.
-// Round material comes from the local service, never the remote browser.
+// Each native ticket belongs to one miner and roll. The challenge separately
+// binds the signed post-roll state. Only the local service supplies the round.
 async function nativeRound(rewards,job,window) {
   const r=await rewards.workRound(window??0)
   check(r && (window===undefined || window===r.window) && r.app==='5507708022037610496' &&
-    hex32(r.seed) && hex32(r.program) && r.target===10,'Native PoWer Play round unavailable')
+    hex32(r.seed) && hex32(r.program) && r.target===RANKED_BITS,'Native PoWer Play round unavailable')
   const {session,hash,index,account}=job
   const bytes=h=>Uint8Array.from(h.match(/../g),v=>parseInt(v,16))
+  const scope=await sha(['coinopoly/miner/v1',session,index,account].join('|'))
   const challenge=await sha(['cryptopoly/power/v1',session,hash,index,account].join('|'))
   const app=new Uint8Array(8)
   new DataView(app.buffer).setBigUint64(0,BigInt(r.app),true)
   const tag=new TextEncoder().encode('powerplay/app-ticket/v1\0')
-  const payload=Uint8Array.of(...tag,...bytes(r.seed),...app,...bytes(session),...bytes(challenge))
+  const payload=Uint8Array.of(...tag,...bytes(r.seed),...app,...bytes(scope),...bytes(challenge))
   const ticketSeed=hex(await crypto.subtle.digest('SHA-256',payload))
   return {...r,ticketSeed}
 }
@@ -244,13 +246,19 @@ async function nativeRound(rewards,job,window) {
 // This lane observes committed rolls only. Work never influences dice, alters
 // the game hash, waits on a proposer, or gates an ordinary move or exit.
 export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send,onSettle,info,changed,rewards}) {
-  const n=terms.accounts.length, total=n*rounds, session=s.sessionId
-  check(s.earn && !s.funded && !s.local && (TEST_NETWORK || nativePower) && terms.network===CHAIN_ID &&
+  const n=terms.accounts.length, rollCount=n*rounds, total=rollCount*n, session=s.sessionId
+  check(s.earn && !s.marketMode && !terms.marketMode && !s.funded && !s.local && (TEST_NETWORK || nativePower) && terms.network===CHAIN_ID &&
     terms.token===0 && terms.ante==='100000' && hex32(session) && n>=2 && n<=4 &&
     publicKeys.length===n && Number.isInteger(seat) && seat>=0 && seat<n &&
     Number.isInteger(rounds) && rounds>=1 && rounds<=32,'Rewards require a named test match')
   const view=s.work=waitingWork(total)
+  // One agreed hash per roll, one proof per seat. The signer of the
+  // authenticated channel fixes the column. Packets cannot name a miner.
   const rolls=[], windows=Array(total), nonces=Array(total)
+  const contexts=[], slot=(index,miner)=>index*n+miner
+  view.perSeat=rollCount
+  view.bySeat=Array(n).fill(0)
+  const searches=new Map()
   const incoming=new Map(), signatures=Array(n).fill(null)
   let power=null, ended=null, certificate=null, stopped=false, started=false
   let revision=Promise.resolve()
@@ -273,8 +281,10 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     check(!started && callbacks.createPower && callbacks.verifyPower,'Roll proof worker unavailable')
     started=true
     power=callbacks.createPower({
+      ranked:true,
       onUpdate(progress) {
         if (stopped || certificate) return
+        if (progress.phase==='done') searches.set(progress.index,progress)
         view.progress=progress
         changed()
       },
@@ -287,23 +297,33 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     }
     update('active')
   }
-  async function ticket(index,item) {
+  async function enrollment() {
     const {room,now}=await info()
-    if (stopped) return
     check(room?.status==='active' && room.session===session && room.rounds===rounds &&
       room.token===0 && canonical(room.accounts)===canonical(terms.accounts) &&
       Number.isSafeInteger(room.started) && Number.isSafeInteger(now) && room.started<=now,
       'Free match enrollment changed')
-    const job={session,hash:rolls[index],index,account:terms.accounts[index%n]}
+    // Do not retain all previous native share rows for every new roll.
+    return {started:room.started,now}
+  }
+  async function ticket(index,miner,item) {
+    const position=slot(index,miner)
+    // All verifiers share a single enrollment read per signed roll. Refresh
+    // the cutoff if a remote miner started after a round boundary.
+    let {started,now}=await contexts[index]
+    if (stopped) return
+    if (item && Number.isInteger(item.window) && item.window>Math.floor(now/420)) ({started,now}=await enrollment())
+    if (stopped) return
+    const job={session,hash:rolls[index],index,account:terms.accounts[miner]}
     if (item) check(Number.isInteger(item.window) && item.window>=0 && item.window<=0xffffffff,
       'Invalid roll proof window')
     if (nativePower) job.round=await nativeRound(rewards,job,item?.window)
     else {
       const latest=Math.floor(now/420)
       const window=item ? item.window : latest
-      check(window>=Math.floor(room.started/420) && window<=latest,'Roll proof is outside the match window')
+      check(window>=Math.floor(started/420) && window<=latest,'Roll proof is outside the match window')
       const seed=await sha(['cryptopoly/pwp/fixture/v1',terms.network,window].join('|'))
-      job.round={seed,difficulty:14,target:10,window}
+      job.round={seed,difficulty:14,target:RANKED_BITS,window}
     }
     const {window}=job.round
     if (stopped) return
@@ -314,12 +334,22 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
       'Invalid roll proof')
     if (stopped) return
     if (!item) {
-      if (nativePower) await rewards.prove({session,index,hash:job.hash,window,nonce})
-      if (stopped) return
+      if (nativePower) {
+        await rewards.prove({session,index,hash:job.hash,window,nonce})
+        // The wallet confirms a transaction, not the amount of winning weight.
+        // A late disconnect cannot revoke the miner's on-chain submission.
+        view.submitted++
+      }
+      const {difficulty,target}=job.round
+      view.lastProof={index,window,hash:job.hash,nonce,account:job.account,difficulty,target}
+      view.lastSearch=searches.get(index)
+      searches.delete(index)
+      if (stopped) return changed()
       send({type:'ticket',index,window,nonce})
     }
-    windows[index]=window
-    nonces[index]=nonce
+    windows[position]=window
+    nonces[position]=nonce
+    view.bySeat[miner]++
     view.verified++
     if (!item) view.mine++
     changed()
@@ -353,8 +383,8 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     if (view.status==='settled' || view.status==='settling') return
     update('settling')
     try {
+      // Only ranked settlement needs a completed game. Native work is credited by prove().
       await onSettle()
-      if (nativePower) for (const window of new Set(windows)) await rewards.award(session,window)
       update('settled')
     } catch(e) { update('error',e.message||'Unable to post the completed game') }
   }
@@ -368,10 +398,13 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
     }
     if (item?.type!=='ticket') return
     const {index,window,nonce}=item
-    if (!Number.isInteger(index) || index<0 || index>=total || index%n!==from || incoming.has(index)) return
-    // Full mesh delivery can outrun another seat's final acknowledgement.
-    incoming.set(index,{window,nonce})
-    if (rolls[index]) void ticket(index,incoming.get(index)).catch(failed)
+    if (!Number.isInteger(index) || index<0 || index>=rollCount || index>rolls.length) return
+    const position=slot(index,from)
+    if (incoming.has(position)) return
+    // A peer can send before our final ACK. No search or check runs until
+    // this browser has committed that exact roll. Retries count once.
+    incoming.set(position,{window,nonce})
+    if (rolls[index]) void ticket(index,from,incoming.get(position)).catch(failed)
   }
   function commit(next,actor) {
     if (stopped || certificate) return
@@ -382,14 +415,19 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
       check(started && !ended,'Reward game already ended')
       if (action?.type==='roll') {
         const index=rolls.length
-        check(index<total && index+1===data.rolls && actor===index%n,'Missing or unexpected roll')
+        check(index<rollCount && index+1===data.rolls && actor===index%n,'Missing or unexpected roll')
         rolls.push(p.hash)
         view.rolls=rolls.length
         changed()
-        if (actor===seat || incoming.has(index)) void ticket(index,incoming.get(index)).catch(failed)
+        contexts.push(enrollment())
+        void ticket(index,seat).catch(failed)
+        for (let other=0;other<n;other++) {
+          const pending=incoming.get(slot(index,other))
+          if (pending) void ticket(index,other,pending).catch(failed)
+        }
       }
       if (p.final) {
-        if (data.state.phase!=='over' || data.rolls!==total || rolls.length!==total)
+        if (data.state.phase!=='over' || data.rolls!==rollCount || rolls.length!==rollCount)
           return stop('The match ended before the scheduled last turn')
         ended=copy(p)
         update('finishing')
@@ -887,12 +925,22 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     emit('chat')
     if (!reply && seat===state().data.state.actor) emit('clock')
   }
+  let nextSoloChat=0
+  function checkSoloChat() {
+    if (local) check(performance.now()>=nextSoloChat,'Send one message every 3 seconds.')
+  }
   function chat(input) {
     check(sidebandOpen(),'Chat is available during play')
     const text=chatText(input)
+    checkSoloChat()
     return checkLine(text,true,()=>{
       check(sidebandOpen(),'Chat is available during play')
-      if (!local) {
+      if (local) {
+        // A review may complete after another line. Reserve only when the
+        // checked message is about to enter this table's chat.
+        checkSoloChat()
+        nextSoloChat=performance.now()+3000
+      } else {
         connected()
         const other=s.names.map((_,i)=>i).filter(i=>i!==me() && !chatBlocks.blocked(peerKey(s,i)))
         check(other.length>0,'Chat is blocked for the other players')
@@ -931,7 +979,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   let cfg=tableOptions(options)
   const ledger=cfg.earn ? rewards : escrow
   if (cfg.earn) check(!local && !recovery && (TEST_NETWORK || nativePower) && rewards?.enroll && rewards?.attest,
-    'Free CPL rewards require a named PsiDE test table')
+    'Free OPLY rewards require a named PsiDE test table')
   const s = {
     ...cfg, stakeId:escrow?.stakeId, me:0, local, recovery, preset, tournament:local && options.tournament===true, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
     exitVotes:[], responded:[], evidence:null, terms:null, payouts:[], settlementBalances:null, stateHash:null, room:null, error:'',
@@ -944,7 +992,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   let genesis=null, genesisSent=false, initialPeerSig=null, starting=false, sessionId=null, challenge=null
   let history=[], heartbeat, binding
   let work=null
-  if(cfg.earn) s.work=waitingWork(2*cfg.maxRounds)
+  if(cfg.earn) s.work=waitingWork(4*cfg.maxRounds)
   // The same private connection carries table conversation. It never enters
   // action processing, settlement, the AI context or saved transcripts.
   function bindTransport(){
@@ -1027,7 +1075,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     check(/^[^<>\x00-\x1f\x7f]{1,32}$/.test(name),'Enter a name of 1 to 32 characters')
     let account=String(i+1)
     if (cfg.funded || cfg.earn) {
-      if (cfg.earn) check(s.introduction,'Use an account invitation to earn CPL')
+      if (cfg.earn) check(s.introduction,'Use an account invitation to earn OPLY')
       const info=await wallet()
       if (cfg.earn) check(info.user===s.introduction.accounts[i] && name==='@'+info.user,
         'The invited account does not match the signed-in account')
@@ -1050,7 +1098,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     // exact opening for the full roster and signature checks in startLocal.
     if (resume?.bundle.meta.pieces[0]===RETIRED_PIECE) pieces[0]=RETIRED_PIECE
     meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,token:cfg.token,ante:cfg.ante}
-    if (cfg.earn) meta.earn=true
+    if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
     if (s.asset) meta.asset=copy(s.asset)
     if (s.introduction) {
       const intro=copy(s.introduction)
@@ -1306,7 +1354,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     nonce=offer.nonce
     network=offer.network
     check(cfg.funded || cfg.earn || network===ZERO,'Invalid practice network')
-    if (cfg.earn) s.work.total=2*cfg.maxRounds
+    if (cfg.earn) s.work.total=4*cfg.maxRounds
     roster[0]=offer.seat
     await makeSeat()
     await prepare()
@@ -1681,7 +1729,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   function openDispute(i,newer=false) {
     clocks.clearPause()
     clocks.clearDeals()
-    work?.stop('Only a completed game earns CPL')
+    work?.stop('Only a completed game earns OPLY')
     if (s.deadline && Date.now()>=s.deadline) throw new Error('The response window has ended')
     if (!s.deadline || newer) s.deadline=Date.now()+TIMEOUT
     if (newer) s.responded.fill(false)
@@ -1763,7 +1811,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   async function claim() {
     const room=await refresh()
     check(['settled','cancelled'].includes(room?.status) && !mask(room.claimed,me()),'No unclaimed payout')
-    if (cfg.earn) await rewards.acceptCpl()
+    if (cfg.earn) await rewards.acceptOply()
     await ledger.claim(sessionId)
     await refresh()
   }

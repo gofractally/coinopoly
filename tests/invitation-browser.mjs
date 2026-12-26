@@ -24,7 +24,7 @@ const server = http.createServer(async (req, res) => {
   if (!/^\/(invitations|invitation-codec|protocol|chat-guard|chat-safety|chat-review|chat-blocks|chat-moderation|network|receipts|engine|bot-history|share-prices|events|market)\.js$/.test(req.url))
     return res.end('<!doctype html><title>Local Home test</title>')
   res.setHeader('Content-Type', 'application/javascript')
-  res.end(await readFile(new URL('../src' + req.url, import.meta.url)))
+  res.end(await readFile(new URL((['/network.js', '/invitation-codec.js'].includes(req.url) ? '../src' : '../src') + req.url, import.meta.url)))
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const browser = await chromium.launch({ channel: 'chrome', headless: true })

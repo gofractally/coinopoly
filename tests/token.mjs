@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { fixture, sdkImport } from '../tools/lab.mjs'
 import { newSeat, signProof, random, termsId } from '../src/receipts.js'
-import { duel } from './cpl-vectors.mjs'
+import { duel, rollerOnly, weakPeer } from './cpl-vectors.mjs'
 const [sdk, release] = process.argv.slice(2)
-const png = await readFile(join(release, 'source/assets/cpl.png'))
+const png = await readFile(join(release, 'source/assets/oply.png'))
 assert(png.length > 0 && png.length <= 32768)
 const cid = Buffer.concat([
   Buffer.from('01551220', 'hex'),
@@ -74,8 +74,8 @@ for (const who of ['alice', 'bob'])
     token('setState', { token_id: 2, state: 1 }),
   )
 tx('alice', transfer('alice', 'bob', 1000))
-const balance = (who) => {
-  const [hex] = tx(who, token('getBalance', { token_id: 2, account: who }))
+const balance = (who, token_id = 2) => {
+  const [hex] = tx(who, token('getBalance', { token_id, account: who }))
   assert.equal(hex.slice(0, 2), '08')
   return Number(Buffer.from(hex, 'hex').readBigUInt64LE(1))
 }
@@ -222,22 +222,20 @@ const ranked = async () => {
   )
   const data = JSON.parse(new TextDecoder().decode(result.body))
   assert(!data.errors?.length, JSON.stringify(data))
-  return JSON.parse(data.data.leaderboard).rows.map((r) => [
-    r.user,
-    Number(r.units),
-  ])
+  return JSON.parse(data.data.leaderboard).rows
 }
 const vector = JSON.parse(
   await readFile(join(release, 'interfaces/cryptopoly/vectors/pssz.json')),
 ).actions
 const call = (method) =>
   action(method, Buffer.from(vector[method].params.validHex, 'hex'))
-const openCpl = call('openCpl')
-assert(!vector.grantCpl, 'No direct grant action permitted')
-const cpl = (method, args = {}) => token(method, { token_id: 4, ...args })
+const openOply = call('openOply')
+const faucetOply = call('faucetOply')
+assert(!vector.grantOply, 'No general-purpose grant action permitted')
+const oply = (method, args = {}) => token(method, { token_id: 4, ...args })
 const box = (user) => ({ ...name(user), trustee: 'cryptopoly', kind: 16 })
 const move = (from, to, units, flags = 0) =>
-  cpl('transfer', {
+  oply('transfer', {
     from,
     to,
     amount: { value: units },
@@ -246,7 +244,16 @@ const move = (from, to, units, flags = 0) =>
     flags,
     terms: 0,
   })
-tx('bob', openCpl, openCpl)
+// The preceding wallet-funded game has a signed result and two withdrawals,
+// but no PoWeR Play completion certificate.
+assert.deepEqual(await ranked(), [])
+tx('bob', faucetOply, faucetOply, openOply, openOply)
+if (boot.accounts.ex) assert.throws(() => tx('ex', faucetOply), /@ex/i)
+assert.equal(balance('bob', 4), 0, 'Free OPLY is held in the beneficiary inbox')
+tx('bob', oply('accept'), move(box('bob'), name('bob'), 200000))
+assert.equal(balance('bob', 4), 200000)
+tx('bob', oply('burn', { amount: { value: 200000 }, memo: 'Retire faucet tokens' }))
+assert.equal(balance('bob', 4), 0)
 assert.deepEqual(await ranked(), [])
 assert.throws(() => tx('alice', call('onTransfer')), /Only Tokens/)
 assert.throws(() => tx('alice', call('prove')), /disabled/i)
@@ -285,6 +292,14 @@ tx('alice', enroll)
 assert.throws(() => tx('alice', attest(c)), /enroll/)
 assert.throws(() => tx('alice', claim), /ready/)
 tx('bob', enroll)
+// Bypass the wallet plugin. A fully signed rolling-seat-only v1 certificate
+// and a signed v2 certificate with one weak non-roller must both fail.
+assert.throws(() => tx('bob', attest(rollerOnly(duel))), /every seat/i)
+assert.throws(() => tx('bob', attest(weakPeer(duel))), /PowerPlay work/i)
+assert.throws(
+  () => tx('bob', attest({ ...c, windows: c.windows.slice(0, -1) })),
+  /every seat/i,
+)
 assert.throws(
   () =>
     tx(
@@ -299,17 +314,29 @@ assert.throws(
 )
 assert.throws(() => tx('alice', claim), /ready/)
 assert.deepEqual(await ranked(), [])
+// A later failure in the same transaction must also roll back a valid score.
+assert.throws(() => tx('bob', attest(c), call('onTransfer')), /Only Tokens/)
+assert.deepEqual(await ranked(), [])
 tx('bob', attest(c))
 assert.equal(tx('alice', winner)[0], strings([t.accounts[0]]).toString('hex'))
-assert.deepEqual(await ranked(), [])
-for (const [i, u] of users.entries())
-  tx(u, cpl('accept'), claim, move(box(u), name(u), c.balances[i] * 100))
+const scores = [
+  { account: t.accounts[0], user: 'alice', units: '20000', net: '200.00', games: 1 },
+  { account: t.accounts[1], user: 'bob', units: '-20000', net: '-200.00', games: 1 },
+]
+assert.deepEqual(await ranked(), scores)
+tx('alice', attest(c))
+assert.deepEqual(await ranked(), scores)
+tx('alice', oply('accept'))
+for (const [i, u] of users.entries()) tx(u, claim, move(box(u), name(u), c.balances[i] * 100))
+const check = async (alice, bob) => {
+  assert.deepEqual(users.map((u) => balance(u, 4)), [alice, bob])
+  assert.deepEqual(await ranked(), scores)
+}
+await check(120000, 80000)
 tx('alice', move(name('alice'), box('bob'), 20000))
+await check(100000, 80000)
 tx('bob', move(box('bob'), name('bob'), 20000))
-assert.deepEqual(await ranked(), [
-  ['alice', 100000],
-  ['bob', 100000],
-])
+await check(100000, 100000)
 // Reject @ex regardless of where the account appears, even on same-beneficiary transfers.
 for (const target of [
   name('ex'),
@@ -332,10 +359,7 @@ assert.throws(
     ),
   /@ex/i,
 )
-assert.deepEqual(await ranked(), [
-  ['alice', 100000],
-  ['bob', 100000],
-])
+await check(100000, 100000)
 const waiting = (hex) => ({
   ...name('alice'),
   beneficiary: 'bob',
@@ -343,28 +367,18 @@ const waiting = (hex) => ({
   tag: Buffer.from(hex, 'hex').readBigUInt64LE().toString(),
 })
 const [pending] = tx('alice', move(name('alice'), name('bob'), 700, 2))
-assert.deepEqual(await ranked(), [
-  ['bob', 100700],
-  ['alice', 99300],
-])
+await check(99300, 100000)
 tx('alice', move(waiting(pending), name('alice'), 700))
-assert.deepEqual(await ranked(), [
-  ['alice', 100000],
-  ['bob', 100000],
-])
+await check(100000, 100000)
 const [again] = tx('alice', move(name('alice'), name('bob'), 800, 2))
 tx('bob', move(waiting(again), name('bob'), 800))
-assert.deepEqual(await ranked(), [
-  ['bob', 100800],
-  ['alice', 99200],
-])
-tx('bob', cpl('burn', { amount: { value: 1000 }, memo: 'Retire' }))
-assert.deepEqual(await ranked(), [
-  ['bob', 99800],
-  ['alice', 99200],
-])
+await check(99200, 100800)
+tx('bob', oply('burn', { amount: { value: 1000 }, memo: 'Retire' }))
+await check(99200, 99800)
 tx('alice', move(name('alice'), box('bob'), 99200))
-assert.deepEqual(await ranked(), [['bob', 199000]])
+await check(0, 99800)
+tx('bob', move(box('bob'), name('bob'), 99200))
+await check(0, 199000)
 assert.throws(() => tx('alice', claim), /nothing to claim/i)
 // An identically named proxy of a different issuer gets no exception.
 tx(
@@ -374,12 +388,12 @@ tx(
     max_issued: { value: 100000 },
     settings: 16,
     may_proxy: 1,
-    name: 'cpl',
+    name: 'oply',
   }),
 )
 tx('alice', token('setProxies', { token_id: 5, proxies: 1 }))
 assert.throws(() => tx('alice', prepare(5)), /proxied/i)
-assert.deepEqual(await ranked(), [['bob', 199000]])
+await check(0, 199000)
 console.log(
-  'Native CPL hook, @ex block, authorization, rollback, ties, waiting/return/accept, burn, zero removal and strict non-CPL policy passed.',
+  'Native OPLY faucet, @ex block, atomic net scores, replay, transfers, burn and strict non-OPLY policy passed.',
 )

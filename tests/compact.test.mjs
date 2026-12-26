@@ -51,7 +51,7 @@ test('reject damaged, unknown, noncanonical or over-limit compact codes', async 
   const text=await compressManual(mockCode('CP','answer'))
   for (const bad of [null, '', 'CP3.abcd', 'CP2.', 'CP2.***', text+'=', text.slice(0,-5),
     'CPLAN2.'+'a'.repeat(64000), zip(''), zip(Buffer.alloc(47995)),zip(Buffer.alloc(500000))])
-    await assert.rejects(expandManual(bad),/complete Cryptopoly/)
+    await assert.rejects(expandManual(bad),/complete Coinopoly/)
   const max = zip(Buffer.alloc(47994))
   assert.equal((await expandManual(max)).length,63996)
   assert.equal((await expandManual(max.replace('CP2.','CPLAN2.'))).length,63999)

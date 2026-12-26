@@ -61,21 +61,21 @@ try {
   assert.equal(await lookup(id), null)
   assert.deepEqual(balance(), original)
 
-  // CPL payouts use an inbox. The withdrawal and collect must both roll
+  // OPLY payouts use an inbox. The withdrawal and collect must both roll
   // back on decline. Seed it through a real completed free-game certificate.
-  await call('alice', 'accept_cpl', {}, () => true)
-  const cplBalance = async () => (await call('alice', 'cpl'))[6]
+  await call('alice', 'accept_oply', {}, () => true)
+  const oplyBalance = async () => (await call('alice', 'oply'))[6]
   for (const who of duel.users) await call(who, 'enroll', duel.args)
   await call('alice', 'attest', duel.cert)
   await call('alice', 'claim', { session: duel.cert.session }, () => true)
   await call('alice', 'read_wallet', {}, () => true)
-  assert.equal(await cplBalance(), '1200.00')
-  const cpl = table({ token: Number((await call('alice', 'cpl'))[0]), ante: '500' })
-  await reserve('alice', cpl)
-  const collect = allow => refund('alice', cpl.id, row => {
-    assert.equal(row.memo, 'Cryptopoly seat ' + cpl.id)
-    assert.equal(row.units, cpl.ante)
-    assert.equal(row.token, cpl.token)
+  assert.equal(await oplyBalance(), '1200.00')
+  const oply = table({ token: Number((await call('alice', 'oply'))[0]), ante: '500' })
+  await reserve('alice', oply)
+  const collect = allow => refund('alice', oply.id, row => {
+    assert.equal(row.memo, 'Cryptopoly seat ' + oply.id)
+    assert.equal(row.units, oply.ante)
+    assert.equal(row.token, oply.token)
     assert.equal(row.from.kind, 16)
     assert.equal(row.from.trustee, 'cryptopoly')
     assert.equal(row.from.beneficiary, 'alice')
@@ -83,15 +83,15 @@ try {
     return allow
   })
   await assert.rejects(collect(false), /declin/i)
-  assert.equal((await lookup(cpl.id)).claimed, 0)
-  assert.equal(await cplBalance(), '1195.00')
+  assert.equal((await lookup(oply.id)).claimed, 0)
+  assert.equal(await oplyBalance(), '1195.00')
   await collect(true)
-  assert.equal((await lookup(cpl.id)).claimed, 1)
-  assert.equal(await cplBalance(), '1200.00')
-  assert.equal(await call('alice', 'cpl_inbox'), '0.00')
-  console.log('Declined and successful CPL refund through the holder’s Wallet passed.')
+  assert.equal((await lookup(oply.id)).claimed, 1)
+  assert.equal(await oplyBalance(), '1200.00')
+  assert.equal(await call('alice', 'oply_inbox'), '0.00')
+  console.log('Declined and successful OPLY refund through the holder’s Wallet passed.')
 
-  await call('bob', 'accept_cpl', {}, () => true)
+  await call('bob', 'accept_oply', {}, () => true)
   await call('bob', 'claim', { session: duel.cert.session }, () => true)
 
   // Check the generated selection and the real subscription, including identity
@@ -134,7 +134,7 @@ try {
   await assert.rejects(reserve('bob', first), /already used/i)
   await assert.rejects(take('alice', first), /already funded/i)
   await assert.rejects(refund('bob', id), /no paid seat/i)
-  for (const change of [{ seats: 3 }, { token: cpl.token }, { ante: '10001' }])
+  for (const change of [{ seats: 3 }, { token: oply.token }, { ante: '10001' }])
     await assert.rejects(take('bob', first, change), /terms changed/i)
   assert.deepEqual(await lookup(id), listed)
   assert.deepEqual(balance(), afterFirst)

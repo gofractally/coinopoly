@@ -1,16 +1,16 @@
 # Named WebRTC invitations
 
-Cryptopoly uses Home's authenticated `dock.peer` service, the same introduction mechanism used by Chat. Messages are scoped to Cryptopoly. No Chat thread, persistent Chat keys or public matchmaking service is involved. Home routes invitations and encrypted connection descriptions. The browsers exchange game actions, messages, work proofs and optional audio through WebRTC.
+Coinopoly uses Home's authenticated `dock.peer` service, the same introduction mechanism used by Chat. Messages are scoped to Coinopoly. No Chat thread, persistent Chat keys or public matchmaking service is involved. Home routes invitations and encrypted connection descriptions. The browsers exchange game actions, messages, work proofs and optional audio through WebRTC.
 
 ## Game lobby and short invitations
 
-Choose **Lobby** in Home. Create a two-, three- or four-seat practice room. **Share invite** uses a normal Home HTTPS link. **Copy code** gives you just the host and a 12-digit hexadecimal room ID, for example `alice.0123456789ab`. On iPhone you can paste the code into **Lobby → Join by code** in the installed app. If you are already signed in on that network in Safari, request a seat there. The optional desktop handler uses `web+psibase://cryptopoly/invite/alice.0123456789ab` on supported installations.
+Choose **Lobby** in Home. Create a two-, three- or four-seat practice room. **Share invite** uses a Home link. **Copy code** gives you just the host and a 12-digit hexadecimal room ID, for example `alice.0123456789ab`. On iPhone you can paste the code into **Lobby → Join by code** in the installed app. If you are already signed in on that network in Safari, request a seat there. The optional desktop handler uses `web+psibase://cryptopoly/invite/alice.0123456789ab` on supported installations.
 
 Opening a link previews the host. Requesting a seat sends the host an authenticated message through Home. The host selects guests, then each player sees an ordinary invitation and can review the terms before connecting. Keep the host app open. A private room expires after five minutes. Listing it publicly starts a one-hour countdown. The listing ends early if the host closes the room or starts the game. A seat request expires after 90 seconds. Provider reachability and Home contact settings still apply.
 
-Only **List publicly**, removing a listing and **Post** write to the public lobby. The host removes a public listing before inviting selected players. Earlier posts and listings stay in chain history even after the public query drops them. The feed shows the last 64 messages, with one post per account every three seconds and at most 240 UTF-8 bytes per post. Private table messages remain peer-to-peer.
+For a practice room, **List publicly**, removing a listing and **Post** write to the public lobby. The host removes a public listing before inviting selected players. Earlier posts and listings stay in chain history even after the public query drops them. The feed shows the last 64 messages, with one post per account every three seconds and at most 240 UTF-8 bytes per post. Private table messages remain peer-to-peer.
 
-Use **Manual connection options** for a direct exchange without a signed-in host. Manual and LAN codes use compressed CP2 and CPLAN2 when available. Older CP1 and CPLAN1 codes still work. Those codes carry connection details and should be shared privately.
+Use **Manual connection options** for a direct exchange without a signed-in host. Use the matching invitation and answer format for manual or LAN play. Those codes carry connection details and should be shared privately.
 
 ## Joining a private table
 
@@ -22,11 +22,11 @@ A two-seat table uses one connection, three seats use three and four seats use s
 
 ## Trust and privacy
 
-Home assigns each frame its app, signed-in account and device instance. Cryptopoly reads sender information from the dock envelope. It rejects unexpected accounts, changed devices after selection, expired invitations and repeated invitation IDs during setup. Wallet and reward tables resolve each account to its numeric ledger ID. Practice uses local seat numbers.
+Home assigns each frame its app, signed-in account and device instance. Coinopoly reads sender information from the dock envelope. It rejects unexpected accounts, changed devices after selection, expired invitations and repeated invitation IDs during setup. Wallet and reward tables resolve each account to its numeric ledger ID. Practice uses local seat numbers.
 
 Each seat generates a temporary P-256 ECDH key pair for the invitation. Every pair derives separate confirmation and description keys with HKDF-SHA-256. The inputs bind the invitation, terms, addresses and public keys. A `dock.peer.call` challenge with a matching reply ID and role-specific HMAC proves key possession before WebRTC signaling. AES-GCM authenticates each description fragment with a fresh IV and context covering the direction and fragment numbering.
 
-Home and its introducer see the public proposal and routing information. A connected peer can learn network details. First contact relies on the identity provider. An exported game proves what its seat keys signed, but cannot reproduce Home's original authentication. Local PsiDE previews and the launcher simulate delivery between disposable identities. Standalone CP1 codes work with two seats only and establish no Home identity.
+Home and its introducer see the public proposal and routing information. A connected peer can learn network details. First contact relies on the identity provider. An exported game proves what its seat keys signed, but cannot reproduce Home's original authentication. Local PsiDE previews and the launcher simulate delivery between disposable identities. Standalone manual codes work with two seats only and establish no Home identity.
 
 Home must be able to route to each account. Provider boundaries, request limits, contact settings and closed apps can prevent delivery. A successful send does not guarantee a person received the invitation. WebRTC uses the dock's available STUN and unexpired TURN settings. With no suitable relay, some network combinations cannot connect.
 
@@ -50,10 +50,4 @@ Serve the exact binary `ui/message-schema` at `/message-schema`. Home validates 
 | `verify`, `verified` | One correlated 64-bit call ID, challenge and confirmation |
 | `signal` | A 32-byte invitation ID, fragment index and count, 12-byte IV, encrypted description and 16-byte tag |
 
-Each envelope fits 4,096 bytes. Each description fragment carries at most 3,500 plaintext bytes. For local integration checks use Chrome and Playwright Core. The schema check also needs esbuild and the matching Psibase checkout.
-
-```sh
-node tests/invitation-browser.mjs "$PSIDE_SDK"
-node tests/protocol-mesh.mjs "$PSIDE_SDK"
-node tests/invitation-schema.mjs "$PSIBASE_CHECKOUT"
-```
+**Local preview.** Use a distinct disposable profile in each window of the [Home preview](http://home.oply.localhost:4916/@cryptopoly/). All windows must share the same local server. These identities confer no live account access. A local URL points to the device on which it is opened. For play between computers, use [LAN practice](OFFLINE.md#local-games-for-24-people).

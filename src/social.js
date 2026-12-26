@@ -1,6 +1,7 @@
 import { chatGuard } from './chat-guard.js'
 import { chatBlocks } from './chat-blocks.js'
 import { moderatedIncoming, peerKey, warningText } from './chat-moderation.js'
+import { messageClock } from './message-clock.js'
 import { icon } from './icons.js'
 
 // RTC carries table chat and voice. Entries remain in this tab for one match
@@ -39,7 +40,6 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       output: channel ? new MediaStream([channel.receiver.track]) : null,
       remote: 'off',
       autoplayBlocked: false,
-      incoming: rate(),
       stateRate: rate(),
       delivery: Promise.resolve(),
     }
@@ -68,7 +68,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     tools = get('.calltools'),
     form = get('form'),
     compose = get('input')
-  const outgoing = rate()
+  const posts = messageClock()
   let unread = 0,
     localTrack,
     entering = false,
@@ -208,7 +208,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
           e.name === 'NotFoundError'
             ? 'No microphone found. Text chat is still available.'
             : globalThis.cryptopolyDock && !globalThis.psiPreview
-              ? 'Enable Cryptopoly under May use the camera and microphone in Home, reopen it and allow microphone access.'
+              ? 'Enable Coinopoly under May use the camera and microphone in Home, reopen it and allow microphone access.'
               : 'Microphone unavailable. Check browser permission or keep using text chat.',
         )
     } finally {
@@ -270,7 +270,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     // Commands originate only in local input. Received text is never executable.
     if (handleCommand?.(text,compose)) return
     if (!available()) return notice('Chat is blocked for the other players. Game commands still work.')
-    if (!outgoing()) return notice('Please slow down and send again.')
+    if (posts.remaining(s.me)) return notice('Wait three seconds between messages.')
     const version=chatGuard.version
     checking=true
     sendButton.disabled=true
@@ -279,7 +279,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       if(stopped || version!==chatGuard.version || normalize(compose.value)!==text)return
       if(reason)return notice(reason)
       const recipients = others.filter(reachable)
-      if (!recipients.length) return
+      if (!recipients.length || !posts.take(s.me)) return
       for (const peer of recipients) send({ text }, peer.id)
       append(s.me, text)
       compose.value = ''
@@ -309,7 +309,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       update()
     } else {
       const text = normalize(item.text)
-      if (!text || !peer.incoming())return
+      if (!text || !posts.take(peer.id))return
       const revision = peer.revision
       moderatedIncoming(peer.key, text, {
         active: () => !stopped && peer.revision === revision,

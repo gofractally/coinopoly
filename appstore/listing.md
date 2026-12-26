@@ -1,10 +1,10 @@
 Your rival owns Bitcoin Cash. You land on Bitcoin. Buy it to block their Cobalt pair, or start an auction and see how high they'll bid?
 
-Collect rent across 22 networks, four exchanges and two mining pools. Follow the cyan line to find all four exchanges. Check the rent at every staking level before bidding. Roll for turn order. Play until one person remains, or set a fixed number of rounds and finish with the most cash. Doubles earn another roll. Three in a row send you to Cold Storage.
+Collect rent across 22 networks, four exchanges and two mining pools. Follow the cyan line to find all four exchanges. Check the rent at every staking level before bidding. Roll for turn order in unranked games. Play until one person remains, or set a fixed number of rounds and finish with the most cash. In unranked games, doubles earn another roll. Three in a row send you to Cold Storage.
 
 ## Buy the network or invest in a rival
 
-Win a network’s IPO at list price or auction and take 80 shares. The other 20 go into a trading pool. Buy into a rival’s network to collect part of its rent, or sell shares to raise cash. Check the full quote before trading. Each order moves the price.
+Win a network’s IPO at list price or auction and take 80 shares. The other 20 go into a trading pool. Buy into a rival’s network to collect part of its rent, or sell shares to raise cash. Tap Buy or Sell once per share. Review the full quote and press Send. Each order moves the price.
 
 Hold at least 80 shares in every active network of a color to build. A fifth stake creates a **Validator hub**. Each stake adds 20% of its cost to the trading pool. Unstaking returns the other 80%. Need cash before you complete a set? Run an **ICO** to auction some or all of your shares in a single lot once per turn.
 
@@ -14,6 +14,8 @@ Roll first or let the dice roll after seven idle seconds. Read the property card
 
 ## Choose a table
 
+This preview uses disposable test accounts and balances. Tokens have no cash value. A public funded listing takes deposits before WebRTC setup. A private game verifies peer connections before asking for payment.
+
 Request full screen to bring the board forward. Select the Home account button to restore the toolbar.
 
 Your piece appears in front of your public profile picture or your locally generated robot. Named opponents get the same treatment. A green or red flash marks a completed share trade on the board and shows the latest price per share.
@@ -21,18 +23,20 @@ Your piece appears in front of your public profile picture or your locally gener
 Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 19 Chance and Community cards inspired by crypto history. Fly to the Moon, collect a UNI airdrop or pay for Bitcoin Pizza Day.
 
 - **Solo.** Choose up to three rivals from seventeen illustrated crypto pioneers, including Bytemaster, Brendan Blumer, Charles Hoskinson and Brock Pierce. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **Shares practice** with 80 shares and a node each on BitShares, Hive and EOS.
-- **Play offline.** Install Home and open Cryptopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
-- **Funded games.** Choose **Lobby → Host game** to deposit an ante and list a game. Anyone paying the same token and amount can take an open seat. The lobby shows the pot and payout rules before each Wallet approval. A 2 PSI pot split by final cash balances of 1,200 and 800 pays 1.2 and 0.8 PSI.
+- **Play offline.** Install Home and open Coinopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
+- **Funded games.** Choose **Lobby → Funded games → Host game** to deposit an ante and list a game. Anyone paying the same token and amount can take an open seat. The lobby shows the pot and payout rules before each Wallet approval. A 2 test PSI pot split by final cash balances of 1,200 and 800 pays 1.2 and 0.8 PSI.
 - **Game lobby.** Discover open practice games, ask for a seat or send a short room code. Public listings last up to one hour. Posting and listing are public on-chain actions.
 - **Private game.** Invite up to three friends by Home account or choose from Contacts. Chat by text or voice while everyone gets ready. Every player signs each move.
 
-## Who holds the most CPL?
+## Ranked OPLY
 
-On a compatible test ledger, choose **PoWeR Play** for a free game with other players. Opt in to CPU work on each roll, finish every round and sign the proofs. The table splits 1,000 CPL per seat in proportion to final balances. Solo, practice and early exits earn nothing. This sandbox mines no real PSI.
+**Ranked OPLY · PoWeR Play** is free to enter. Two to four distinct accounts agree to a fixed number of rounds and opt in after WebRTC verification. Seat order is fixed. There are no opening rolls or bonus turns. Each seat independently searches for a proof on every signed roll, including the other players’ rolls. The game can continue while proofs are pending.
 
-Open **CPL ranks** to transfer CPL and see who leads. The leaderboard follows total CPL holdings, including gifts waiting to be collected. Transfers to @ex are blocked.
+Only complete games with a verified proof schedule and every signature count. The ledger divides 1,000.00 OPLY per seat in proportion to closing credits. Your score changes by your allocation minus 1,000.00. For example, a two-player finish of 1,200 and 800 adds +200 and −200 to the respective scores. The public leaderboard shows cumulative net and completed games. Claiming your allocation later does not change your score.
 
-Choose CPL or another eligible test token for private games. Practice uses simulated credits. The PsiDE sandbox uses test tokens with no cash value.
+Open **OPLY ranks** to mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
+
+A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI.
 
 ## Chat safety
 

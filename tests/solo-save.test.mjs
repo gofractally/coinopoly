@@ -48,7 +48,7 @@ test(
       if (!/^\/(protocol|chat-guard|chat-safety|chat-review|chat-blocks|chat-moderation|invitations|invitation-codec|receipts|engine|bot-history|share-prices|market|events|network|solo-save)\.js$/.test(req.url))
         return res.end('<!doctype html><title>Offline practice</title>')
       res.setHeader('Content-Type', 'application/javascript')
-      res.end(await readFile(new URL('../src' + req.url, import.meta.url)))
+      res.end(await readFile(new URL((['/network.js', '/invitation-codec.js'].includes(req.url) ? '../src' : '../src') + req.url, import.meta.url)))
     })
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
     t.after(() => server.close())
@@ -81,7 +81,7 @@ test(
       window.s = await api.practice({
         names: ['You', 'Nova'],
         piece: 6,
-        token: 'CPL',
+        token: 'OPLY',
         preset: 'ipo',
         maxRounds: 2,
         autoSave: true,

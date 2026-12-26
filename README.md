@@ -1,176 +1,59 @@
-# Cryptopoly
+# Coinopoly
 
-![Cryptopoly’s 40-space board with the light-blue network trio beside Block Reward](appstore/screenshots/screenshot-1.webp)
+[Play Coinopoly in Home](http://home.oply.localhost:4916/@cryptopoly/) on this Mac. For a wallet-free game, open **Coinopoly.html**. The local Home preview uses disposable users and test tokens. No live service is deployed. Keep real assets and account credentials out of the preview.
 
-Build a network, take it public and collect your share of the rent. Cryptopoly is a 3D property trading game built with PsiDE’s native Rust service profile. Its 40 spaces include 22 networks in eight color sets, four exchanges and two mining pools. The game draws its city skyline, pieces and dice locally and synthesizes its sound effects. [Third-party credits](THIRD_PARTY.txt) cover the bundled fonts, WebGL library and interface icons.
+Coinopoly puts 22 networks in eight color sets around a 40-space circuit. Its four exchanges sit at the midpoints of the sides, connected by a cyan line. A network’s outer stripe identifies its set. The inner bar shows who owns its 100 shares. Gray marks the trading pool.
 
 ## Start playing
 
-[Play inside Home](https://home.tix31.localhost:9657/@cryptopoly/) on the local development chain. Open the standalone HTML file for wallet-free solo practice. The source release includes both compiled Rust services and the test client for the disposable PsiDE ledger. A site-only App Store installation does not enable settlement.
+1. In **New game → Solo**, choose one to three computer opponents, a piece and elimination or a fixed number of rounds. **Shares practice** opens with stakes in BitShares, Hive and EOS so you can try trading immediately.
+2. Roll for turn order, then roll to move. High total starts. Doubles earn an extra turn. Three in a row send you to Cold Storage. The roll and end-turn controls each have a seven-second clock. Open a panel to pause it.
+3. Buy a network or let the table bid. The winner gets 80 shares. The other 20 go into its pool with one quarter of the price paid. Use **Portfolio** to inspect your holdings or invest in another network. Each Buy adds one share, each Sell subtracts one and **Send** confirms your quoted trade. You can also enter a quantity.
+4. Own at least 80 shares of each network in a complete, unmortgaged set to build. The fifth stake creates a Validator hub. Need cash? Sell shares to the pool or auction a lot in an ICO. Check [all prices, rent and trade rules](RULES.md).
+5. In fixed rounds, finish with the most cash after the bank buys back holdings. In elimination, be the last player standing. Ranked play uses a fixed order and a fixed roll schedule.
 
-**Open a paid table.** Select **Lobby → Funded games → Host game**. Choose 2–4 seats, the token and an ante. Review the full pot and approve the first deposit in Wallet. Other players choose **Review** and pay the same ante to join in order. When full, select **Connect players**. Everyone reviews the roster, chooses **Ready up** and confirms the paid seat. Confirming uses the deposit already held. See [refunds and settlement](ESCROW.md#open-funded-games).
+## Play together
 
-**Offline play.** Install Home, open Cryptopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
+Run **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** to start the local preview. Open a different window for each seat. Anyone who can use this Mac’s preview can act as a test user. Stopping the ledger discards its balances and results.
 
-Select **Roll dice** to decide who plays first. Opening rolls, tiebreaks and regular turns roll automatically after seven idle seconds. Typing or clicking restarts the timer. Roll before buying, trading or building. The default table has three computer opponents. Play to the last player standing or choose 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull or Bear.
-
-Tap a portrait to read a biography. Choose from seventeen illustrated pioneers including Bytemaster, Brendan Blumer, Charles Hoskinson, Brock Pierce and Bitcoin Core contributors. The portraits and game dialogue are fictional depictions. The offline and tournament strategies run locally. You can also share models through Home for individual seats or watch a match. Replies from models require a separate opt-in. [Model details](AI.md) and [portrait references](ARTWORK.md).
-
-**Raise hand** takes the current asking price. Bid on a network IPO, exchange, mining pool or another player's ICO. A successful raise restarts the seven-second clock. Inspect the price and yield on the card. **Trade** lets you bundle assets, shares and cash on either side of a 30-second offer. Propose a counter or ask everyone at the table. Use **Pause** to stop a local game or ask the other players to pause together.
-
-| What you want to do | Control |
+| Local account | Open a seat |
 | --- | --- |
-| Inspect a space | Click or tap it, or open the grid to see all 40 spaces |
-| Read all 19 cards | Choose **Browse both decks** in Help, or inspect a Chance or Community space to open its deck |
-| Orbit the 3D board | Drag with a mouse or one finger |
-| Pan | Shift-drag or move two fingers together |
-| Zoom | Scroll or pinch |
-| Restore the camera | Select **Reset view** or use the angle button to toggle overhead view |
-| Roll or end your turn | Press Space |
-| Close a panel | Press Escape |
+| @alice | [Alice in Home](http://home.oply.localhost:4916/@cryptopoly/) |
+| @bob | [Bob in Home](http://home.bob.localhost:4916/@cryptopoly/) |
+| @carol | [Carol in Home](http://home.carol.localhost:4916/@cryptopoly/) |
+| @door | [Door in Home](http://home.door.localhost:4916/@cryptopoly/) |
 
-Use **Game settings** to adjust sound and animation speed or enable quick computer turns. Without WebGL 2, the game uses a 2D Canvas board with the same rules.
+- **Private game.** Choose **New game → Invite** and enter one to three accounts. Each pair connects over WebRTC. Review the roster and terms in the [waiting room](WAITING-ROOM.md). Ready up, then approve practice, ranked work or the private table’s ante separately. Voice requires microphone permission.
+- **Public games.** Where Lobby is connected, request a seat using an [invitation or short code](INVITATIONS.md). Public listings and posts leave a ledger record. A publicly funded game takes deposits before pairing. If the roster fails to activate within five minutes of filling, each depositor can recover their own payment.
+- **Funded settlement.** A private table checks connections before requesting deposits. A cooperative exit splits the pot by signed cash balances. Early exit does not liquidate property. If a dispute starts, confirm the exact claim or submit newer unanimous evidence before its five-minute deadline. Each newer checkpoint clears every earlier confirmation. Missing the current deadline forfeits your share. See [Wallet, disputes and refunds](ESCROW.md).
+- **Offline play.** Open the installed Home game online once and wait for **Offline ready**. Resume solo or use [LAN practice](OFFLINE.md) for two to four nearby devices. Local URLs above work only on the preview computer.
 
-Each standard seat starts with 1,000 game credits. The ◈ symbols on the board and in **Portfolio** show credits. The token ante sets the size of the settlement pot separately. Both are simulated in the standalone edition. At the end of a fixed-length game, the bank buys back all holdings and splits public networks’ proceeds among their shareholders. The highest cash balance wins. An early exit settles signed cash balances as they stand. Sell holdings or release stakes first to include their value.
+## Ranked OPLY
 
-### Buy a network or invest in a rival
+**Ranked OPLY · PoWeR Play** is free to enter. Two to four distinct accounts agree to a fixed number of rounds and opt in after WebRTC verification. Seat order is fixed. There are no opening rolls or bonus turns. Each seat independently searches for a proof on every signed roll, including the other players’ rolls. The game can continue while proofs are pending.
 
-The first bank sale of a network is its **IPO**. A direct purchase or winning auction bid gives the buyer 80 of the 100 shares. The other 20 enter an automated market with a quarter of the price paid. **Portfolio** and **Shares** show ownership pies and an 80% indicator. Each player receives rent in proportion to their holdings. Dividends on unsold shares go to the bank outside the trading pool.
+Only complete games with a verified proof schedule and every signature count. The ledger divides 1,000.00 OPLY per seat in proportion to closing credits. Your score changes by your allocation minus 1,000.00. For example, a two-player finish of 1,200 and 800 adds +200 and −200 to the respective scores. The public leaderboard shows cumulative net and completed games. Claiming your allocation later does not change your score.
 
-1. Choose **New game → Solo → Shares practice**. Start with 80 shares each of BitShares, Hive and EOS, one node on each and 595 credits left.
-2. Roll for order, then roll to move. Select Hive to review the pool. Use `/market Hive 4` to quote a purchase or `/cashout Hive 4` to quote a sale. Large orders move the price, so check the total before confirming.
-3. Try `/ico Hive 20 50` to auction 20 of your existing shares for at least 50 credits total. The winner pays you. The operator may try one ICO per turn for any lot up to their entire holding, even after selling shares into the pool. No complete set or nodes are required.
+Open **OPLY ranks** to mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
 
-Operating a network and qualifying to build are separate. An operator who drops below 80 stays in control until someone else reaches 80 or the operator sells out. Then the largest remaining player holding takes over.
+A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. Read [how mining works](MINING.md) and [what the signatures establish](PROTOCOL.md).
 
-### Build nodes and a Validator hub
+## Chat and computer players
 
-Hold at least 80 shares in every network of an unmortgaged pair or trio to build. Each of the first four stakes costs half the list price and adds 75% of base rent. The fifth converts the nodes into a **Validator hub**, adding another 175% of base rent.
-
-Each stake adds 20% of its cost to the network’s pool. **Unstake** returns 80% and leaves the pool contribution in place. On Hive, a 45-credit stake adds nine to the pool and releases 36 on unstaking. See [the worked example](RULES.md#ipo-market-and-ico) for the effect on a four-share trade. To mortgage or sell a network to the bank, hold at least 80 shares with no other player invested. These actions use game credits only.
-
-## Players and shares
-
-Each verified seat pairs a public Profiles picture with its board piece. A missing picture uses the Psibase robot for that account, generated locally. Manual and LAN names do not trigger a profile lookup. The original signed seat numbering and pieces stay stable when turn order changes.
-
-A completed share trade lights the property green for the buyer and red for the seller. The pool's spot price is the current cash reserve divided by its share inventory. Trades and stake contributions change the quote. Older pre-circuit saves retain their original ownership, IPO and trading rules.
-
-## Prices and market caps
-
-**Market caps** ranks the 22 selected networks by their recorded USD market cap. Bitcoin ranks first. Each provider’s worldwide rank includes assets outside the game. CoinGecko and CoinPaprika track different sets of assets.
-
-**Board position sets the price.** Peercoin opens at 60 credits and Bitcoin closes at 340. BitShares, Hive and EOS form the light-blue trio just before Cold Storage. Avalanche, BNB Chain and Ethereum form the green trio. Bitcoin Cash and Bitcoin form the final pair. Open any network or bid card to see the rent schedule for a completed set, from bare land through four nodes and the validator hub.
-
-Operating every network of a color doubles base rent. The featured color rotates each round and adds another 50% of base rent. See [all eight sets and their prices](RULES.md#price-rent-and-risk).
+Type `/help` in chat to see commands. Built-in and tournament opponents run locally. A compatible Home can offer optional model sharing, banter and text review with separate permissions. Voice is unfiltered. See [model data and integration](AI.md) and [terms and chat safety](appstore/terms.md).
 
 ### Snapshot sources
 
 [The board snapshot](src/market.js) is fixed at December 25, 2026. No live prices enter the game. Peers check the board, decks, groups and fees before accepting a match. Each change to these definitions creates a different version for replay.
 
-- [CoinGecko markets](https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false) supplied the USD market caps and worldwide ranks for every network except Namecoin.
+- [CoinGecko markets](https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false) supplied the USD market caps and worldwide ranks for the 22 networks.
 - The [BitShares, Hive and EOS quotes](https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitshares,hive,eos,vaulta&order=market_cap_desc&per_page=250&page=1&sparkline=false) were retrieved on December 25. BitShares’ last reported update was December 23. EOS uses the market cap of Vaulta (A) after the [network’s token change](https://vaulta.gitbook.io/vaulta-guides/user-guides/support/faqs/vaulta). The calculation excludes the legacy EOS token.
 - [CoinGecko’s Peercoin data](https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=namecoin,peercoin&order=market_cap_desc&per_page=250&page=1&sparkline=false) recorded $8,440,107 and worldwide rank 1,157 at 20:43:51 UTC.
-- [CoinPaprika’s Namecoin data](https://api.coinpaprika.com/v1/tickers/nmc-namecoin) recorded $10,407,594 and worldwide rank 3,116 at 20:40:05 UTC.
 
-### Other spaces
+## Existing games
 
-Mt. Gox, Kraken, Bullish and Coinbase collect fees according to how many exchanges their owner operates. Foundry USA and AntPool collect a multiple of the dice total. These [exchanges](https://www.coingecko.com/en/exchanges) and [mining pools](https://hashrateindex.com/hashrate/pools) are separate from the color sets. Their in-game prices and fees are fictional.
+Start this package on an empty test ledger. The public lobby and paid seats use table IDs 5–8. OPLY scores and work use IDs 9 and 10. An older standalone installation used IDs 5 and 6 for different records. Do not upgrade a populated instance without checking the table layout, settling its open games and migrating the records. Keep old evidence with its originating verifier. New tables use only the circuit defined by `CIRCUIT`. Incompatible solo saves are left untouched until you start a new game.
 
-Pass or land on **Block Reward** to mine a block worth up to 45 credits from the bank surplus. **The Moon** is a safe stop opposite Block Reward. **SEC** sends you to **Cold Storage**. Roll an even total to move immediately. An odd total releases you after missing that move.
+## Project guide
 
-The three **Chance** spaces (7, 22 and 36) share a ten-card deck. **Lose Keys** sends you directly to Cold Storage. **Community** (2, 17 and 33) has its own nine cards. Draw **Rocket to the Moon** and fly directly to The Moon without another Block Reward. **Block Found** pays up to 50 credits, with the other players covering any bank shortfall from their cash. [See both decks and the history behind all 19 cards](HISTORY.md).
-
-## Play with two to four people
-
-Use the local sandbox on this Mac. Its root page previews the [App Store listing](appstore/listing.md). Open one tab per player using the account buttons. Alice can invite `bob, carol, door` together. The two-view PsiDE editor can also run a pair of accounts side by side. Separate peer connections carry the conversation and signed moves. No one needs to share an invite code for a named game.
-
-- **Free practice** is the default. Choose any simulated currency label. No payment, mining or ranking change occurs.
-- **Earn CPL · PoWeR Play** appears on supported networks. Each player opts in separately after WebRTC verification. A background worker searches for one proof per roll. The dice never wait for that search. Pause and resume beside the chat, or open **Exit** to stop and forfeit rewards. Everyone must finish the full schedule and sign the result. Keep the tabs open until each player claims. There is no ante.
-- **PsiDE test wallet** uses existing balances. Each test account can play with test PSI. Alice and Bob also have CHIPS. Pick other eligible tokens by number. The wallet approves the exact amount separately. A game using previously earned CPL redistributes that pot without issuing new tokens.
-
-### CPL and ranks
-
-A successful free table splits **1,000.00 CPL per seat** according to final cash balances. Practice, bots, unfinished games and failed proofs issue nothing. Different player accounts can still be controlled by the same person or external software. The service trusts unanimous signatures over board transitions. The work requirement deters repeated claims but cannot establish a human identity, prevent collusion or measure a standard computer.
-
-**CPL ranks** shows the public beneficiary totals. Use it to send CPL or collect a transfer. The issuer hook updates a sorted index when the beneficiary changes. Moving an inbox balance to your own wallet counts once. Transfers to @ex are blocked. See [issuance, ranking, wallet powers and the token icon](ESCROW.md#free-games-and-cpl).
-
-The local ledger checks real work over simulated PoWeR Play rounds. It cannot pay real PSI. A separately configured network requires a compatible PoWeR Play service and a funded PSI round. The game awards qualifying work to the highest finishing account, split for ties. Actual payouts depend on the native round. See [the opt-in build procedure](ESCROW.md#optional-native-power-play-integration).
-
-![A private four-seat game with table chat and voice](appstore/screenshots/screenshot-2.webp)
-
-
-### Try a private table with two accounts
-
-1. In the updated PsiDE editor, open the source folder and **Build**. With **@alice** selected, choose **Reset → Reset + CHIPS** if you want a second token for this test. Reset discards the previous test ledger. Then choose **Peer → @bob**. The two Home views share the new ledger. On the development Mac, the separate **Open Cryptopoly Sandbox.command** launcher opens two tabs with the same test asset choices.
-2. In Alice's view, choose **Invite**. Type `bob` or use **Contacts**. Pick a piece, game length and **PsiDE test wallet**. Choose a token, check its ID and issuer and enter the amount for each player. Try **2.50 CHIPS** per seat. The total pot is 5.00 CHIPS. You can choose **Free practice** instead and label a simulated stake without a payment.
-3. Choose **Send invitation**. Bob has 90 seconds to accept. Choose a piece and **Join room**. A connection check verifies the signed table terms and the two browsers' WebRTC certificates. The host has first choice of piece. Check both assignments in the room.
-4. Type in **Table chat** or choose **Join voice**. Voice is optional. Each player grants microphone permission separately. In a deployed Home dock the account must first allow Cryptopoly under **May use the camera and microphone**. Cryptopoly requests audio only. **Mute** pauses outgoing sound, the speaker icon silences the other player and the red phone leaves voice. **Add contact** suggests the authenticated opponent to Contacts for review. Preview contacts last for this test session only.
-5. Check the names, token, amount, pot and round count. Choose **Ready up** on each side, then **Approve test ante** separately. The invitation and ready check never spend a token. To change the terms, leave and propose another table. When both players fund the table, both sign the opening position. **Chat** stays available beside the board.
-6. Keep the tabs open. Private session keys disappear on reload. Choose **Signed state → Export proof** for a signed record. Messages and audio stay out of it. Choose **Exit** to propose an agreed close or open a dispute.
-
-The named flow uses the same `dock.peer` API as Chat. See [account introductions](INVITATIONS.md), [waiting-room design](WAITING-ROOM.md) and [wallet and contact permissions](ESCROW.md). The installed preview simulates provider routing with disposable accounts. The live Contacts app and live provider are outside this local test.
-
-### Play on a local network
-
-Choose **New game → Play on the local network**. Offline, choose **Host LAN** or **Join LAN** under **New game**. Each seat exchanges one invitation and one answer file with the host. WebRTC then connects every pair. All devices sign the game, and text chat stays at the table. The nickname is unverified and cannot be added to Contacts. This mode has no transactions or earnings.
-
-The separate **Host code** and **Join code** options in connected Home are for two-party CP1 invitations. They use a different format. Compare the full table ID, terms and pieces before starting any game. Firewalls can block a direct route.
-
-### Exit and verify a game
-
-For an agreed close, all players sign the exit. In a wallet match, choose **Submit signed exit** to settle immediately. During a dispute, review the submitted balances and choose **Confirm this claim**, or submit a newer proof. A newer proof clears earlier confirmations and starts a fresh five minutes. Only the submitter is already confirmed. An unconfirmed seat at the deadline is abandoned and loses its share. Anyone can finalize after the deadline. Eligible players can then claim their allocations. The entire pot, including the bank’s share and forfeited antes, is divided in proportion to eligible cash balances. If all eligible balances are zero, the split is equal. Practice uses local clocks and moves no tokens.
-
-Use **Signed state → Verify saved proof** for a current match. The separate **Verify Cryptopoly.html** viewer also supports the earlier 36-space, 40-space staking and 40-space IPO editions. Open the viewer and choose an exported JSON proof. Replay checks the signed history and balances. It cannot establish whether a newer checkpoint exists or funds were transferred. Keep all players on the same version during a match. Wallet recovery uses the current rules only. See [the protocol guide](PROTOCOL.md) for details.
-
-## Use the PsiDE project
-
-The source folder is ready for PsiDE's **Open folder**, **Build** and **Test UI** commands. Use an SDK supporting the native `service-v1` profile. The release ZIP includes the source under `source/`, compiled service, Home client, query service and site. Run **Verify** in PsiDE to rebuild it. A byte match establishes reproducibility only.
-
-For a wallet exercise, use **Open Cryptopoly Sandbox.command** beside **Cryptopoly-PsiDE.zip** on the development Mac. It opens Alice and Bob on one disposable ledger. Select **PsiDE test wallet** in both tables. Approve each test transfer separately. Keep the launcher running until both players claim. Use **New game → Recover test escrow** after a reload. Recovery lets you settle from the latest backup or submit newer evidence. It cannot resume play.
-
-**No live deployment is included.** The service, client and UI pin the supplied release to the local fixture. The browser checks use both disposable PSI and custom CHIPS. The source also accepts eligible numeric token IDs, in minimum units, subject to the asset checks in the contract. The separate network-target build tool accepts a chain ID supplied by the developer. It writes a new project without publishing, signing or funding it. See [ESCROW.md](ESCROW.md) for the commands, network restrictions and review still needed. Do not rely on the demo for custody of real assets.
-
-## Source map
-
-| Location | Role |
-| --- | --- |
-| [RULES.md](RULES.md), `src/engine.js` | Game rules, operator bitsets, share allocation and local bot policy |
-| [HISTORY.md](HISTORY.md), `src/events.js`, `src/market.js` | Card effects, historical sources and the fixed board snapshot |
-| `src/board.js`, `src/dice-motion.js`, `src/city.js`, `src/art.js`, `src/pieces.js`, `src/fallback.js`, `src/audio.js` | 3D board and camera, city, dice, pieces, Canvas fallback and sound |
-| [INVITATIONS.md](INVITATIONS.md), `src/invitations.js`, `src/mesh.js`, `ui/message-schema`, `src/rooms.js`, `src/social.js` | Account invitations, waiting room, private text and audio |
-| [PROTOCOL.md](PROTOCOL.md), `src/protocol.js`, `src/table.js`, `src/power.js`, `src/receipts.js` | Peer sessions, dice, signatures, verification, recovery |
-| `src/main.js`, `src/style.css`, `ui/` | Browser controls and Home wallet binding |
-| [ESCROW.md](ESCROW.md), `services/`, `shared/`, `client/` | Wallet approval, token escrow and settlement |
-| [AI.md](AI.md), `src/strategy.js`, `src/ai-client.js`, `tools/ai-service.mjs` | Optional capability-based AI host and client |
-| `tests/` | Engine, dice, AI, wallet, UI, WebRTC and dispute tests |
-
-## Rebuild the legacy developer test page
-
-Use current Node.js and esbuild 0.28.2 in a separate tools directory. The script creates a new file and refuses to overwrite an existing file. The standalone entry omits the Home wallet bridge.
-
-```sh
-node --test tests/*.test.mjs
-npm install --prefix ../build-tools esbuild@0.28.2
-ESBUILD_MODULE="$PWD/../build-tools/node_modules/esbuild/lib/main.js" \
-  node tools/standalone.mjs ../Cryptopoly-rebuilt.html
-```
-
-The standalone edition embeds its fonts, graphics code and WebGL dependency. Keep third-party licenses with redistributed copies. For the full PsiDE build and browser tests, follow the linked guides. The standard PsiDE editor test uses `tests/home.json`. The supplied `tests/pside-home.mjs` also invokes those checks directly in Chrome and verifies the compiled plugin's identity.
-
-With Playwright Core and Chrome available, run `node tests/pieces-ui.mjs ../Cryptopoly.html` from this folder. It checks piece selection, node and hub controls, IPOs, share trading and signed history in WebGL and Canvas. You can point `PLAYWRIGHT_MODULE` at the absolute path to Playwright Core’s `index.mjs`.
-
-## Chat safety
-
-Local text checks run even offline. Keep chat friendly and about the game. No links, advertising, unrelated products, crude or suggestive remarks, bullying or requests for private contact. Never share personal information. Voice is unfiltered.
-
-In Home, open **Game settings → Text review**, select a shared model, add optional rules and save. These rules can tighten the built-in policy. Keep sensitive information out of them. Review covers incoming and outgoing text, recent lobby posts and bot replies. A separate approval lets the selected provider receive those rules with one message at a time. Chat text can include anything typed into it. The game adds no account name, board, keys or history to these requests. Other players can have their own review settings. Review can cost money. Repeated lines reuse a verdict in memory. At most 100 new reviews start per ten minutes per open game. Unchecked lines stay hidden if review fails or reaches that limit. Save settings again to retry after an error, or select local checks only.
-
-New incoming violations generate up to three private warnings. The third mutes that player’s text and voice and stops further model checks of their messages. Notices are delivered only when the other player is reachable. Earlier lobby history is filtered without sending warnings. Model errors never count as strikes.
-
-Review dated reasons and unblock players in **Game settings**. The list belongs to your signed-in account on this network. Guest labels are temporary and unverified. A blocked player can still join a game and play, with a visible warning. Blocking does not hide public transactions or prevent game actions.
-
-**Use another device.** In Home, choose **Game settings → Enable sync** and approve up to 128 KiB in Files. Saving your first review change can also request access. The game syncs the provider and model name, extra rules, dated warning categories, account blocks and clears. It also saves recent lobby post IDs to avoid counting them twice. Vault encrypts this file before it reaches Files. Network observers may see the file path, size and update times. Writes can use network resources. A local copy remains in browser storage, including any changes waiting to sync. Check for **Encrypted settings synced** before moving to another device.
-
-Sign in with the same account and Vault on that network. The game checks for changes at startup, on return, on reconnect and each minute while visible. **Refresh** checks immediately. If that model is unavailable, unchecked chat stays hidden. Share the model on this device, choose another or select local checks. API keys, grants, session IDs, chat text and guest identities stay out of the settings file. With no Files access, changes stay on this device. Standalone practice uses local checks.
-
-Filters can miss unfamiliar phrases and block innocent ones. Adult supervision is still important. Public lobby history remains on chain.
+The stable service account is `@cryptopoly`. Coinopoly uses that identifier for invitations, service calls and signed records. `src/engine.js` implements the rules, `src/protocol.js` and `src/table.js` coordinate play, and `services/`, `shared/` and `client/` provide the PsiDE service and wallet integration. See [the event decks and historical sources](HISTORY.md) and [the listing](appstore/listing.md).

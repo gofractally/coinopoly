@@ -61,11 +61,11 @@ test("screenshots use supported names, numbering and sizes", () => {
   }
 });
 
-test("the store, game and CPL use the same reviewed rocket artwork", async () => {
+test("the store, game and OPLY use the same reviewed rocket artwork", async () => {
   const { mark } = await import("../src/mark.js");
   assert.equal(mark, "data:image/svg+xml;base64," +
     Buffer.from(bytes("appstore/icon.svg").toString().trim()).toString("base64"));
-  const png = bytes("assets/cpl.png");
+  const png = bytes("assets/oply.png");
   assert.ok(png.length > 0 && png.length <= 32768);
   const { createHash } = await import("node:crypto");
   const cid = Buffer.concat([Buffer.from("01551220", "hex"), createHash("sha256").update(png).digest()]);

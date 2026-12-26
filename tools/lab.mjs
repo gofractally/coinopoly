@@ -90,9 +90,9 @@ export async function createSandbox(sdk, release) {
                   stake_seat: 'payment',
                   refund_seat: 'payment',
                   read_wallet: 'balances',
-                  accept_cpl: 'accept',
-                  collect_cpl: 'payment',
-                  send_cpl: 'payment',
+                  accept_oply: 'accept',
+                  collect_oply: 'payment',
+                  send_oply: 'payment',
                   claim: 'payment',
                 }[req.method]
             )

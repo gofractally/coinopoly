@@ -4,7 +4,7 @@
 #[allow(non_snake_case)]
 mod service {
     use cryptopoly::tables::{
-        AwardTable, LeaderTable, ListingTable, LobbyMessageTable, PaidTable, RoomTable,
+        AwardTable, ScoreTable, ListingTable, LobbyMessageTable, PaidTable, RoomTable,
         SeatIndexTable, SeatTable, ShareTable,
     };
     use cryptopoly_core::{
@@ -99,32 +99,38 @@ mod service {
             let start = if after.is_empty() {
                 Unbounded
             } else {
-                let key = after.split_once('.').and_then(|(units, id)| {
-                    Some((!units.parse::<u64>().ok()?, id.parse::<u64>().ok()?))
+                // Page by the same unsigned sort key as the table so both
+                // sides of zero fit the existing numeric cursor format.
+                let key = after.split_once('.').and_then(|(rank, id)| {
+                    Some((rank.parse::<u64>().ok()?, id.parse::<u64>().ok()?))
                 });
-                Excluded(key.unwrap_or_else(|| abort_message("Invalid CPL cursor")))
+                Excluded(key.unwrap_or_else(|| abort_message("Invalid OPLY cursor")))
             };
             let n = first.clamp(1, 100) as usize;
-            let table = LeaderTable::with_service(APP);
-            let entry = |account: u64, units: u64| {
+            let table = ScoreTable::with_service(APP);
+            let entry = |account: u64, units: i64, games: u32| {
+                let magnitude = units.unsigned_abs();
+                let sign = if units < 0 { "-" } else { "" };
                 json!({
                     "account":account.to_string(),"user":AccountNumber::new(account).to_string(),
-                    "units":units.to_string(),"balance":format!("{}.{:02}",units/100,units%100)
+                    "units":units.to_string(),"games":games,
+                    "net":format!("{sign}{}.{:02}",magnitude/100,magnitude%100)
                 })
             };
-            let me = account
-                .parse::<u64>()
-                .ok()
-                .map(|id| entry(id, table.get_index_pk().get(&id).map_or(0, |r| !r.inverted)));
-            let index = table.get_index_by_total();
+            let me = account.parse::<u64>().ok().map(|id| {
+                let row = table.get_index_pk().get(&id);
+                let (units, games) = row.map_or((0, 0), |r| (r.units, r.games));
+                entry(id, units, games)
+            });
+            let index = table.get_index_by_net();
             let mut entries = index.range((start, Unbounded));
             let mut next = String::new();
             let rows: Vec<_> = entries
                 .by_ref()
                 .take(n)
                 .map(|r| {
-                    next = format!("{}.{}", !r.inverted, r.account);
-                    entry(r.account, !r.inverted)
+                    next = format!("{}.{}", r.by_net().0, r.account);
+                    entry(r.account, r.units, r.games)
                 })
                 .collect();
             if entries.next().is_none() {
@@ -151,7 +157,7 @@ mod service {
             let (network, now) = block();
             let room = if session.len() == 64 {
                 let reward = AwardTable::with_service(APP).get_index_pk().get(&session);
-                let shares:Vec<_>=ShareTable::with_service(APP).get_index_pk().range((session.clone(),0)..=(session.clone(),127)).map(|s|
+                let shares:Vec<_>=ShareTable::with_service(APP).get_index_pk().range((session.clone(),0)..=(session.clone(),511)).map(|s|
                     json!({"index":s.index,"hash":s.hash,"window":s.window,"nonce":s.nonce.to_string(),"weight":s.weight.to_string()})).collect();
                 RoomTable::with_service(APP).get_index_pk().get(&session).map(|r|json!({
                     "shares":shares,
@@ -179,7 +185,7 @@ mod service {
         user: Option<AccountNumber>,
     ) -> Option<HttpReply> {
         if get_sender() != http_server::SERVICE {
-            abort_message("Only HTTP may serve Cryptopoly");
+            abort_message("Only HTTP may serve Coinopoly");
         }
         serve_pql(&request, &Query(Box::new(Reader))).or_else(|| serve_site(&request, "site"))
     }

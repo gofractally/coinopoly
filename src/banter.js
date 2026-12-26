@@ -247,7 +247,7 @@ function linesFor(topic, state, seat, voice, text, place, human) {
   const prison = state.order ? 'Cold Storage' : 'Validator Jail'
   switch (topic) {
     case 'identity':
-      return ['I’m a fictional Cryptopoly opponent. Happy to talk about this board or the move in front of us.',
+      return ['I’m a fictional Coinopoly opponent. Happy to talk about this board or the move in front of us.',
         'This is a fictional table persona. Let’s keep it to our game.']
     case 'finance':
       return ['I can talk through in-game prices and rent. I don’t offer real-world investing advice.',

@@ -270,13 +270,13 @@ test('both transport and consent are required before an ante', async () => {
 test('the zero-token path requires named, non-solo, deposit-free sessions', async()=>{
   const rewards={enroll(){throw Error('must not enroll')},attest(){throw Error('must not attest')}}
   await assert.rejects(practice({earn:true,rewards}),/Practice/)
-  assert.throws(()=>peer({earn:true,escrow:rewards,rewards}),/free CPL/)
-  assert.throws(()=>peer({earn:true,tokenId:1,rewards}),/free CPL/)
-  assert.throws(()=>peer({earn:true,ante:20,rewards}),/free CPL/)
+  assert.throws(()=>peer({earn:true,escrow:rewards,rewards}),/free OPLY/)
+  assert.throws(()=>peer({earn:true,tokenId:1,rewards}),/free OPLY/)
+  assert.throws(()=>peer({earn:true,ante:20,rewards}),/free OPLY/)
   assert.throws(()=>peer({tokenId:0}),/ante and token/)
   if (TEST_NETWORK) {
     const s=peer({earn:true,rewards})
-    assert.equal(s.token,'CPL')
+    assert.equal(s.token,'OPLY')
     assert.equal(s.tokenId,0)
     assert.equal(s.funded,false)
     await assert.rejects(s.invite(),/account invitation/)
@@ -303,10 +303,10 @@ test('maximum schedule completion binds the exact signed result and each ordered
   const keys=await importKeys(seats.map(s=>s.raw),terms)
   const c={session:await termsId(terms),hash:await sha('finished'),balances:[1200,900,800,1100],
     rolls:await Promise.all(Array.from({length:128},(_,i)=>sha('post-roll-'+i))),
-    windows:Array.from({length:128},(_,i)=>5+Math.floor(i/10)),
-    nonces:Array.from({length:128},(_,i)=>String((BigInt(i)<<56n)+23n))}
+    windows:Array.from({length:512},(_,i)=>5+Math.floor(i/10)),
+    nonces:Array.from({length:512},(_,i)=>String((BigInt(Math.floor(i/4))<<56n)+BigInt(i%4)+23n))}
   const sigs=await Promise.all(seats.map(s=>signCompletion(s.sign,c,32)))
-  const message=['cryptopoly/completed/v1',c.session,32,c.hash,c.balances.join(','),c.rolls.join(','),
+  const message=['cryptopoly/completed/v2',c.session,32,13,c.hash,c.balances.join(','),c.rolls.join(','),
     c.windows.join(','),c.nonces.join(',')].join('|')
   for (let i=0;i<keys.length;i++) {
     await checkCompletion(keys[i],c,32,sigs[i])

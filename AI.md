@@ -1,6 +1,6 @@
 # Local opponents and an optional shared AI service
 
-Cryptopoly plays offline by default. In **New game → Solo**, choose one of the available strategies.
+Coinopoly plays offline by default. In **New game → Solo**, choose one of the available strategies.
 
 - **Built-in · offline** values holdings and legal trades using public positions, expected rent, redemption and sale values, share ownership, and cash reserves.
 - **Tournament · offline** runs the bundled learned policy trained on public practice decisions. Both offline strategies run in the browser and work without model credentials.
@@ -9,6 +9,8 @@ Cryptopoly plays offline by default. In **New game → Solo**, choose one of the
 Solo live bidders use the local `botAuctionBid(state, seat)` policy even when the seat uses a Home model for other decisions. A seven-second auction does not wait on a provider query. The player or protocol still initiates and signs every actual move. See [RULES.md](RULES.md) for the strategy hook.
 
 ## Fictional table banter
+
+In the local Home preview, choose **Local AI replies** to use LM Studio with the built-in or tournament strategy. The preview sends recent chat and public table context to the local model only after you opt in. Your strategy still chooses moves. Chat replies wait at least two seconds, with up to another second of variation. Each player can post once every three seconds.
 
 Computer opponents can reply to your table chat about the board, bids, trades, rent and recent play. The characters are fictional personas. Replies are local by default. When setting up **AI via Home**, the separate **Let selected models reply to table chat** option allows an approved model to receive the current message, the bot’s nickname and its board position. It does not receive the conversation history, player names, wallet data, or signed evidence through this feature.
 
@@ -58,15 +60,10 @@ The adapter sends public economic data and legal actions. It omits seat names, f
 
 The MessagePort request names its four `tileFields` as operator seat, stake level, share register and purchase basis. Home uses a mortgage flag and a separate share register by asset ID. The register counts shares held by each seat. On the 22-network circuit, `pools[id]` supplies the remaining shares and reserve in credits. Each `quotes` entry gives the move index and the whole-lot credit amount for a pool buy or sale. The spot price alone misses price impact. Use the supplied route to map positions to persistent asset IDs.
 
-The model chooses among legal moves. Before moving, only a roll is available. The network IPO gives its buyer 80 shares. Building requires at least 80 in every active member of the set. The operator can sell into the pool or auction an existing lot in one ICO per turn. The wire name is still `ipo`. For example, when schema 1 is `["ipo","id","shares","price"]`, the compact row `[1,3,25,30]` offers 25 shares of space 3 at a minimum total of 30 credits. If it is the sixth legal move, reply with `{"index":5}`. Historical tables keep the earlier whole-asset and IPO rules.
+The model chooses among legal moves. Before moving, only a roll is available. The network IPO gives its buyer 80 shares. Building requires at least 80 in every active member of the set. The operator can sell into the pool or auction an existing lot in one ICO per turn. The wire name is still `ipo`. For example, when schema 1 is `["ipo","id","shares","price"]`, the compact row `[1,3,25,30]` offers 25 shares of space 3 at a minimum total of 30 credits. If it is the sixth legal move, reply with `{"index":5}`.
 
 For other applications, use `await client.query(text, signal)`. A grant allows one pending request, at most 8,192 input characters and 8,192 output characters per request. The provider should honor cancellation. The optional PsiDE model driver expects JSON output. A host with a different provider can supply `createQueryService(async ({app,purpose,text,signal}) => responseText)` instead, keeping credentials in its own process.
 
-## Scope and tests
+## Text review and privacy
 
-This is an embeddable host/client library. The optional MessagePort wiring is an embeddable library. The in-game Home integration uses the models the current account has approved. Local tests cover independent grants, invalid requests, cancellation, quotas, redaction, and the separate consent gate for live banter. The SDK adapter was also exercised with a loopback stub serving a model response. Model quality and latency depend on the selected local model.
-
-```sh
-node --test tests/ai.test.mjs tests/home-ai.test.mjs tests/banter.test.mjs tests/live-banter.test.mjs
-node tests/ai-studio.mjs "$CLPSI_PSIDE_SDK"
-```
+Home can offer separate consent for text review, even when no model chooses moves. A review sends the current message and your rules to the provider. This can include personal information typed in chat and can incur provider charges. Built-in local filters run first. If review fails, unchecked lines stay hidden. Voice remains unfiltered. See [chat safety and optional encrypted settings sync](appstore/terms.md#chat-safety). The disposable preview does not guarantee availability of a model, Files or a particular provider.

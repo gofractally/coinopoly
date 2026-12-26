@@ -1,7 +1,8 @@
 import { founders } from './founders.js'
 import sheet from './portraits.js'
 import { addressesCharacter, replyToChat } from './banter.js'
-import { liveBanter } from './home-ai.js'
+import { liveBanter, localBanter, localChatModel } from './home-ai.js'
+import { chatGuard } from './chat-guard.js'
 
 document.documentElement.style.setProperty('--founders', 'url("' + sheet + '")')
 const defaults = [5, 0, 1, 2]
@@ -82,13 +83,28 @@ export function lineup(onSwap, badge) {
 
 // One reply per human message. Keep chat out of the game transcript, the
 // strategy adapter and the action dispatcher. A new game drops outstanding jobs.
-export function tableBanter(s, models, enabled, active) {
-  let next = 0, pending, turnNumber = 0
-  const cancel=()=>{pending?.abort(); pending=undefined}
+export function tableBanter(s, models, enabled, active, useLocal=false) {
+  let next=0, pending, turnNumber=0
+  let provider=useLocal && s.local ? localChatModel() : undefined
+  const jobs=new Set()
+  function disable() {
+    enabled=false
+    provider=undefined
+    for (const job of jobs) job.abort()
+    jobs.clear()
+    pending=undefined
+  }
   return {
-    get enabled() { return enabled },
-    get available() { return models?.some(Boolean) },
-    disable() { enabled=false; cancel() },
+    get enabled() { return !!(enabled || provider) },
+    get localAI() { return !!provider },
+    get available() { return !!(models?.some(Boolean) || localChatModel()) },
+    enableLocal() {
+      if (!s.local || s.finished || !localChatModel()) return false
+      disable()
+      provider=localChatModel()
+      return true
+    },
+    disable,
     async answer(text) {
       const candidates=s.names.map((_,i)=>i).filter(i=>i!==s.me && character(s,i) && !s.state.players[i].out)
       if (!candidates.length || s.finished) return
@@ -98,17 +114,31 @@ export function tableBanter(s, models, enabled, active) {
       const state=s.state, profile=character(s,seat)
       const request={text,state,seat,profile}
       const local=replyToChat({...request,history:s.messages,turnNumber:++turnNumber})
+      const version=chatGuard.version
+      const job=new AbortController()
+      jobs.add(job)
+      // Run the model during the reading pause. A slow model never holds
+      // up play. New tables, account changes and revocation drop late lines.
+      const pause=new Promise(done=>{
+        const timer=setTimeout(done,2000+Math.floor(1000*Math.random()))
+        job.signal.addEventListener('abort',()=>{ clearTimeout(timer); done() },{once:true})
+      })
       let reply=local, online=false
-      if(enabled && !pending && models?.[seat] && active(seat)){
-        const job=pending=new AbortController()
-        try {
-          reply=await liveBanter(models[seat],{...request,consent:true},job.signal)
-          online=true
-        } catch { /* A declined or unavailable connection always falls back locally. */ }
-        finally { if(pending===job) pending=undefined }
-        if(job.signal.aborted) return
-      }
-      if(reply && !s.finished && !s.state.players[seat]?.out) await s.botReply(seat,reply,online)
+      try {
+        if(!pending && (provider || (enabled && models?.[seat] && active(seat)))){
+          pending=job
+          try {
+            reply=provider
+              ? await localBanter(provider,{...request,me:s.me,consent:true},job.signal)
+              : await liveBanter(models[seat],{...request,consent:true},job.signal)
+            online=true
+          } catch { /* A declined or unavailable model falls back to the built-in reply. */ }
+          finally { if(pending===job) pending=undefined }
+        }
+        await pause
+        if (!job.signal.aborted && version===chatGuard.version && reply && !s.finished && !s.state.players[seat]?.out)
+          await s.botReply(seat,reply,online)
+      } finally { jobs.delete(job) }
     },
   }
 }

@@ -306,6 +306,8 @@ export function lan(options = {}, callbacks = {}) {
   }
   async function join(code) {
     const invite = decode(code, 'offer')
+    check(!options.requireCircuit || invite.openingRoll === true,
+      'This invite uses an earlier board. Ask the host to create a new game.')
     begin(invite.id, invite.seat, invite.count, invite.maxRounds, invite)
     names[0] = invite.name
     try {

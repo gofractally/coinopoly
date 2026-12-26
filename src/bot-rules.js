@@ -50,7 +50,7 @@ export function rulesFor(state) {
   const control=state.route ? '' : 'The operator keeps control until selling out, then highest share count takes control (lowest seat wins ties). '
   const bail=state.route ? 'no bail' : 'pay 25 before rolling to unlock'
   const timing=state.route ? 'after rolling' : 'before rolling, buying or ending'
-  return `Cryptopoly. 2-4 seats start with 1000 credits at Block Reward (0). ${state.maxRounds ? objective : elimination}
+  return `Coinopoly. 2-4 seats start with 1000 credits at Block Reward (0). ${state.maxRounds ? objective : elimination}
 ${ordered ? opening : turn} Crossing 0 pays up to 45. Safe: Moon (20), visiting ${ordered ? 'Cold Storage' : 'jail'} (10). SEC (30) locks at 10, ${bail}. Either roll unlocks, only even totals move.
 ${ordered ? (state.route ? circuitRules(state) : orderedDecks) + ' The Lose Keys Chance card sends the player directly to Cold Storage without an extra Block Reward.' : decks} Community includes a 50 block bonus (rivals share any unpaid portion from cash), staking rewards, losses and redistributions. Chance includes grants, losses, collection from others, lockup, a direct Moon flight without an extra Block Reward, and a crash charging 20 + 10 per operated network. Bank bonuses draw only from unreserved surplus.
 ${state.route ? bankAuction : ordered ? liveAuction : auction}

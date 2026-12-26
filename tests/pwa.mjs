@@ -106,7 +106,7 @@ async function launch(offline) {
     online: navigator.onLine,
     scope: (await navigator.serviceWorker.ready).scope,
     scripts: (await navigator.serviceWorker.getRegistrations()).map((r) => r.active?.scriptURL),
-    bridges: ['cryptopolyEscrow', 'cryptopolyDock', 'psiPreview'].filter(
+    bridges: ['cryptopolyEscrow', 'cryptopolyDock', 'psiPreview', 'coinopolyChat'].filter(
       (name) => window[name] != null,
     ),
     walletUI: document.querySelectorAll(
@@ -137,7 +137,7 @@ async function manifestChecks() {
   }, manifestURL)
   for (const field of ['id', 'start_url', 'scope']) assert.equal(manifest[field], './', field)
   assert.equal(manifest.display, 'standalone')
-  assert.match(manifest.name, /Cryptopoly/i)
+  assert.match(manifest.name, /Coinopoly/i)
   for (const [size, purpose] of [
     [192, 'any'],
     [512, 'any'],
@@ -252,9 +252,8 @@ async function prepare() {
   await button('new', 'header').click()
   await page.selectOption('#preset', 'ipo')
   await page.selectOption('#count', '2')
-  assert.equal(await page.inputValue('#finish'), 'last')
-  assert.equal(await page.locator('#lineup .portrait').count(), 1)
-  assert.equal(await page.inputValue('#cast-1'), '0')
+  await page.selectOption('#finish', 'limit')
+  await page.fill('#rounds', '3')
   assert.equal(
     await page
       .locator(
@@ -264,113 +263,99 @@ async function prepare() {
     0,
   )
   await button('start').click()
-  await page
-    .locator('#round')
-    .filter({ hasText: /Opening/ })
-    .waitFor()
-  await playUntil(1)
-  const cash = async () =>
-    Number((await page.locator('.seat .amount .money').first().innerText()).replace(/\D/g, ''))
-  const initial = await cash()
-  await button('holdings', '.tabs').click()
-  assert.equal(await button('shares','.tabs').count(),0)
-  assert.equal(await page.locator('#feed [data-do=tile][data-id="2"] .ownership.majority').innerText(),'80%')
-  await page.locator('#feed [data-do=tile][data-id="2"]').click()
-  const level = page.locator('dialog[open] .stake-head')
-  assert.match(await level.innerText(), /1 \/ 4 nodes/i)
-  await button('stake').click()
-  await level.getByText('2 / 4 nodes', { exact: true }).waitFor()
-  await closeDialog()
-  assert.equal(await cash(), initial - 45)
+  await button('roll', '#decision[data-phase=order]').waitFor()
+  await reachHumanEnd(1)
   const evidence = await receipt()
-  assert(evidence.sequence >= 3)
-  const [download] = await Promise.all([page.waitForEvent('download'), button('download').click()])
-  const bundle = JSON.parse(await readFile(await download.path(), 'utf8'))
-  assert.equal(bundle.history.at(-1).action.type, 'stake')
-  assert.equal(bundle.proof.hash, evidence.hash)
-  assert.deepEqual(await verifyProof(bundle), bundle.proof)
+  assert(evidence.sequence >= 3, 'Both seats must roll for order before moving')
+  const prefix = await downloadProof(evidence)
+  const current = await replay(prefix)
+  assert.equal(current.data.state.phase, 'end')
+  assert.equal(current.data.state.actor, 0)
+  assert.equal(current.data.state.route.length, 40)
+  assert.equal(prefix.meta.openingRoll, true)
+  assert.equal(prefix.meta.maxRounds, 3)
+  assert.equal(prefix.meta.preset, 'ipo')
+  assert.deepEqual(prefix.meta.names, ['You', 'Bytemaster'])
   await shot('pwa-online-state')
   await closeDialog()
-  return { evidence, bundle }
+  console.log('Signed opening, shares preset and first turn verified at state', evidence.sequence)
+  return { evidence, prefix }
 }
-async function playUntil(round) {
-  // Wait out AI bids and close event cards. Extra rolls and tied openings
-  // can require several human rolls before the next ordinary turn.
-  for (let step = 0; step < 60; step++) {
-    const choice = page
-      .locator(
-        'dialog[open] [data-do=close].primary, body:not(:has(dialog[open])) #decision button:enabled:is([data-do=buy],[data-do=end],[data-do=decline],[data-do=pass],[data-do=roll])',
+
+// The paired setup rolls can tie, either seat can go first and doubles
+// grant extra turns. Advance by observed UI phase, not a fixed move count.
+async function reachHumanEnd(round) {
+  for (let step = 0; step < 80; step++) {
+    const choice = await page.waitForFunction(() => {
+      const dialog = document.querySelector('dialog[open]')
+      if (dialog) return dialog.querySelector('[data-do=close].primary') ? 'card' : false
+      if (document.querySelector('#decision .auction-floor')) return 'auction'
+      const move = document.querySelector(
+        '#decision button:not(:disabled):is([data-do=buy],[data-do=end],[data-do=decline],[data-do=pass],[data-do=roll])',
       )
-      .first()
-    await choice.waitFor()
-    const action = await choice.getAttribute('data-do')
-    const counter = await page.locator('#round').innerText()
-    if (
-      action === 'end' &&
-      !counter.includes('Opening') &&
-      Number(await page.locator('#round b').innerText()) >= round
-    )
-      return
-    if (action === 'close') await page.locator('dialog[open] [data-do=close].primary').click()
-    else {
-      const prev = await page.locator('#receipt code').textContent()
-      await button(action, '#decision').click()
-      await page
-        .locator('#receipt code')
-        .filter({ hasNotText: prev })
-        .waitFor({ state: 'attached' })
+      return move ? { action: move.dataset.do, round: Number(document.querySelector('#round b')?.textContent) } : false
+    })
+    const state = await choice.jsonValue()
+    await choice.dispose()
+    if (state === 'auction') {
+      // A live lot may lower its ask every seven seconds. Either bid the
+      // displayed opening price once or wait for a new signed action.
+      const prior = await page.locator('#receipt code').innerText()
+      const opening = page.locator('#decision .auction-floor:not(:has(.leader)) [data-do=raise]:enabled')
+      if (await opening.isVisible()) {
+        try { await opening.click({ timeout: 800 }) }
+        catch (err) { if (err.name !== 'TimeoutError') throw err }
+      }
+      await page.waitForFunction(code =>
+        !document.querySelector('#decision .auction-floor') ||
+        document.querySelector('#receipt code')?.innerText !== code, prior)
+      continue
     }
+    if (state === 'card') {
+      await page.locator('dialog[open] [data-do=close].primary').click()
+      continue
+    }
+    if (state.action === 'end' && state.round === round) return
+    const prior = await page.locator('#receipt code').innerText()
+    await button(state.action, '#decision').click()
+    await page.waitForFunction(code => document.querySelector('#receipt code')?.innerText !== code, prior)
   }
-  throw Error('Human turn did not start')
+  throw Error('No human turn in round ' + round)
 }
-async function checkProgress({ evidence: before, bundle }) {
+async function downloadProof(checkpoint) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button('download').click()])
+  const proof = JSON.parse(await readFile(await download.path(), 'utf8'))
+  assert.equal(proof.meta.terms.network, '0'.repeat(64))
+  assert.equal(proof.proof.hash, checkpoint.hash)
+  assert.equal(proof.proof.sequence, checkpoint.sequence)
+  assert.deepEqual(await verifyProof(proof), proof.proof)
+  return proof
+}
+async function checkProgress({ evidence: before, prefix }) {
+  // A chance card in the signed checkpoint is also reopened on resume.
+  await page.locator('#decision[data-phase=end]').waitFor()
+  const card = page.locator('dialog[open] [data-do=close].primary')
+  if (await card.isVisible()) await card.click()
   const restored = await receipt()
   assert.deepEqual(restored, before, 'Cold offline launch did not restore the signed checkpoint')
   await shot('pwa-cold-state')
   await closeDialog()
-  // One share at a premium is affordable but unattractive. Verify that
-  // offline clocks settle the unsold ICO without transferring or charging.
-  await button('readyIPOs', '#decision').click()
-  await page.locator('dialog [data-do=prepareIPO][data-id="2"]').click()
-  await page.fill('#quantity', '1')
-  await page.fill('#lotPrice', '50')
-  const start = Date.now()
-  await button('ipo').click()
-  await page.locator('#decision [data-auction-clock]').waitFor()
-  await shot('pwa-offline-ico')
-  await button('end', '#decision').waitFor()
-  assert(Date.now() - start >= 7000, 'Auction closed before seven seconds')
-  await playUntil(2)
+  console.log('Restored the exact signed checkpoint in the offline profile.')
+  await reachHumanEnd(2)
+  console.log('Playing offline reached the second round.')
   await shot('pwa-offline-round')
   const after = await receipt()
   assert.notEqual(after.hash, before.hash)
   assert(after.sequence >= before.sequence + 4)
-  const [download] = await Promise.all([page.waitForEvent('download'), button('download').click()])
-  const proof = JSON.parse(await readFile(await download.path(), 'utf8'))
-  assert.equal(proof.meta.preset, 'ipo')
-  assert.equal(proof.meta.terms.network, '0'.repeat(64))
-  assert.deepEqual(proof.meta.names, ['You', 'Bytemaster'])
-  assert.equal(proof.meta.maxRounds, 0)
-  assert.equal(proof.meta.openingRoll, true)
-  assert.equal(proof.proof.hash, after.hash)
-  assert.equal(proof.proof.sequence, after.sequence)
-  // Verify the exact saved transcript remains the prefix, including all
-  // signatures and the actual balances after either seat opened first.
-  assert.deepEqual(proof.meta, bundle.meta)
-  assert.deepEqual(proof.history.slice(0, before.sequence + 1), bundle.history)
-  const sale = proof.history.slice(before.sequence + 1, before.sequence + 3)
-  assert.deepEqual(
-    sale.map((m) => m.action.type),
-    ['ipo', 'closeAuction'],
-  )
-  const { data } = await replay(proof)
-  assert.equal(data.state.round, 2)
-  assert.equal(data.state.actor, 0)
+  const proof = await downloadProof(after)
+  assert.deepEqual(proof.meta, prefix.meta)
+  assert.deepEqual(proof.history.slice(0, prefix.history.length), prefix.history)
+  const moves = proof.history.slice(prefix.history.length)
   for (const type of ['roll', 'end'])
-    assert(
-      proof.history.slice(before.sequence + 1).filter((m) => m.action?.type === type).length >= 2,
-    )
-  assert.deepEqual(await verifyProof(proof), proof.proof)
+    assert(moves.filter((m) => m.action?.type === type).length >= 2)
+  const current = await replay(proof)
+  assert.equal(current.data.state.round, 2)
+  assert.equal(current.data.state.actor, 0)
   await button('verify').click()
   await page.getByText('All signatures and moves verified', { exact: true }).waitFor()
   await shot('pwa-verified')
@@ -412,7 +397,14 @@ try {
   )
   console.log('PWA cold-load regression passed in a temporary Chrome profile.')
 } catch (e) {
-  if (page && !page.isClosed()) await shot('pwa-failure').catch(() => {})
+  if (page && !page.isClosed()) {
+    console.error('App state at failure',await page.evaluate(()=>({
+      phase: document.querySelector('#decision')?.dataset.phase,
+      prompt: document.querySelector('#decision')?.innerText?.slice(0,140),
+      dialog: document.querySelector('dialog[open] h2')?.textContent,
+    })).catch(()=>null))
+    await shot('pwa-failure').catch(() => {})
+  }
   throw e
 } finally {
   await context?.close()

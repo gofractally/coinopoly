@@ -31,6 +31,8 @@ interface! {
         fn list_game(code: String, seats: u8) -> String;
         /// Optional advice for a local practice opponent. No escrow privilege.
         fn ai_status() -> String;
+        /// Send a local-only solo game prompt through the selected model grant.
+        fn ai_submit(connection: String, model: String, prompt: String) -> String;
         fn ai_models() -> String;
         fn ai_move(provider:String, model:String, connection:String, actor:u8, board:String) -> String;
         /// Reply to one explicitly shared chat message under a separate approval.
@@ -43,7 +45,7 @@ interface! {
         fn resolve(user: String) -> Vec<String>;
         fn add_contact(user: String, account: String) -> bool;
         fn pick_contact() -> String;
-        /// Does this account already allow Cryptopoly to write its Files folder?
+        /// Does this account already allow Coinopoly to write its Files folder?
         fn settings_allowed(user: String) -> bool;
         /// Ask Files for up to 128 KiB when this account enables sync.
         fn settings_request(user: String) -> bool;
@@ -51,11 +53,12 @@ interface! {
         fn settings_read(user: String) -> Option<SettingsFile>;
         /// Write only if the ID is unchanged (none to create). False means reread and reconcile.
         fn settings_write(user: String, bytes: Vec<u8>, was: Option<[u8; 36]>) -> bool;
-        fn cpl() -> Vec<String>;
-        fn accept_cpl() -> String;
-        fn cpl_inbox() -> String;
-        fn collect_cpl() -> String;
-        fn send_cpl(user: String, amount: String) -> String;
+        fn oply() -> Vec<String>;
+        fn faucet_oply() -> String;
+        fn accept_oply() -> String;
+        fn oply_inbox() -> String;
+        fn collect_oply() -> String;
+        fn send_oply(user: String, amount: String) -> String;
         fn leaderboard(after: String, first: u32) -> String;
         fn token(id: u32) -> Vec<String>;
         fn tokens() -> Vec<Vec<String>>;

@@ -39,7 +39,7 @@ const server=http.createServer(async(req,res)=>{
     export const HISTORICAL_BOARD = local.map(t => t.id !== slot ? t :
       fixture === 'board' ? {...t,price:t.price+20} : {...t,fees:[...t.fees.slice(0,-1),999]})
   `)
-  res.end(await readFile(new URL('../src'+file,import.meta.url)))
+  res.end(await readFile(new URL((['/network.js','/invitation-codec.js'].includes(file)?'../src':'../src')+file,import.meta.url)))
 })
 await new Promise(done=>server.listen(0,'127.0.0.1',done))
 const browser=await chromium.launch({channel:'chrome',headless:true})
