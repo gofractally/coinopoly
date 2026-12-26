@@ -844,7 +844,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     ...cfg, stakeId:escrow?.stakeId, me:0, local, recovery, preset, tournament:local && options.tournament===true, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
     exitVotes:[], responded:[], evidence:null, terms:null, payouts:[], settlementBalances:null, stateHash:null, room:null, error:'',
     deadline:null, busy:false, finished:false, status:local?'Preparing practice':'Waiting for a peer',
-    checkedIn:[false,false],checkIn,invite,join,connect,accept,fund,play,exit,declineExit,dispute,submit,finalize,claim,cancel,refresh,close,
+    checkedIn:[false,false],checkIn,invite,join,connect,accept,fund,play,exit,declineExit,dispute,confirmClaim,submit,finalize,claim,cancel,refresh,close,
     export:exportBundle,settle
   }
   let privates=[], publicKeys=[], roster=[], network=ZERO, nonce=random(), meta=null, current=null
@@ -1556,7 +1556,7 @@ function makeSession(options,callbacks,local,recovery=false) {
         if (polling || closed || s.busy) return
         polling=true
         try { await refresh(true) } catch(e) { fail(e) } finally { polling=false }
-      },20000)
+      },cfg.funded ? 5000 : 20000)
     }
     if (!recovery && !current && room.status==='active') await startIfReady()
     else inform((cfg.earn?'Free game ':'Escrow ')+room.status,room.status==='disputed'?'dispute':'status')
@@ -1592,10 +1592,23 @@ function makeSession(options,callbacks,local,recovery=false) {
     work?.stop('Only a completed game earns CPL')
     if (s.deadline && Date.now()>=s.deadline) throw new Error('The response window has ended')
     if (!s.deadline || newer) s.deadline=Date.now()+TIMEOUT
+    if (newer) s.responded.fill(false)
     s.responded[i]=true
     inform('Five-minute response window','dispute')
   }
 
+  async function confirmClaim(id,sequence,hash) {
+    check(!closed && !s.finished && cfg.funded && id===sessionId,'Select the current paid table')
+    const room=await refresh()
+    check(room?.status==='disputed' && room.sequence===sequence && room.hash===hash,
+      'The claim changed. Review the current balances and confirm again.')
+    check(!s.responded[me()],'You already confirmed this claim.')
+    // Use the checkpoint the player actually reviewed. The action checks
+    // it again atomically in case another proof arrived after refresh.
+    try { await escrow.confirm(id,sequence,hash) }
+    finally { await refresh() }
+    if (s.connected) send({type:'dispute',parent:hash})
+  }
   async function dispute() {
     ensureOpen()
     if (cfg.funded) {
@@ -1603,7 +1616,8 @@ function makeSession(options,callbacks,local,recovery=false) {
       check(room && ['active','disputed'].includes(room.status),'Escrow is not active')
       if (current && (room.status==='active' || current.proof.sequence>room.sequence))
         await escrow.submit(copy(current.proof))
-      else await escrow.respond(sessionId)
+      else if (room.status==='active') await escrow.respond(sessionId)
+      else throw Error('Review the current claim before confirming it.')
       await refresh()
     } else {
       check(current,'Wait for a signed round')

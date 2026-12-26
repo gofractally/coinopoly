@@ -190,7 +190,9 @@ pub mod query {
         fn allocation(&self, session: String, account: String) -> Vec<String> {
             self.0.allocation(session, account)
         }
-        /// Public settlement state and block time. An empty ID returns the network only.
+        /// Public settlement state and block time. A disputed room exposes
+        /// its sequence, hash, balances, deadline and current confirmation
+        /// bitmap (responded). An empty ID returns the network only.
         fn inspect(&self, session: String) -> String {
             self.0.inspect(session)
         }

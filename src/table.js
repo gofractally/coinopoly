@@ -41,7 +41,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     status:'Checking group connections',error:'',backupError:'',...(lan ? {lan:true} : {introduction:copy(intro)}),
     state:null,terms:null,room:null,evidence:null,stateHash:null,lastAction:null,
     payouts:[],settlementBalances:null,deadline:null,
-    checkIn,accept,fund,play,exit,declineExit,dispute,submit,finalize,claim,cancel,refresh,settle,
+    checkIn,accept,fund,play,exit,declineExit,dispute,confirmClaim,submit,finalize,claim,cancel,refresh,settle,
     export:exportBundle,close
   }
   let closed=false, queue=Promise.resolve(), work=null, current=null, meta=null, genesis=null
@@ -542,7 +542,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         if (closed || polling || s.busy) return
         polling=true
         try { await refresh(true) } catch(e) { fail(e) } finally { polling=false }
-      },20000)
+      },cfg.funded ? 5000 : 20000)
     }
     if (!current && room.status==='active') void enqueue(progress)
     emit(room.status==='disputed'?'dispute':'status',(cfg.earn?'Free game ':'Escrow ')+room.status)
@@ -576,8 +576,21 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     clocks.clearDeals()
     check(!s.deadline || Date.now()<s.deadline,'Response window closed')
     if (!s.deadline || newer) s.deadline=Date.now()+timeout
+    if (newer) s.responded.fill(false)
     s.responded[i]=true
     emit('dispute','Five-minute response window')
+  }
+  async function confirmClaim(id,sequence,hash) {
+    check(!closed && !s.finished && cfg.funded && id===session,'Select the current paid table')
+    const room=await refresh()
+    check(room?.status==='disputed' && room.sequence===sequence && room.hash===hash,
+      'The claim changed. Review the current balances and confirm again.')
+    check(!s.responded[me],'You already confirmed this claim.')
+    // Use the checkpoint the player actually reviewed. The action checks
+    // it again atomically in case another proof arrived after refresh.
+    try { await escrow.confirm(id,sequence,hash) }
+    finally { await refresh() }
+    wake()
   }
   async function dispute() {
     check(!closed && !s.finished && !cfg.earn,'Only completed matches can earn CPL')
@@ -586,7 +599,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       check(['active','disputed'].includes(room?.status),'Escrow is not active')
       if (current && (room.status==='active' || current.proof.sequence>room.sequence))
         await escrow.submit(copy(current.proof))
-      else await escrow.respond(session)
+      else if (room.status==='active') await escrow.respond(session)
+      else throw Error('Review the current claim before confirming it.')
       await refresh()
       wake()
       return

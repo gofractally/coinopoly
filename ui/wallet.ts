@@ -68,6 +68,7 @@ type Methods = {
   attest: Request<Completion>
   join: Request<Terms>
   submit: Request<Omit<Proof, 'final'> & { closing: boolean }>
+  confirm: Request<Pick<Proof, 'session' | 'sequence' | 'hash'>>
 } & Record<'respond' | 'finalize' | 'cancel' | 'claim', Request<{ session: string }>>
 
 const plugin = clientPlugin<Methods, Record<string, never>>()
@@ -138,6 +139,8 @@ const bridge = {
   join: (terms: Terms) => plugin.call('join', terms),
   submit: ({ final, ...p }: Proof) => plugin.call('submit', { ...p, closing: final }),
   respond: (session: string) => plugin.call('respond', { session }),
+  confirm: (session: string, sequence: number, hash: string) =>
+    plugin.call('confirm', { session, sequence, hash }),
   finalize: (session: string) => plugin.call('finalize', { session }),
   cancel: (session: string) => plugin.call('cancel', { session }),
   claim: (session: string) => plugin.call('claim', { session }),

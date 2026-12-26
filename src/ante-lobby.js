@@ -44,7 +44,7 @@ export function seatState(row, me) {
 const rules = '<div class="ante-rules"><b>How the pot pays out</b>' +
   '<small>Eligible players split the pot in proportion to their final signed cash. Only cash counts at an early exit. If all eligible cash is zero, the split is equal.</small>' +
   '<small>Example · 2 PSI pot, final cash of 1,200 and 800. The payouts are 1.2 and 0.8 PSI.</small>' +
-  '<small>Respond to a dispute within five minutes or forfeit your share. Save your signed game.</small>' +
+  '<small>Confirm the current claim within five minutes or forfeit your share. A newer claim resets confirmations. Save your signed game.</small>' +
   '<small>Seats go in payment order. A withdrawal before the table fills cancels it. Reclaim your ante if cancelled, unfilled after 1 hour or unconfirmed 5 minutes after filling.</small>' +
   '<small>'+(TEST_NETWORK?'Test network. ':'')+'Wallet asks before payment. Seats and deposits are public.</small></div>'
 

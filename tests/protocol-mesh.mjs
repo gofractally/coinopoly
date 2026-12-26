@@ -149,9 +149,12 @@ try {
             if (c.final) return post(c)
             check(mode==='dispute' && c.sequence>room.sequence,'unexpected dispute')
             Object.assign(room,{status:'disputed',sequence:c.sequence,hash:c.hash,balances:c.balances,
-              responded:room.responded|(1<<i),deadline:now+300})
+              responded:1<<i,deadline:now+300})
           },
-          respond:async()=>{room.responded|=1<<i},
+          confirm:async(id,sequence,hash)=>{
+            check(id===room.session && room.sequence===sequence && room.hash===hash,'stale confirmation')
+            room.responded|=1<<i
+          },
           finalize:async()=>{
             check(room.status==='disputed' && now>=room.deadline,'window still open')
             room.status='settled'
@@ -212,7 +215,7 @@ try {
         players.forEach(s=>s.close())
         const [a,b]=await Promise.all(wallets.slice(0,2).map(w=>recover(file,w)))
         await a.dispute()
-        await b.dispute()
+        await b.confirmClaim(room.session,room.sequence,room.hash)
         check(room.status==='disputed' && room.responded===3,'missing dispute responses')
         await a.finalize().then(()=>{throw Error('premature finalization')},()=>{})
         now+=301
