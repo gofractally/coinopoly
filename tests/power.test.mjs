@@ -165,7 +165,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       s,seat,rounds:1,send,changed(){},onSettle,
       key:keys[seat].privateKey,publicKeys:keys.map(k=>k.publicKey),
       terms:{network:local?fixture:native,accounts,token:0,ante:'100000'},
-      info:async()=>({now:57*420+12,room:{session,accounts,token:0,rounds:1,status:'active',started:57*420}}),
+      info:async()=>({now:57*420+12,room:{session,accounts,token:0,rounds:1,power:true,status:'active',started:57*420}}),
       callbacks:{verifyPower,createPower:()=>({queue(job){
         jobs.push(job)
         return local?'50999432484783612':nonces[job.index*2+seat]
@@ -221,6 +221,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       assert.deepEqual(p.jobs.map(job=>job.round.ticketSeed),[ticketSeeds[i],ticketSeeds[2+i]])
       assert.deepEqual(p.calls.filter(([type])=>type!=='round'),[['prove',proveFor(0,i)],['prove',proveFor(1,i)]])
       assert.deepEqual(p.work.certificate().nonces,nonces)
+      assert.deepEqual(p.work.certificate().balances,[0,0])
     }
   })
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { fixture, sdkImport } from '../tools/lab.mjs'
 import { newSeat, signProof, random, termsId } from '../src/receipts.js'
 import { duel, rollerOnly, weakPeer } from './cpl-vectors.mjs'
+import { basic } from './oply-full.mjs'
 const [sdk, release] = process.argv.slice(2)
 const png = await readFile(join(release, 'source/assets/oply.png'))
 assert(png.length > 0 && png.length <= 32768)
@@ -31,8 +32,8 @@ const modules = await Promise.all(
   ),
 )
 run.stageServices(modules, 'oply')
-const send = (body) =>
-  run('chain_live', JSON.stringify({ now: duel.now, ...body }))
+let now = duel.now
+const send = (body) => run('chain_live', JSON.stringify({ now, ...body }))
 const boot = send({
   op: 'boot',
   app: 'oply',
@@ -213,17 +214,21 @@ const pql = createPql({
   post: async (app, type, body) =>
     query(app, type === 'application/x-pql' ? '/pql' : '/graphql', body),
 })
-const ranked = async () => {
+const readField = async (key, selection) => {
   const result = await pql.post(
     'oply',
     'application/graphql',
-    new TextEncoder().encode('{ leaderboard(account:"",after:"",first:100) }'),
+    new TextEncoder().encode('{ ' + selection + ' }'),
     false,
   )
   const data = JSON.parse(new TextDecoder().decode(result.body))
   assert(!data.errors?.length, JSON.stringify(data))
-  return JSON.parse(data.data.leaderboard).rows
+  return JSON.parse(data.data[key])
 }
+const ranked = async () =>
+  (await readField('leaderboard', 'leaderboard(account:"",after:"",first:100)')).rows
+const inspect = async (cert) =>
+  (await readField('inspect', 'inspect(session:"' + cert.session + '")')).room
 const vector = JSON.parse(
   await readFile(join(release, 'interfaces/oply/vectors/pssz.json')),
 ).actions
@@ -247,28 +252,19 @@ const move = (from, to, units, flags = 0) =>
 // The preceding wallet-funded game has a signed result and two withdrawals,
 // but no PoWeR Play completion certificate.
 assert.deepEqual(await ranked(), [])
-// Neither absence of the token nor opening it counts as native acceptance.
+// The legacy faucet rejects before and after token registration or acceptance.
+const disabled = /Free minting is disabled/i
 const mustAccept = /Accept OPLY terms first/i
-assert.throws(() => tx('bob', faucetOply), mustAccept)
+assert.throws(() => tx('bob', faucetOply), disabled)
 tx('bob', openOply, openOply)
-assert.throws(() => tx('bob', faucetOply), mustAccept)
-if (boot.accounts.ex) assert.throws(() => tx('ex', faucetOply), /@ex/i)
-tx('bob', oply('accept'), faucetOply, faucetOply)
-assert.equal(balance('bob', 4), 0, 'Free OPLY is held in the beneficiary inbox')
-tx('bob', move(box('bob'), name('bob'), 200000))
-assert.equal(balance('bob', 4), 200000)
-// A gift can arrive before acceptance. It cannot authorize a new mint.
-tx('bob', move(name('bob'), box('alice'), 100))
-assert.throws(() => tx('alice', faucetOply), mustAccept)
-tx('bob', oply('burn', { amount: { value: 199900 }, memo: 'Retire faucet tokens' }))
-assert.equal(balance('bob', 4), 0)
+assert.throws(() => tx('bob', faucetOply), disabled)
 assert.deepEqual(await ranked(), [])
 assert.throws(() => tx('alice', call('onTransfer')), /Only Tokens/)
 assert.throws(() => tx('alice', call('prove')), /disabled/i)
 assert.throws(() => tx('alice', call('award')), /disabled/i)
 const t = duel.args,
   c = duel.cert
-const enroll = action(
+const enroll = (t) => action(
   'enroll',
   pack(true, [
     t.network,
@@ -296,15 +292,11 @@ const attest = (cert) =>
   )
 const claim = action('claim', pack(true, [c.session]))
 const winner = action('winners', pack(true, [c.session]))
-assert.throws(() => tx('alice', enroll), mustAccept)
-tx('alice', oply('accept'), move(box('alice'), name('alice'), 100))
-assert.equal(balance('alice', 4), 100, 'Gift remains collectible after acceptance')
-tx('alice', oply('burn', { amount: { value: 100 }, memo: 'Retire gift' }))
-assert.equal(balance('alice', 4), 0)
-tx('alice', enroll)
+// Neither player accepts OPLY or authorizes a Wallet transfer to enroll.
+tx('alice', enroll(t))
 assert.throws(() => tx('alice', attest(c)), /enroll/)
 assert.throws(() => tx('alice', claim), /ready/)
-tx('bob', enroll)
+tx('bob', enroll(t))
 // Bypass the wallet plugin. A fully signed rolling-seat-only v1 certificate
 // and a signed v2 certificate with one weak non-roller must both fail.
 assert.throws(() => tx('bob', attest(rollerOnly(duel))), /every seat/i)
@@ -327,27 +319,79 @@ assert.throws(
 )
 assert.throws(() => tx('alice', claim), /ready/)
 assert.deepEqual(await ranked(), [])
-// A later failure in the same transaction must also roll back a valid score.
+// A later failure in the same transaction must roll back the completion.
 assert.throws(() => tx('bob', attest(c), call('onTransfer')), /Only Tokens/)
 assert.deepEqual(await ranked(), [])
 tx('bob', attest(c))
 assert.equal(tx('alice', winner)[0], strings([t.accounts[0]]).toString('hex'))
-const scores = [
-  { account: t.accounts[0], user: 'alice', units: '20000', net: '200.00', games: 1 },
-  { account: t.accounts[1], user: 'bob', units: '-20000', net: '-200.00', games: 1 },
-]
-assert.deepEqual(await ranked(), scores)
+const short = await inspect(c)
+assert.equal(short.status, 'settled')
+assert.equal(short.power, true)
+assert.equal(short.eligible, false)
+assert.equal(short.claimed, 0)
+assert.deepEqual(short.payouts, ['0', '0'])
+assert.deepEqual(await ranked(), [])
 tx('alice', attest(c))
-assert.deepEqual(await ranked(), scores)
-for (const [i, u] of users.entries()) tx(u, claim, move(box(u), name(u), c.balances[i] * 100))
 const check = async (alice, bob) => {
   assert.deepEqual(users.map((u) => balance(u, 4)), [alice, bob])
-  assert.deepEqual(await ranked(), scores)
+  assert.deepEqual(await ranked(), [])
 }
-await check(120000, 80000)
+await check(0, 0)
+for (const u of users) assert.throws(() => tx(u, claim), /nothing to claim/i)
+
+// A full sponsored game requires no mining and confers no rank. Both
+// accounts sign the same schedule without accepting any Wallet terms.
+const full = basic.cert
+const fullClaim = action('claim', pack(true, [full.session]))
+assert.equal(basic.now, duel.now)
+assert.deepEqual(basic.args.accounts, t.accounts)
+assert.equal(basic.args.rounds, 138)
+assert.equal(full.rolls.length, 20)
+assert.deepEqual(full.balances, [1200, 800])
+tx('alice', enroll(basic.args))
+assert.throws(() => tx('bob', enroll({ ...basic.args, rounds: 10 })), /rounds differ/i)
+tx('bob', enroll(basic.args))
+const active = await inspect(full)
+assert.equal(active.power, false)
+assert.equal(active.rounds, 10)
+assert.equal(active.eligible, false)
+assert.throws(() => tx('bob', fullClaim), /ready/)
+now = active.started + 600
+assert.throws(
+  () => tx('alice', attest({ ...full, rolls: Array(20).fill(full.rolls[0]) })),
+  /repeated roll/i,
+)
+assert.throws(() => tx('alice', attest(full), call('onTransfer')), /Only Tokens/)
+assert.equal((await inspect(full)).status, 'active')
+tx('bob', attest(full))
+const settled = await inspect(full)
+assert.equal(settled.status, 'settled')
+assert.equal(settled.eligible, true)
+assert.deepEqual(settled.payouts, ['120000', '80000'])
+assert.equal(settled.claimed, 3)
+for (const u of users) assert.throws(() => tx(u, fullClaim), /nothing to claim/i)
+tx('alice', attest(full))
+tx('alice', attest(c))
+assert.deepEqual(await inspect(c), short)
+await check(0, 0)
+
+// Simulate refusal by omitting native acceptance. Neither pending
+// allocation is spendable until its beneficiary accepts the token.
+const withdraw = (who, units) => move(box(who), name(who), units)
+assert.throws(() => tx('alice', withdraw('alice', 120000)), mustAccept)
+assert.throws(() => tx('bob', withdraw('bob', 80000)), mustAccept)
+assert.throws(() => tx('alice', move(box('alice'), box('bob'), 1)), mustAccept)
+tx('alice', oply('accept'), withdraw('alice', 120000))
+assert.throws(() => tx('alice', faucetOply), disabled)
+await check(120000, 0)
+tx('bob', attest(full))
+assert.throws(() => tx('alice', withdraw('alice', 1)), /insufficient balance/i)
 tx('alice', move(name('alice'), box('bob'), 20000))
-await check(100000, 80000)
-tx('bob', move(box('bob'), name('bob'), 20000))
+await check(100000, 0)
+assert.throws(() => tx('bob', withdraw('bob', 100000)), mustAccept)
+assert.throws(() => tx('bob', move(box('bob'), box('alice'), 1)), mustAccept)
+tx('bob', oply('accept'), withdraw('bob', 100000))
+assert.throws(() => tx('bob', withdraw('bob', 1)), /insufficient balance/i)
 await check(100000, 100000)
 // Reject @ex regardless of where the account appears, even on same-beneficiary transfers.
 for (const endpoint of [
@@ -409,5 +453,5 @@ tx('alice', token('setProxies', { token_id: 5, proxies: 1 }))
 assert.throws(() => tx('alice', prepare(5)), /proxied/i)
 await check(0, 199000)
 console.log(
-  'Native OPLY acceptance, pre-acceptance gifts, faucet, two-way @ex block, atomic net scores, replay, transfers, burn and strict non-OPLY policy passed.',
+  'Native OPLY short-game exclusion, sponsored pro-rata delivery without ranking, withdrawal acceptance, gifts, retired faucet, two-way @ex block, replay, transfers, burn and strict non-OPLY policy passed.',
 )

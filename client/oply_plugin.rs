@@ -797,12 +797,8 @@ impl ApiHandler for Game {
         Ok(result)
     }
     async fn faucet_oply(&self) -> Result<String> {
-        // No wallet transfer or recipient provided by the page. The service
-        // mints the fixed amount into the authenticated caller's own inbox.
-        let me = signed()?;
-        let id = act("faucetOply", to_pssz(&())).await?;
-        unchanged(&me)?;
-        Ok(id)
+        // Retain the historical ABI so old clients fail closed.
+        Err(Error::new("Free minting is disabled. Finish a ranked game to earn OPLY."))
     }
     async fn accept_oply(&self) -> Result<String> {
         let me = signed()?;
@@ -998,13 +994,16 @@ impl ApiHandler for Game {
         rounds: u32,
     ) -> Result<String> {
         let me = signed()?;
+        // Bit 7 reserves a no-work game. The issuer binds this mode at
+        // registration and checks the schedule on the signed certificate.
+        let sponsored = (129..=160).contains(&rounds);
         if network != ALLOWED_NETWORK
-            || (!NATIVE_POWER && ALLOWED_NETWORK != PSIDE_FIXTURE)
+            || (!sponsored && !NATIVE_POWER && ALLOWED_NETWORK != PSIDE_FIXTURE)
             || !accounts.contains(&number(&me)?)
             || token != 0
             || ante != OPLY_UNITS
             || !(2..=4).contains(&accounts.len())
-            || !(1..=32).contains(&rounds)
+            || (!sponsored && !(1..=32).contains(&rounds))
         {
             return Err(Error::new("Invalid free game registration"));
         }
@@ -1035,8 +1034,9 @@ impl ApiHandler for Game {
     ) -> Result<String> {
         let me = signed()?;
         let seats = balances.len();
-        let count = rolls.len() * seats;
-        if (!NATIVE_POWER && ALLOWED_NETWORK != PSIDE_FIXTURE)
+        let no_work = windows.is_empty() && nonces.is_empty();
+        let count = if no_work { 0 } else { rolls.len() * seats };
+        if (!no_work && !NATIVE_POWER && ALLOWED_NETWORK != PSIDE_FIXTURE)
             || !(2..=4).contains(&seats)
             || rolls.is_empty()
             || rolls.len() > seats * 32
@@ -1048,6 +1048,10 @@ impl ApiHandler for Game {
             return Err(Error::new("Incomplete free game proof"));
         }
         let bytes = to_pssz(&(session, hash, balances, rolls, windows, nonces, signatures));
+        if no_work {
+            unchanged(&me)?;
+            return act("attest", bytes).await;
+        }
         let mut txid = String::new();
         for _ in (0..count).step_by(if NATIVE_POWER { count } else { WORK_BATCH }) {
             unchanged(&me)?;

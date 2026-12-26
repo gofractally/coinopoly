@@ -25,7 +25,7 @@ export async function addStore(assets, src) {
     'Four-player WebRTC waiting room with table chat',
     'BitShares, Hive and EOS holdings in Shares practice',
     'Buying four Hive shares with a live pool quote',
-    'Net winnings after a ranked game and the free OPLY faucet',
+    'OPLY standings and pending winnings after a ranked game',
     'The Rocket to the Moon Chance card',
   ]
   for (const f of ['icon', 'banner'])

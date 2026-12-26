@@ -154,9 +154,13 @@ export const signMarket = (key,proof,action) => signBytes(key,marketIntent(proof
 export const checkMarket = (key,proof,action,sig) => checkBytes(key,marketIntent(proof,action),sig)
 
 export const RANKED_BITS=13
-function completedBytes(c, rounds, archived=false) {
+export const MIN_REWARD_ROUNDS=10, REWARD_SECONDS=600
+function completedBytes(c, rounds, bits=RANKED_BITS) {
+  const archived=bits===null
+  check(archived || bits===RANKED_BITS || bits===0,
+    'Unknown game completion schedule')
   const count=c.balances.length*rounds
-  const proofs=archived ? count : count*c.balances.length
+  const proofs=archived ? count : bits===0 ? 0 : count*c.balances.length
   check(Number.isInteger(rounds) && rounds>=1 && rounds<=32 && hex32(c.session) && hex32(c.hash) &&
     Array.isArray(c.balances) && c.balances.length>=2 && c.balances.length<=4 &&
     Array.from(c.balances).every(v=>Number.isSafeInteger(v) && v>=0) &&
@@ -167,12 +171,12 @@ function completedBytes(c, rounds, archived=false) {
     Array.from(c.nonces).every(n=>typeof n==='string' && /^(0|[1-9][0-9]{0,19})$/.test(n) && BigInt(n)<=U64),
     'Invalid game completion certificate')
   const header=archived ? ['cryptopoly/completed/v1',c.session,rounds] :
-    ['cryptopoly/completed/v2',c.session,rounds,RANKED_BITS]
+    ['cryptopoly/completed/v2',c.session,rounds,bits]
   return encoder.encode([...header,c.hash,c.balances.join(','),
     c.rolls.join(','),c.windows.join(','),c.nonces.join(',')].join('|'))
 }
-export const signCompletion = async (key,c,rounds) => signBytes(key,completedBytes(c,rounds))
-export const checkCompletion = async (key,c,rounds,sig) => checkBytes(key,completedBytes(c,rounds),sig)
+export const signCompletion = async (key,c,rounds,bits) => signBytes(key,completedBytes(c,rounds,bits))
+export const checkCompletion = async (key,c,rounds,sig,bits) => checkBytes(key,completedBytes(c,rounds,bits),sig)
 
 // The previous dice digest links successive outcomes, including rolls made
 // by other players. Every seat consumes exactly one link on every roll.
@@ -227,7 +231,9 @@ export async function initial(meta) {
   // circuit in state, keeping the permanent tile IDs independent of position.
   check(meta.openingRoll===undefined || typeof meta.openingRoll==='boolean','Invalid opening rules')
   const ranked=Object.hasOwn(meta,'allSeatBits')
-  if(ranked) check(meta.allSeatBits===RANKED_BITS && meta.earn===true && token==='OPLY',
+  if (Object.hasOwn(meta,'power')) check(ranked && meta.power===false,
+    'Invalid sponsored match')
+  if(ranked) check(meta.allSeatBits===(meta.power===false ? 0 : RANKED_BITS) && meta.earn===true && token==='OPLY',
     'Invalid ranked proof schedule')
   const liveMarket=Object.hasOwn(meta,'liveMarket')
   if (liveMarket) check(meta.liveMarket===true && (meta.openingRoll===true || ranked),'Invalid live market rules')
@@ -265,7 +271,8 @@ export async function initial(meta) {
     check(maxRounds>0 && !meta.openingRoll && terms.token===0 && meta.earn===true && (ranked || token==='CPL') && ante===100000 &&
       !!data.introduction && !data.asset && !preset, 'Rewards require a free named match')
     data.earn=true
-    if (ranked) data.allSeatBits=RANKED_BITS
+    if (ranked) data.allSeatBits=meta.allSeatBits
+    if (meta.power===false) data.power=false
   }
   if (preset) Object.assign(data,{mode:meta.mode,preset:meta.preset})
   return { data, action:null, reveals:[], proof:await receipt(session,0,null,data,null,false) }
@@ -304,7 +311,7 @@ export async function advance(current, input, reveals=[]) {
 // Reconstruct only released openings. No order, prices or rule switches
 // proposed by a peer or stored in unsigned metadata are used here.
 async function priorOpenings(data) {
-  if (data.allSeatBits || data.liveMarket) return []
+  if (Object.hasOwn(data,'allSeatBits') || data.liveMarket) return []
   if (data.openingRoll) {
     const boardHash=await boardDigest(originalVersion,BOARD,GROUPS)
     // Rebuild the old game, including the IPO preset's original prices,
@@ -362,19 +369,47 @@ export async function replay(bundle, expectedSession, {history=false}={}) {
   check(canonical(current.proof)===canonical(bundle.proof),'Altered settlement proof')
   if (Object.hasOwn(bundle,'completion')) {
     const c=bundle.completion, p=current.proof, rounds=bundle.meta.maxRounds
+    // The board always keeps the real outcome. For a short game the
+    // separately signed certificate waives all credits, even if filed later.
+    const waiver=Object.hasOwn(current.data,'allSeatBits') &&
+      Array.isArray(c?.balances) && c.balances.length===p.balances.length && c.balances.every(v=>v===0)
     check(current.data.earn && current.data.state.phase==='over' && p.final &&
-      c?.session===p.session && c.hash===p.hash && canonical(c.balances)===canonical(p.balances) &&
+      c?.session===p.session && c.hash===p.hash && (waiver || canonical(c.balances)===canonical(p.balances)) &&
       canonical(c.rolls)===canonical(rolls) && Array.isArray(c.signatures) && c.signatures.length===keys.length,
       'Completion does not match the signed game')
     // Replay checks transcript coverage and both attestations. The issuing
     // service separately verifies each work ticket against its ledger window.
-    const bytes=completedBytes(c,rounds,!current.data.allSeatBits)
+    const bytes=completedBytes(c,rounds,current.data.allSeatBits??null)
     await Promise.all(keys.map((key,i)=>checkBytes(key,bytes,c.signatures[i])))
   }
   return current
 }
 export async function verifyProof(bundle,expectedSession) {
   return (await replay(bundle,expectedSession)).proof
+}
+
+// Free OPLY uses all positive ending balances after automatic liquidation.
+// A zero certificate means no payment. A receipt alone never proves delivery.
+export function rankedPayouts(balances) {
+  check(Array.isArray(balances) && balances.length>=2 && balances.length<=4 &&
+    Array.from(balances).every(n=>Number.isSafeInteger(n) && n>=0),'Invalid OPLY balances')
+  return balances.some(Boolean) ? calculatePayouts('100000',balances) : balances.map(()=>'0')
+}
+
+// Only the enrolled ledger can confirm delivery. A signed final state by
+// itself (including an early agreed exit) cannot establish inbox credits.
+export function checkRankedDelivery(current,room,short=false) {
+  const p=current?.proof, data=current?.data
+  check(room?.status==='settled' && p?.final && data?.earn && room.power===(data.power!==false) &&
+    data.allSeatBits===(room.power ? RANKED_BITS : 0) && (short || room.rounds>=MIN_REWARD_ROUNDS) &&
+    data.state.phase==='over' && data.rolls===room.rounds*p.balances.length &&
+    room.session===p.session && room.hash===p.hash && room.token===0 && room.ante==='100000' &&
+    room.eligible===!short && canonical(room.balances)===canonical(short?p.balances.map(()=>0):p.balances),
+    'The ledger result differs from this game')
+  const units=rankedPayouts(room.balances)
+  const delivered=units.reduce((mask,v,i)=>v==='0'?mask:mask|(1<<i),0)
+  check(Array.isArray(room.payouts) && canonical(room.payouts)===canonical(units) &&
+    room.claimed===delivered,'The ledger did not confirm the expected OPLY inbox credits')
 }
 
 // Use integer token units throughout. The full pot, including bank funds,

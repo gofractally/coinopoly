@@ -23,12 +23,11 @@ function netAmount(node, player) {
 let active = false
 export const oplyPending = () => active || reviewingOply()
 export const oplyCard = () => `<section class="oply-card compact" data-free>
- <div class="oply-line">${oplyIcon}<div><strong>OPLY · Coinopoly</strong><small class="oply-note">oply · Two decimals</small></div><button type="button" class="oply-read" data-oply="rules">Play rules</button></div>
- <div class="oply-faucet" hidden>
-  <button type="button" class="wide" data-oply="faucet">Mint 1,000 OPLY free</button>
-  <small>Free on demand · Gifts only · No cash value or prizes</small>
- </div>
- <button type="button" class="wide" data-oply="collect" hidden></button>
+ <div class="oply-line">${oplyIcon}<div><strong>Pending inbox</strong><small class="oply-address">@oply</small></div><button type="button" class="oply-read" data-oply="rules">Play rules</button></div>
+ <div class="oply-inbox"><strong data-oply-amount aria-live="polite">— OPLY</strong>
+  <button type="button" data-oply="collect" hidden>Withdraw</button></div>
+ <small class="oply-hint">Winnings and gifts wait here until you withdraw.</small>
+ <small class="oply-note"></small>
  <span class="oply-result" role="status" aria-live="polite"></span>
 </section>`
 
@@ -49,11 +48,11 @@ export const rankingPanel = (canEarn) => `<section class="oply-panel">
   <button type="submit" class="wide primary">Review in Wallet ${icon('arrow-up-right', 16)}</button>
  </form>
  <div class="oply-section"><h3>PoWeR Play standings</h3><button class="quiet" type="button" data-oply="refresh" aria-label="Refresh leaderboard">${icon('refresh-cw', 16)}</button></div>
- <p class="rank-facts">Each ranked finish adds your payout minus 1,000 OPLY, including losses. Free mints and transfers never affect rank.</p>
+ <p class="rank-facts">Only verified PoWeR Play games affect your score. Your net is your share of each pool minus 1,000 play credits. Withdrawals and gifts never affect rank.</p>
  <div class="rank-table"><div class="rank-row rank-labels"><span>#</span><span>Account</span><span>Games</span><span>Net OPLY</span></div><div id="holders" aria-live="polite"></div></div>
  <button type="button" class="wide quiet" data-oply="more" hidden>Show more</button>
- <p class="rank-facts">${canEarn ? 'Finish every round with other players and sign the roll proofs to count a match. Solo and practice games are unranked.' : 'PoWeR Play is unavailable on this network.'} ${TEST_NETWORK ? 'Test scores and balances disappear when this ledger resets.' : ''}</p>
- <details class="terms-detail"><summary>About OPLY and privacy</summary><p>Account names, match scores and game counts are public. The @oply issuer can see transfers and retains the token controls required by Tokens for transfer rules, including recall, freeze and cancellation. OPLY is a free game token with no cash value. You can play without a wallet in Practice.</p></details>
+ <p class="rank-facts">${canEarn ? 'Play at least 10 fixed rounds over 10 minutes or more. Finish every round together and sign the result.' : 'PoWeR Play is unavailable on this network. You can still play a free OPLY game with friends.'} ${TEST_NETWORK ? 'Test scores and balances disappear when this ledger resets.' : ''}</p>
+ <details class="terms-detail"><summary>About OPLY and privacy</summary><p>Account names, match scores and game counts are public. The @oply issuer can see balances and transfers, freeze or recall tokens and cancel OPLY. OPLY has no cash value. Free games never require a Wallet deposit.</p></details>
 </section>`
 
 function holderRow(holder, rank, current) {
@@ -80,13 +79,17 @@ function holderRow(holder, rank, current) {
 
 export async function mountOply(container, { update, fail, showRanks = false } = {}) {
   const w = wallet()
-  if (!w?.oply || !container) return
+  if (!w?.oplyInbox || !container) return
   const get = (q) => container.querySelector(q)
   const collect = get('[data-oply="collect"]')
   const message = get('.oply-result')
   const form = get('form')
   const note = get('.oply-note')
-  get('.oply-faucet').hidden = typeof w.faucetOply !== 'function'
+  const address = get('.oply-address')
+  const amount = get('[data-oply-amount]')
+  const hint = get('.oply-hint')
+  const user = globalThis.cryptopolyDock?.account
+  if (user) address.textContent = '@oply/' + user
   const more = get('[data-oply="more"]')
   const limit = 25
   let rendering = 0
@@ -96,19 +99,18 @@ export async function mountOply(container, { update, fail, showRanks = false } =
   }
   const refresh = async () => {
     const tag = ++rendering
-    const t = await officialOply(w)
-    const inbox = t ? await w.oplyInbox() : '0.00'
+    // Reading an inbox or leaderboard never requests Wallet access.
+    const inbox = await w.oplyInbox()
     if (!container.isConnected || tag !== rendering) return
-    note.textContent =
-      'oply' +
-      (t ? ' · #' + t.id : '') +
-      (t?.balance != null ? ' · Wallet ' + pretty(t.balance) + ' OPLY' : '')
-    collect.hidden = !positive(inbox)
-    collect.textContent = 'Collect ' + pretty(inbox) + ' OPLY from inbox'
+    amount.textContent = pretty(inbox) + ' OPLY'
+    collect.hidden = !showRanks || !positive(inbox)
+    hint.textContent = !showRanks
+      ? 'Only your Wallet balance can fund a deposit. Withdraw pending OPLY from OPLY ranks.'
+      : positive(inbox)
+        ? 'Withdraw whenever you like. Review the play rules and approve the transfer in Wallet.'
+        : 'Winnings and gifts appear here automatically.'
     if (!showRanks) return
-    get('[data-oply="transfer"]').disabled = !t
-    get('[data-oply="balance"] span').textContent =
-      t?.balance != null ? 'Update balance' : 'Wallet balance'
+    get('[data-oply="transfer"]').disabled = typeof w.sendOply !== 'function'
     const ranking = await w.leaderboard('', limit)
     if (!container.isConnected || tag !== rendering) return
     const { me } = ranking
@@ -156,22 +158,20 @@ export async function mountOply(container, { update, fail, showRanks = false } =
         more.dataset.cursor = page.next || ''
         return
       }
-      if (type === 'faucet') {
-        await agreeOply('Continue to request 1,000 free OPLY.', w)
-        if (!container.isConnected) return
-        msg('Minting 1,000 OPLY to your inbox…')
-        await w.faucetOply()
-        msg('1,000 OPLY added to your inbox. Collect whenever you like.')
-      } else if (type === 'balance') {
+      if (type === 'balance') {
         if (!(await w.readWallet())) throw Error('Balance access declined.')
+        const t = await officialOply(w)
+        if (!container.isConnected) return
+        note.textContent = t?.balance != null ? 'Wallet · ' + pretty(t.balance) + ' OPLY' : 'No Wallet balance available.'
+        get('[data-oply="balance"] span').textContent = 'Update balance'
         msg('')
       } else if (type === 'collect') {
-        msg('Check your Wallet to accept OPLY.')
-        await agreeOply('Continue to collect a gift from your inbox.', w)
+        await agreeOply('Withdraw the full pending amount to your Wallet.', w)
         if (!container.isConnected) return
-        msg('Review the incoming OPLY in Wallet.')
+        msg('Review the withdrawal in Wallet.')
         await w.collectOply()
-        msg('OPLY collected into your wallet.')
+        note.textContent = ''
+        msg('OPLY withdrawn to your Wallet.')
       } else if (type === 'send') {
         const { user, amount } = transferDetails(
           get('#recipient').value,
@@ -182,6 +182,7 @@ export async function mountOply(container, { update, fail, showRanks = false } =
         if (!container.isConnected) return
         msg('Check the recipient and amount in Wallet.')
         await w.sendOply(user, amount)
+        note.textContent = ''
         form.reset()
         form.hidden = true
         get('[data-oply="transfer"]').setAttribute('aria-expanded', 'false')

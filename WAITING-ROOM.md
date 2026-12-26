@@ -12,7 +12,8 @@ Choose **New game → Invite**. Enter one to three other accounts, separated by 
 | Table | What you authorize |
 | --- | --- |
 | Free practice | Simulated stakes. No token transfers and no rewards. |
-| PoWeR Play | No ante. Each enrolled account enables local CPU work for every signed roll. Completing every scheduled turn and signing all proofs can earn a proportional share of 1,000 OPLY per seat. |
+| Free OPLY | No deposit. Complete 10 or more full rounds over at least 10 minutes to share the game pool by final net worth. |
+| PoWeR Play | Same free entry and eligibility. Everyone enables work on every roll to qualify for leaderboard scoring. |
 | Funded | A separate wallet approval for your exact ante. Check the token ID, issuer and precision. Balance access and contact access are separate choices. |
 
 A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. Keep every tab open until the final signatures and settlement. [Mining and consent](MINING.md) explains the work budget.

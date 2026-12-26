@@ -86,7 +86,7 @@ pin(
 )
 const account = JSON.parse(text('psibase.json'))
 account.dependencies.tokens.reason =
-  'Mint free OPLY, block transfers to @ex and review the exact stake and payouts through Wallet.'
+  'Deliver verified winnings to Coinopoly inboxes, block @ex and review optional Wallet transfers.'
 account.dependencies.home.reason =
   'Use the selected account and chain identity for each transaction.'
 const provider =
@@ -126,7 +126,7 @@ if (native) {
       'Verify each PoWeR Play roll and credit its native weight immediately to the authenticated miner.',
   }
   account.dependencies.tokens.reason =
-    'Approve Wallet transfers, issue free OPLY on demand and block transfers to @ex.'
+    'Deliver verified winnings to Coinopoly inboxes, block @ex and review optional Wallet transfers.'
 }
 json('psibase.json', account)
 json('network-target.json', {
@@ -144,33 +144,18 @@ const warning =
   '`. If installed on that network, approved antes can move real assets. The local test instructions refer to the original disposable build. This command made no network changes.\n\n'
 for (const page of ['README.md', 'ESCROW.md', 'PROTOCOL.md'])
   if (files.has(page)) files.set(page, Buffer.from(warning + text(page)))
-const profile = JSON.parse(text('appstore/profile.json'))
-profile.summary =
-  'A 3D property game with wallet-funded tables, signed turns and a five-minute dispute window.'
-if (native)
-  profile.summary =
-    'Play multiplayer property games with signed results. Verify PoWer Play work and compete for OPLY.'
-json('appstore/profile.json', profile)
-const tokenInfo = '\nReview the OPLY terms and accept in Wallet before requesting 1,000 free OPLY on demand. Play only. No sale, barter, wagers or outside prizes. The issuer retains recall, freeze and cancellation. Transfers to and from @ex are blocked.\n'
+// Keep the gameplay listing and summary portable. Put network disclosures in the terms.
+const tokenInfo = '\nFree OPLY games need no deposit. Finish at least 10 rounds over at least 10 minutes for a share proportional to final net worth. Only verified PoWeR Play games score. Accept the OPLY terms before withdrawing. Play only. No sale, barter, wagers or outside prizes. The issuer retains recall, freeze and cancellation. Transfers to and from @ex are blocked.\n'
 const mining = native
   ? '\nPoWer Play is enabled for the reviewed PWP service hash. Each opted-in player mines every roll with up to six CPU workers and submits one transaction per roll. Heat and battery use can increase. Network resource costs may apply. The public leaderboard counts signed, completed matches only. Each player adds their payout minus 1,000 OPLY to their net score. The installer retains the native issuer powers required by Tokens. Each submitted proof that meets the native target credits its own miner in the same transaction. This credit survives losses, ties and early exits. Use PoWeR Play to collect after round closure, subject to available funds. No PSI payment is guaranteed.\n'
   : ''
-files.set(
-  'appstore/listing.md',
-  Buffer.from(
-    '# Coinopoly\n\n' +
-      warning +
-      'For practice, select a local game. Funded multiplayer requires Home, a peer connection and approval of the stake. Players who fail to respond during a dispute can lose their entire ante.\n' +
-      tokenInfo + mining,
-  ),
-)
 files.set(
   'appstore/terms.md',
   Buffer.from(
     '# Network build review\n\n' +
       warning +
       'This is an unaudited development build. A disclosed stake is held by the game service. A unanimous exit distributes the pot according to final cash balances. If an exit is disputed, submit a new unanimous certificate or respond before the chain deadline. A newer valid checkpoint resets the five-minute deadline. Nonresponding seats forfeit their entire share. Claim your own payout after settlement. Your account, stake and settlement details are public. Independent review of custody, game rules, disclosures and applicable requirements is pending.\n' +
-      tokenInfo + mining + '\n## OPLY play rules · Version 1\n\n' + text('services/terms/oply.txt'),
+      tokenInfo + mining + '\n## OPLY play rules · Version 2\n\n' + text('services/terms/oply.txt'),
   ),
 )
 // Creating the destination without recursion refuses every pre-existing

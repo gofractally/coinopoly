@@ -234,6 +234,17 @@ pub mod tables {
         pub completed: String,
     }
     impl Award {
+        // The high bit of the registration byte distinguishes sponsored
+        // play without work. Existing schedules (1..32) always require work.
+        pub fn power(&self) -> bool {
+            self.rounds & 128 == 0
+        }
+        pub fn scheduled(&self) -> u32 {
+            self.rounds & !128
+        }
+        pub fn eligible_at(&self, now: u32) -> bool {
+            self.started != 0 && self.scheduled() >= 10 && now.saturating_sub(self.started) >= 600
+        }
         #[primary_key]
         fn pk(&self) -> String {
             self.session.clone()
@@ -444,7 +455,8 @@ pub mod tables {
         pub payouts: Vec<u64>,
     }
     impl Room {
-        // Scoreboard only. Native work never depends on a game's standings.
+        // Seat order breaks ties for any indivisible remainder. Native
+        // mining credit remains independent of the game's standings.
         pub fn winners(&self) -> Vec<String> {
             if self.token != 0 || self.status != "settled" {
                 return vec![];
@@ -686,24 +698,16 @@ pub mod service {
         id
     }
 
-    // Tokens opens an own balance on acceptance, even at zero. A gift
-    // waiting in a beneficiary inbox is neither acceptance nor a balance.
-    fn accepted_oply() -> u32 {
-        let user = get_sender();
-        check(user != EX, "OPLY cannot be sent to @ex");
-        let token = oply_id().unwrap_or_else(|| abort_message("Accept OPLY terms first"));
-        asset(token);
-        check(
-            tokens::Wrapper::call().getEscrow(token, Address::own(user)).exists,
-            "Accept OPLY terms first",
-        );
-        token
-    }
-
-    // The beneficiary can withdraw without giving the app control of
-    // their inbox. Minting never draws on funds held for paid games.
-    fn deposit_game_token(token: u32, amount: u64, issue: bool, label: String) {
-        let receiver = get_sender();
+    // Only the beneficiary can withdraw from this inbox. New winnings
+    // come from the issuer's unissued address, never from paid deposits.
+    // The recipient always comes from a verified room or a signed claim.
+    fn deposit_game_token(
+        token: u32,
+        receiver: AccountNumber,
+        amount: u64,
+        issue: bool,
+        label: String,
+    ) {
         check(receiver != EX, "OPLY cannot be sent to @ex");
         check(receiver != APP, "The game cannot receive an allocation");
         let _reentry = psibase::recurse();
@@ -724,13 +728,11 @@ pub mod service {
     }
 
     /// @action faucetOply
-    /// @brief Request 1,000.00 free OPLY in the caller's inbox. Repeatable and unranked.
-    /// @auth The caller must have accepted OPLY in Tokens. The game and @ex are excluded.
+    /// @brief Retired entry point. Free minting is disabled permanently.
+    /// @auth No account can request an OPLY allocation through this action.
     #[action]
     fn faucetOply() {
-        time();
-        let token = accepted_oply();
-        deposit_game_token(token, OPLY_UNITS, true, "Coinopoly free OPLY".into());
+        abort_message("Free minting is disabled")
     }
 
     /// @action iconOply
@@ -788,6 +790,17 @@ pub mod service {
                 from.trustee != EX && from.beneficiary != EX,
                 "OPLY cannot be sent from @ex",
             );
+            // Tokens checks acceptance when a transfer arrives at an own
+            // balance. Also guard a beneficiary forwarding pending OPLY
+            // straight to another inbox or retiring it before accepting.
+            if from.trustee == APP && from.kind == Kind::from(OPLY_INBOX)
+                && sender == from.beneficiary && sender != APP
+            {
+                check(
+                    tokens::Wrapper::call().getEscrow(token_id, Address::own(sender)).exists,
+                    "Accept OPLY terms first",
+                );
+            }
         }
         // Continue, never override the native authorization and transfer rules.
         false
@@ -1106,8 +1119,8 @@ pub mod service {
     /// @param keys Each participant's compressed ephemeral P-256 public key.
     /// @param commitments Independent salted seed commitments.
     /// @param nonce Fresh table nonce.
-    /// @param rounds Scheduled turns per player, 1 through 32.
-    /// @auth Each player must accept OPLY in Tokens before authorizing a ranked seat.
+    /// @param rounds Scheduled turns per player, 1 through 32. Add 128 for play without work.
+    /// @auth Each player signs for their own seat. No Wallet payment or token acceptance is required.
     #[action]
     fn enroll(
         network: String,
@@ -1121,19 +1134,21 @@ pub mod service {
     ) {
         time();
         check(
-            ALLOWED_NETWORK == PSIDE_FIXTURE || active_round(0).is_some(),
-            "No authenticated PSI PowerPlay round on this network",
-        );
-        if NATIVE_POWER {
-            asset(1);
-        }
-        check(
             (2..=4).contains(&accounts.len())
                 && token == 0
                 && ante == OPLY_UNITS
-                && (1..=32).contains(&rounds),
+                && (1..=32).contains(&(rounds & !128)),
             "Invalid free game terms",
         );
+        if rounds & 128 == 0 {
+            check(
+                ALLOWED_NETWORK == PSIDE_FIXTURE || active_round(0).is_some(),
+                "No authenticated PSI PowerPlay round on this network",
+            );
+            if NATIVE_POWER {
+                asset(1);
+            }
+        }
         check(
             !accounts.contains(&EX.value.to_string()),
             "OPLY cannot be sent to @ex",
@@ -1252,7 +1267,8 @@ pub mod service {
         );
         check(room.joined & bit == 0, "Already funded");
         if token == 0 {
-            accepted_oply();
+            // The app allocates 1,000 virtual credits per player in Room.
+            // Enrollment creates no token, deposit or player balance.
             let table = AwardTable::read_write();
             let mut award = table
                 .get_index_pk()
@@ -1324,8 +1340,47 @@ pub mod service {
         room.deadline = 0;
     }
 
-    // Called only on the active -> settled transition in attest. The
-    // rounded payouts sum to the original pot, so these deltas sum to zero.
+    // All seats signed the balances. Split only a qualified, positive
+    // total, using the same largest-remainder rounding as a paid game.
+    fn settle_free(mut room: Room, eligible: bool, power: bool) {
+        let seats = room.accounts.len();
+        check(
+            room.token == 0 && room.ante == OPLY_UNITS && room.status == "active"
+                && room.joined == mask(seats) && room.claimed == 0,
+            "Expected a fully enrolled free game",
+        );
+        room.responded = mask(seats);
+        if !eligible || room.balances.iter().all(|b| *b == 0) {
+            // Seal the result permanently. Neither a late replay nor the
+            // equal-refund fallback for paid games can issue these credits.
+            room.status = "settled".into();
+            room.deadline = 0;
+            room.payouts = vec![0; seats];
+            save(room);
+            return;
+        }
+        settle(&mut room);
+        let mut deliveries = Vec::with_capacity(seats);
+        for (i, (&amount, id)) in room.payouts.iter().zip(&room.accounts).enumerate() {
+            if amount > 0 {
+                room.claimed |= 1 << i; // delivered to inbox, not collected in Wallet
+                deliveries.push((AccountNumber::new(id.parse::<u64>().unwrap()), amount));
+            }
+        }
+        // Store the replay guard before the transfer hook re-enters. A
+        // failed delivery rolls back every transfer, score and table write.
+        let note = memo(&room.session);
+        if power {
+            record_scores(&room);
+        }
+        save(room);
+        let token = create_oply();
+        for (receiver, amount) in deliveries {
+            deposit_game_token(token, receiver, amount, true, note.clone());
+        }
+    }
+
+    // The rounded payouts sum to the original pot, so these deltas sum to zero.
     fn record_scores(room: &Room) {
         check(
             room.token == 0 && room.ante == OPLY_UNITS && room.status == "settled",
@@ -1390,7 +1445,7 @@ pub mod service {
             .get(&session)
             .unwrap_or_else(|| abort_message("Missing schedule"));
         check(
-            index < award.rounds * room.accounts.len() as u32
+            award.power() && index < award.scheduled() * room.accounts.len() as u32
                 && lower_hex(&hash, 32)
                 && window >= award.started / 420
                 && window <= now / 420,
@@ -1479,13 +1534,13 @@ pub mod service {
     }
 
     /// @action attest
-    /// @brief Verify a complete signed schedule in batches of eight fixture shares or one native proof list. Only the last batch can settle.
+    /// @brief Verify the entire signed game and deliver qualifying allocations directly to pending OPLY inboxes.
     /// @param session ID of a free enrolled game.
     /// @param hash Digest of the completed game state.
-    /// @param balances Final cash credits in seat order.
+    /// @param balances Final normalized credits in seat order. All zeros waive the award.
     /// @param rolls Distinct signed post-roll state hashes in turn order.
-    /// @param windows PowerPlay window per proof, ordered first by roll, then by seat.
-    /// @param nonces One canonical unsigned decimal nonce per seat for each roll, in the same order.
+    /// @param windows PowerPlay windows in roll then seat order, or empty if registered without work.
+    /// @param nonces Canonical unsigned decimal nonces in the same order, or empty without work.
     /// @param signatures All seats' signatures over the complete results and proof list.
     /// @auth Any participant may relay the signatures. A paid or incomplete table cannot earn OPLY.
     #[action]
@@ -1503,8 +1558,7 @@ pub mod service {
         seat(&room);
         let seats = room.accounts.len();
         check(
-            (ALLOWED_NETWORK == PSIDE_FIXTURE || native_installed())
-                && room.token == 0
+            room.token == 0
                 && (2..=4).contains(&seats)
                 && room.joined == mask(seats),
             "All accounts must enroll in a free game",
@@ -1514,9 +1568,15 @@ pub mod service {
             .get_index_pk()
             .get(&session)
             .unwrap_or_else(|| abort_message("Not a free game"));
-        let rounds = award.rounds;
+        let rounds = award.scheduled();
+        let power = award.power();
+        check(
+            !power || ALLOWED_NETWORK == PSIDE_FIXTURE || native_installed(),
+            "Native PowerPlay is disabled or unavailable",
+        );
         let roll_count = rounds as usize * seats;
-        let count = roll_count * seats;
+        let count = if power { roll_count * seats } else { 0 };
+        let bits = if power { GAME_BITS } else { 0 };
         check(
             rolls.len() == roll_count
                 && windows.len() == count
@@ -1550,7 +1610,7 @@ pub mod service {
         }
         let numbers = |x: &Vec<u32>| x.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
         let message = format!(
-            "cryptopoly/completed/v2|{session}|{rounds}|{GAME_BITS}|{hash}|{}|{}|{}|{}",
+            "cryptopoly/completed/v2|{session}|{rounds}|{bits}|{hash}|{}|{}|{}|{}",
             numbers(&balances),
             rolls.join(","),
             numbers(&windows),
@@ -1567,8 +1627,15 @@ pub mod service {
         }
         check(room.status == "active", "Table is not active");
         let work = WorkTable::read_write();
+        // A proof batch first relayed too soon cannot qualify by delaying
+        // the remaining batches. The counter uses at most 512 slots.
+        const TOO_SOON: u32 = 1 << 31;
+        let mut eligible = award.eligible_at(now);
         let start = match work.get_index_pk().get(&id) {
-            Some(partial) => partial.checked as usize,
+            Some(partial) => {
+                eligible &= partial.checked & TOO_SOON == 0;
+                (partial.checked & !TOO_SOON) as usize
+            }
             None => {
                 for (key, sig) in room.keys.iter().zip(&signatures) {
                     verify(key, digest, sig);
@@ -1608,7 +1675,7 @@ pub mod service {
         if end < count {
             work.put(&Work {
                 digest: id,
-                checked: end as u32,
+                checked: end as u32 | if eligible { 0 } else { TOO_SOON },
             })
             .unwrap();
             return;
@@ -1619,10 +1686,7 @@ pub mod service {
         room.hash = hash;
         room.sequence = roll_count as u32;
         room.balances = balances;
-        room.responded = mask(seats);
-        settle(&mut room);
-        record_scores(&room);
-        save(room);
+        settle_free(room, eligible, power);
     }
 
     /// @action submit
@@ -1794,7 +1858,7 @@ pub mod service {
     }
 
     /// @action claim
-    /// @brief Withdraw this participant's token allocation once.
+    /// @brief Withdraw a paid table allocation or a legacy unpaid award once.
     /// @param session The table ID.
     /// @auth Only the participant may withdraw. OPLY goes to that account’s beneficiary-only inbox.
     #[action]
@@ -1806,6 +1870,9 @@ pub mod service {
             "Payouts not ready",
         );
         let i = seat(&room);
+        // Pre-upgrade completions recorded allocations without issuing
+        // OPLY until claim. Preserve their unpaid amounts exactly as signed.
+        // New awards already have each positive payout bit set by attest.
         let issue = room.token == 0;
         if issue {
             check(
@@ -1833,7 +1900,7 @@ pub mod service {
     // already deposited units, never issue a reward or pay another account.
     fn release_tokens(token: u32, amount: u64, issue: bool, note: String) {
         if check_asset(token, true) {
-            deposit_game_token(token, amount, issue, note);
+            deposit_game_token(token, get_sender(), amount, issue, note);
             return;
         }
         let from = Address::own(APP);

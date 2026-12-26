@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import { createSandbox, fixture } from '../tools/lab.mjs'
 import { walletToken } from '../src/accounts.js'
 import { newSeat, termsId, signProof, random, sha, RANKED_BITS } from '../src/receipts.js'
+import { basic, quick, few, tied, empty, full } from './oply-full.mjs'
 import { duel, group, rollerOnly, weakPeer } from './cpl-vectors.mjs'
 const [sdk, release] = process.argv.slice(2)
 assert(sdk && release, 'Pass the PsiDE SDK path and compiled release directory')
 const clock = Date.now
-Date.now = () => duel.now * 1000
+let now=duel.now
+Date.now = () => now * 1000
 const lab = await createSandbox(sdk, release)
 const { call } = lab
 const board = async (user = 'alice', after = '', first = 25) =>
@@ -83,48 +85,12 @@ try {
   const people = ['alice', 'bob']
   assert.deepEqual(initial, { rows: [], next: '', me: score('alice', 0, 0) })
   assert.deepEqual(await call('alice', 'oply'), [])
-  // The Wallet must open an own balance before the authenticated player
-  // can request free OPLY. Declining the Wallet prompt grants nothing.
-  const faucet = () =>
-    call('alice', 'faucet_oply', {}, () => assert.fail('Faucet requested Wallet approval'))
-  const mustAccept = /Accept OPLY terms first/i
-  await assert.rejects(faucet(), mustAccept)
-  assert.deepEqual(await call('alice', 'oply'), [])
-  await assert.rejects(accept('alice', false), /declined/i)
-  await assert.rejects(faucet(), mustAccept)
-  assert.equal(await call('alice', 'oply_inbox'), '0.00')
-  assert.deepEqual(await board(), initial)
-  const asset = walletToken(await call('alice', 'oply'))
-  assert.equal(asset.label, 'oply')
-  assert.equal(asset.issuer, 'oply')
-  assert.equal(asset.symbol, 'OPLY')
-  assert.equal(asset.precision, 2)
-  assert.equal(asset.id, 3)
-  assert.equal(asset.balance, null)
-  assert.equal(asset.eligible, true)
-  await accept('alice')
-  assert.equal(await call('alice', 'accept_oply'), '')
-  assert(await faucet())
-  assert.equal(await call('alice', 'oply_inbox'), '1000.00')
-  assert(await faucet())
-  assert.equal(await call('alice', 'oply_inbox'), '2000.00')
-  assert.equal(await call('bob', 'oply_inbox'), '0.00')
-  await assert.rejects(call('bob', 'enroll', duel.args), mustAccept)
-  await accept('bob')
-  assert.deepEqual(await board(), initial)
-  assert.equal(await balance('alice'), null)
-  for (const user of people)
-    assert(await call(user, 'read_wallet', {}, () => true))
-  assert.equal(await balance('alice'), '0.00')
+  // An authenticated seat has no grant or acceptance, even for the winner.
+  const faucet = () => call('alice', 'faucet_oply', {}, () => assert.fail('Unexpected grant'))
+  await assert.rejects(faucet(), /disabled/i)
+  for (const user of people) assert.equal(await call(user,'oply_inbox'),'0.00')
   const inspect = async (session) =>
     JSON.parse((await call('alice', 'inspect', { session }))[2]).room
-  const reward = (who, session, units, allow = true) =>
-    call(
-      who,
-      'claim',
-      { session },
-      incoming(who, units, 'Coinopoly ' + session, allow),
-    )
   const free = async (fixture) => {
     const { users, args, cert, invalid } = fixture
     const { session } = cert
@@ -227,8 +193,40 @@ try {
     assert.deepEqual(await board(), scored)
     return settled
   }
-  const duelResult = await free(duel)
-  assert.deepEqual(duelResult.payouts, ['120000', '80000'])
+  for(const test of [duel,group]) {
+    const unpaid=await free(test)
+    assert.equal(unpaid.claimed,0)
+    assert.deepEqual(unpaid.payouts,test.users.map(()=>'0'))
+    assert.deepEqual(await board(),initial)
+  }
+  for(const match of [quick,few,empty,full,tied,basic]) {
+    const {users,args,cert}=match
+    for(const u of users) await call(u,'enroll',args,()=>assert.fail('Unexpected wallet approval'))
+    const room=await inspect(cert.session)
+    assert.equal(room.power,match===full)
+    assert.equal(room.rounds,args.rounds&127)
+    assert.deepEqual(room.payouts,users.map(()=>'0'))
+    await assert.rejects(call(users[0],'attest',{...cert,rolls:cert.rolls.slice(1)}))
+    await assert.rejects(call(users[1],'attest',{...cert,signatures:cert.signatures.slice().reverse()}))
+  }
+  const complete=async ({cert})=>{
+    await call('bob','attest',cert)
+    const room=await inspect(cert.session)
+    assert.equal(room.status,'settled')
+    await call('alice','attest',cert)
+    return room
+  }
+  now+=599
+  assert.deepEqual((await complete(quick)).payouts,['0','0'])
+  now++
+  for(const match of [quick,few,empty]) {
+    assert.deepEqual((await complete(match)).payouts,['0','0'])
+    assert.equal(await call('alice','oply_inbox'),'0.00')
+    assert.deepEqual(await board(),initial)
+  }
+  const duelResult=await complete(full)
+  assert.equal(duelResult.claimed,3)
+  assert.deepEqual(duelResult.payouts,['120000','80000'])
   const duelBoard = {
     rows: [score('alice', 20000, 1), score('bob', -20000, 1)],
     me: score('alice', 20000, 1),
@@ -236,24 +234,33 @@ try {
   }
   assert.deepEqual(await board(), duelBoard)
   assert.deepEqual((await board('bob')).me, duelBoard.rows[1])
+  const asset = walletToken(await call('alice', 'oply'))
+  assert.equal(asset.label, 'oply')
+  assert.equal(asset.issuer, 'oply')
+  assert.equal(asset.symbol, 'OPLY')
+  assert.equal(asset.precision, 2)
+  assert.equal(asset.id, 3)
+  assert.equal(asset.balance, null)
+  assert.equal(asset.eligible, true)
+  const pending = () => call('alice', 'oply_inbox')
+  assert.equal(await pending(), '1200.00')
+  assert.equal(await call('bob', 'oply_inbox'), '800.00')
+  for(const who of people) await assert.rejects(call(who,'claim',{session:duelResult.session}),/nothing to claim/i)
+  await assert.rejects(accept('alice',false), /declin/i)
+  assert.equal(await pending(), '1200.00')
+  await accept('alice')
+  await assert.rejects(faucet(),/disabled/i)
+  for (const user of people) assert(await call(user, 'read_wallet', {}, () => true))
   assert.equal(await balance('alice'), '0.00')
-  assert.equal(await balance('bob'), '0.00')
-  await assert.rejects(
-    reward('alice', duelResult.session, 120000, false),
-    /declined/i,
-  )
-  assert.deepEqual(await board(), duelBoard)
-  await reward('alice', duelResult.session, 120000)
-  await assert.rejects(
-    reward('alice', duelResult.session, 120000),
-    /nothing to claim/i,
-  )
-  assert.deepEqual(await board(), duelBoard)
-  assert.equal(await call('alice', 'oply_inbox'), '2000.00')
+  const withdraw = allow => call('alice','collect_oply',{},incoming('alice',120000,'Collect incoming OPLY',allow))
+  await assert.rejects(withdraw(false),/declin/i)
+  assert.equal(await pending(), '1200.00')
+  await withdraw(true)
+  assert.equal(await pending(), '0.00')
   assert.equal(await balance('alice'), '1200.00')
-  console.log(
-    'Native OPLY enrollment, signed proof-of-work threshold, schedule coverage, winner, duplicate delivery and one-time mint passed.',
-  )
+  await assert.rejects(withdraw(true), /empty/i)
+  assert.deepEqual(await board(), duelBoard)
+  console.log('Wallet-free table, complete proofs, proportional inbox delivery, replay, consent and decline rollback passed.')
   await assert.rejects(
     call('alice', 'send_oply', { user: 'ex', amount: '1' }),
     /@ex/,
@@ -261,23 +268,22 @@ try {
   for (const amount of ['0.00', '1.234', '-5'])
     await assert.rejects(gift(amount))
   await assert.rejects(gift('232.50', false), /declined/i)
-  assert.equal(await call('bob', 'oply_inbox'), '0.00')
+  assert.equal(await call('bob', 'oply_inbox'), '800.00')
   await gift('232.50')
   assert.equal(await balance('alice'), '967.50')
   assert.deepEqual(await board(), duelBoard)
-  assert.equal(await call('bob', 'oply_inbox'), '232.50')
-  assert.equal(await call('bob', 'accept_oply'), '')
+  assert.equal(await call('bob', 'oply_inbox'), '1032.50')
+  await accept('bob')
   const before = await board()
   await call(
     'bob',
     'collect_oply',
     {},
-    incoming('bob', 23250, 'Collect incoming OPLY'),
+    incoming('bob', 103250, 'Collect incoming OPLY'),
   )
-  assert.equal(await balance('bob'), '232.50')
+  assert.equal(await balance('bob'), '1032.50')
   assert.deepEqual(await board(), before)
   await assert.rejects(call('bob', 'collect_oply'), /empty/i)
-  await reward('bob', duelResult.session, 80000)
   const top = await board('bob', '', 1)
   assert.equal(top.rows.length, 1)
   assert.deepEqual(top.rows[0], duelBoard.rows[0])
@@ -288,7 +294,7 @@ try {
   assert.deepEqual(rest.rows, [top.me])
   assert.equal(await balance('bob'), '1032.50')
   console.log(
-    'Repeatable faucet, unclaimed scores, transfers, Wallet receipt and signed net ranking passed.',
+    'Pending winnings, gifts, transfers, Wallet receipt and signed net ranking passed.',
   )
 
   const seats = await Promise.all([newSeat(), newSeat()])
@@ -349,9 +355,7 @@ try {
   assert.equal(await balance('bob'), '1030.50')
   assert.equal(await call('bob', 'oply_inbox'), '1.25')
   assert.deepEqual(await board(), duelBoard)
-  await call('alice', 'collect_oply', {}, incoming('alice', 200000, 'Collect incoming OPLY'))
   assert.equal(await call('alice', 'oply_inbox'), '0.00')
-  assert.equal(await balance('alice'), '2968.25')
   assert.deepEqual(await board(), duelBoard)
   for (const user of people) {
     assert.equal(
@@ -366,41 +370,17 @@ try {
   console.log(
     'OPLY game escrow, decline rollback and signed payouts preserved all funds, separate inbox and other currencies.',
   )
-  for (const user of group.users.filter((name) => !people.includes(name)))
-    await accept(user)
-  const multiplayer = await free(group)
-  assert.deepEqual(multiplayer.payouts, ['150000', '62500', '150000', '37500'])
-  // This vector's raw scores sum to 3,200. Use the 4,000 OPLY pool's
-  // normalized payouts, then subtract 1,000 per game for each participant.
-  const rows = [
-    score('alice', 70000, 2),
-    score('carol', 50000, 1),
-    score('bob', -57500, 2),
-    score('door', -62500, 1),
-  ]
-  const ranking = await board()
-  assert.deepEqual(ranking, { rows, next: '', me: rows[0] })
-  let cursor = ''
-  for (const [i, row] of rows.entries()) {
-    const page = await board(row.user, cursor, 1)
-    assert.deepEqual(page.rows, [row])
-    assert.deepEqual(page.me, row)
-    assert.equal(!!page.next, i < rows.length - 1)
-    cursor = page.next
+  // Equal leaders receive their respective proportional allocations.
+  const multiplayer=await complete(tied)
+  assert.deepEqual(multiplayer.payouts,['150000','62500','150000','37500'])
+  assert.equal(multiplayer.claimed,15)
+  for (const [i, user] of tied.users.entries()) {
+    assert.equal(await call(user,'oply_inbox'), ['1500.00','626.25','1500.00','375.00'][i])
+    await assert.rejects(call(user,'claim',{session:multiplayer.session}),/nothing to claim/i)
   }
-  await assert.rejects(board('alice', '--57500.123', 1))
-  for (const [i, user] of group.users.entries()) {
-    assert.equal(await call(user, 'accept_oply'), '')
-    await reward(user, multiplayer.session, multiplayer.payouts[i])
-  }
-  assert.deepEqual(await board(), ranking)
-  assert.equal(
-    ranking.rows.reduce((sum, r) => sum + BigInt(r.units), 0n),
-    0n,
-  )
-  console.log(
-    'Four users proved all four rolls, 16 proofs over two batches, tied winners, concurrent delivery and second game claims passed.',
-  )
+  assert.deepEqual((await complete(basic)).payouts,['120000','80000'])
+  assert.deepEqual(await board(),duelBoard)
+  console.log('599s and 9 rounds rejected, 600s with 10 rounds accepted, no-work payouts, equal leaders and score isolation passed.')
 } finally {
   Date.now = clock
   lab.close()

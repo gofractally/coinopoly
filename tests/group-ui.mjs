@@ -7,7 +7,8 @@ const [port, dir, payment = 'practice', seats = '4'] = process.argv.slice(2)
 const users = ['alice', 'bob', 'carol', 'door'].slice(0, Number(seats))
 assert.match(port, /^\d{1,5}$/)
 assert([3, 4].includes(users.length))
-assert(['practice', 'earn', 'sandbox'].includes(payment))
+assert(['practice', 'oply', 'earn', 'sandbox'].includes(payment))
+const oply = payment === 'oply' || payment === 'earn'
 if (dir) await mkdir(dir, { recursive: true })
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -61,12 +62,6 @@ try {
       const msg = d.message()
       if (d.type() === 'confirm' && msg.includes('PsiDE test wallet')) {
         if (
-          payment === 'earn' &&
-          msg.includes('test token #3') &&
-          (msg.includes('Accept OPLY') || msg.includes('Receive this OPLY in your wallet?'))
-        )
-          return d.accept()
-        if (
           payment === 'sandbox' &&
           msg.includes('@' + users[i] + ' pays 1.0000 of test token #1 to @oply') &&
           msg.includes('Approve this one-time ante?')
@@ -99,8 +94,9 @@ try {
   assert.equal(await a.inputValue('#payment'), 'practice')
   await a.selectOption('#payment', payment)
   if (payment === 'sandbox') await a.selectOption('#token', '1')
-  if (payment !== 'earn') await a.selectOption('#finish', 'limit')
+  if (!oply) await a.selectOption('#finish', 'limit')
   await a.fill('#rounds', '1')
+  if (oply) await a.locator('.oply-short:visible').waitFor()
   const select = (p, i) =>
     p.locator('dialog [data-do=piece][data-id="' + [5, 6, 1, 2][i] + '"]').click()
   await select(a, 0)
@@ -165,11 +161,13 @@ try {
   await all((p) => p.locator('[data-do=ante]:enabled').waitFor())
   assert.equal(approvals.length, 0)
   for (const p of pages) {
-    await click(p, 'ante')
-    if (payment === 'earn') {
-      await p.locator('#oply-agree').check()
-      await p.locator('[data-rules=continue]').click()
+    if (oply) {
+      assert.equal(await p.locator('.oply-short').isVisible(), true)
+      assert.equal((await p.locator('[data-do=ante]').innerText()).trim(),
+        payment === 'earn' ? 'Enable PoWeR Play' : 'Join free game')
     }
+    await click(p, 'ante')
+    if (oply) assert.equal(await p.locator('#oply-terms[open]').count(),0)
   }
   await all((p) => p.locator('.conversation:visible').waitFor())
   assert.equal(approvals.length, payment === 'sandbox' ? users.length : 0)
@@ -178,8 +176,12 @@ try {
   if (payment === 'earn') {
     await click(a, 'pauseWork', '#powerStatus')
     await a.locator('#powerStatus').getByText('Resume').waitFor()
-  } else await all(async (p) => assert(await p.locator('#powerStatus').isHidden()))
-  await a.locator('#decision[data-phase=' + (payment === 'earn' ? 'roll' : 'order') + ']').waitFor()
+  } else if (oply) await all(async p => {
+    assert.equal(await p.locator('#powerStatus [data-do=mining]').count(), 0)
+    assert.match(await p.locator('[data-oply-clock]').innerText(), /Short game/)
+  })
+  else await all(async (p) => assert(await p.locator('#powerStatus').isHidden()))
+  await a.locator('#decision[data-phase=' + (oply ? 'roll' : 'order') + ']').waitFor()
   while ((await a.locator('#decision').getAttribute('data-phase')) !== 'over') {
     await advanceTable()
     if (payment === 'earn' && await a.locator('#powerStatus').getByText('Resume').isVisible()) {
@@ -199,27 +201,32 @@ try {
   const values = await all((p) => p.locator('dialog .payout b').allTextContents())
   for (const v of values) assert.deepEqual(v, values[0])
   const total = values[0].reduce((sum, x) => sum + Number(x.replaceAll(',', '')), 0)
-  assert.equal(total.toFixed(2), ((payment === 'sandbox' ? 1 : 1000) * users.length).toFixed(2))
+  assert.equal(total.toFixed(2), oply ? '0.00' : ((payment === 'sandbox' ? 1 : 1000) * users.length).toFixed(2))
   await shot(a, 'settled')
-  if (payment !== 'practice')
+  if (payment === 'sandbox') {
     for (const p of pages) {
-      await click(p, 'claim')
-      await p
-        .getByText(
-          payment === 'earn'
-            ? 'Your test OPLY payout has been claimed.'
-            : 'Your test payout has been claimed.',
-          { exact: true },
-        )
-        .waitFor()
+      await click(p,'claim')
+      await p.getByText('Your test payout has been claimed.', {exact:true}).waitFor()
     }
+  } else if (oply) {
+    // A verified one-round match must seal with no issuance, regardless of
+    // positive final balances or PoWeR Play participation.
+    assert.deepEqual(values[0], users.map(() => '0.00'))
+    await all(async p => {
+      assert.match(await p.locator('dialog .oply-short').innerText(), /No OPLY or score/)
+      assert.equal(await p.locator('[data-do=claim],.oply-award').count(), 0)
+      assert.equal(await p.evaluate(() => cryptopolyEscrow.oplyInbox()), '0.00')
+    })
+  }
   await click(a, 'close', '.modal-head')
-  if (payment === 'earn') {
+  if (oply) {
     await click(a, 'leaders', 'header')
-    await a
-      .locator('#holders .rank-row')
-      .nth(users.length - 1)
-      .waitFor()
+    await a.locator('#holders .rank-empty').waitFor()
+    assert.equal(await a.locator('#holders .rank-row').count(), 0)
+    assert.equal(await a.locator('#oplyGames').innerText(), '0')
+    assert.equal(await a.locator('[data-oply-amount]').innerText(), '0.00 OPLY')
+    assert.equal(await a.locator('[data-oply=collect]').isVisible(), false)
+    assert.deepEqual(await a.evaluate(async () => (await cryptopolyEscrow.leaderboard()).rows), [])
     await shot(a, 'leaders')
     await click(a, 'close', '.modal-head')
   }
@@ -232,6 +239,8 @@ try {
   assert.deepEqual(data.meta.introduction.accounts, users)
   assert.deepEqual(data.meta.pieces, [5, 6, 1, 2].slice(0, users.length))
   assert.equal(data.proof.signatures.length, users.length)
+  if (oply) assert.equal(data.meta.earn, true)
+  if (payment==='oply') assert.equal(data.meta.allSeatBits, 0)
   if (payment==='earn') {
     assert.equal(data.meta.allSeatBits,13)
     assert.equal(data.completion.nonces.length,users.length**2)

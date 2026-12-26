@@ -86,21 +86,33 @@ async function checkProfiles(selector) {
   })
 }
 const practice = process.argv.includes('--practice')
-const oply = process.argv.includes('--earn')
+// --oply exercises free play without mining. --earn opts into ranked work.
+// Both run a short game unless --qualified is requested on a fresh test ledger.
+// The full check takes 10+ minutes of actual elapsed time, never a clock override.
+const ranked = process.argv.includes('--earn')
+const oply = ranked || process.argv.includes('--oply')
+const qualified = oply && process.argv.includes('--qualified')
+const scores = qualified && ranked
+const rounds = qualified ? 10 : 1
+let voluntaryWallet = false
+let sender = 0
 if (oply && process.argv.includes('--store'))
   await both((p) => p.setViewportSize({ width: 1280, height: 800 }))
 // A signed opening roll can change the first seat, and doubles keep the same seat.
 async function advanceTable() {
-  const controls = '#decision button:is([data-do=roll],[data-do=buy],[data-do=end]):enabled'
+  const controls = '#decision button:is([data-do=roll],[data-do=buy],[data-do=auction],[data-do=end]):enabled'
   const p = await Promise.any(pages.map(async page => {
     await page.locator(controls).first().waitFor()
     return page
   }))
   const sequence = Number((await p.locator('#receipt code').innerText()).slice(1))
   if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
-  await p.locator(controls).first().click()
+  const button = p.locator(controls).first()
+  const auction = (await button.getAttribute('data-do')) === 'auction'
+  await button.click()
   const next = '#' + String(sequence + 1).padStart(3, '0')
-  await Promise.all(pages.map(page => page.locator('#receipt code').filter({hasText:next}).waitFor()))
+  await both(page => page.locator('#receipt code').filter({hasText:next}).waitFor())
+  if (auction) await both(page => page.locator('#decision[data-phase=auction]').waitFor({state:'hidden',timeout:20000}))
 }
 const small = process.argv.includes('--small')
 try {
@@ -116,7 +128,7 @@ try {
     p.on('dialog', async (d) => {
       const msg = d.message()
       if (
-        oply &&
+        oply && voluntaryWallet &&
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
         msg.includes('test token #3') &&
@@ -125,10 +137,10 @@ try {
         return d.accept()
       if (
         oply &&
-        i === 0 &&
+        voluntaryWallet && i === sender &&
         d.type() === 'confirm' &&
         msg.includes('PsiDE test wallet') &&
-        msg.includes('@alice pays 1.25 of test token #3 to @bob (held by @oply)') &&
+        msg.includes('@' + users[sender] + ' pays 1.25 of test token #3 to @' + users[1-sender] + ' (held by @oply)') &&
         msg.includes('Approve this one-time transfer?')
       )
         return d.accept()
@@ -176,7 +188,12 @@ try {
   await click(a, 'mode-account', 'header')
   await a.fill('#opponent', 'bob')
   assert.equal(await a.inputValue('#payment'), 'practice')
-  if (oply) await a.selectOption('#payment', 'earn')
+  if (oply) {
+    await a.selectOption('#payment', ranked ? 'earn' : 'oply')
+    assert(Number(await a.inputValue('#rounds')) >= 10)
+    assert.equal(await a.locator('#finish').count(), 0)
+    assert.match(await a.locator('.power-notice').innerText(), /10 minutes by chain time/)
+  }
   else if (!practice) {
     if ((await a.inputValue('#payment')) !== 'sandbox') await a.selectOption('#payment', 'sandbox')
     await a.selectOption('#token', '2')
@@ -191,7 +208,8 @@ try {
     await a.fill('#ante', '250')
   }
   if (!oply) await a.selectOption('#finish', 'limit')
-  await a.fill('#rounds', '1')
+  await a.fill('#rounds', String(rounds))
+  if (oply) assert.equal(await a.locator('.oply-short').isVisible(), !qualified)
   await a.locator('dialog [data-do=piece][data-id="4"]').click()
   await snapshot(a, 'host')
   await click(a, 'start')
@@ -207,6 +225,10 @@ try {
     const txt = await p.locator('dialog').innerText()
     assert(txt.includes('@alice') && txt.includes('@bob'))
     assert(txt.includes(practice ? '250 WAVE' : oply ? '2,000 OPLY' : '2.50 CHIPS'), txt)
+    if (oply) {
+      assert.equal(await p.locator('.oply-short').isVisible(), !qualified)
+      assert.equal(txt.includes('CPU workers'), ranked)
+    }
     assert.equal(await p.locator('dialog [data-do=ante]').count(), 0)
     assert.equal(await p.evaluate(() => streams.length), 0)
   })
@@ -249,14 +271,19 @@ try {
   await click(b, 'ready')
   await both((p) => p.locator('[data-do=ante]:enabled').waitFor())
   assert.equal(approvals.length, 0)
+  if (oply) await both(async p => {
+    const button = await p.locator('[data-do=ante]').innerText()
+    assert.equal(button.trim(), ranked ? 'Enable PoWeR Play' : 'Join free game')
+  })
   await click(a, 'ante')
   await click(b, 'ante')
-  if (oply) await both(async p => {
-    await p.locator('#oply-agree').check()
-    await p.locator('[data-rules=continue]').click()
-  })
+  if (oply) await both(async p => assert.equal(await p.locator('#oply-terms').count(), 0))
   await both((p) => p.locator('dialog').waitFor({ state: 'hidden' }))
   await both((p) => p.locator('.conversation:visible').waitFor())
+  if (oply) await both(async p => {
+    assert.equal(await p.locator('#powerStatus [data-do=mining]').count(), Number(ranked))
+    assert.equal(await p.locator('#powerStatus [data-oply-clock]').count(), Number(!ranked))
+  })
   await checkProfiles('#seats .seat')
   await both((p, i) => snapshot(p, 'profiles-' + users[i]))
   console.log('Both clients show Alice’s uploaded picture and Bob’s robot behind their chosen pieces.')
@@ -275,6 +302,10 @@ try {
   )
   assert.deepEqual(approvals, practice || oply ? [] : ['alice', 'bob'])
   await a.locator('#decision[data-phase=' + (oply ? 'roll' : 'order') + ']').waitFor()
+  if (qualified) {
+    console.log('Waiting 605 real seconds before completing the free OPLY game.')
+    await new Promise(resolve => setTimeout(resolve, 605000))
+  }
   while ((await a.locator('#decision').getAttribute('data-phase')) !== 'over') {
     await advanceTable()
   }
@@ -286,52 +317,74 @@ try {
   assert.deepEqual(values[0], values[1])
   assert.equal(
     values[0].reduce((sum, x) => sum + Number(x.replaceAll(',', '')), 0).toFixed(2),
-    oply ? '2000.00' : practice ? '500.00' : '5.00',
+    oply ? (qualified ? '2000.00' : '0.00') : practice ? '500.00' : '5.00',
   )
   await snapshot(a, 'settled')
-  if (!practice)
+  if (!practice && !oply)
     for (const p of pages) {
       await click(p, 'claim')
       await p
         .getByText(
-          oply ? 'Your test OPLY payout has been claimed.' : 'Your test payout has been claimed.',
+          'Your test payout has been claimed.',
           { exact: true },
         )
         .waitFor()
     }
-  await click(a, 'close', '.modal-head')
   if (oply) {
-    await click(a, 'leaders', 'header')
-    await a.locator('#holders .rank-row').last().waitFor()
-    await snapshot(a, 'leaders')
-    const getRank = () =>
-      a.evaluate(async () =>
-        Object.fromEntries(
-          (await cryptopolyEscrow.leaderboard()).rows.map((r) => [r.user, Number(r.units)]),
-        ),
-      )
+    const payouts = values[0].map(v => Number(v.replaceAll(',', '')))
+    const expectedInbox = (i, gift = 0) => (payouts[i] + gift).toLocaleString('en-US', {minimumFractionDigits:2}) + ' OPLY'
+    sender = payouts[0] >= payouts[1] ? 0 : 1
+    const from = pages[sender], to = pages[1 - sender]
+    const receiver = '@' + users[1 - sender]
+    const getRank = () => a.evaluate(async () => Object.fromEntries(
+      (await cryptopolyEscrow.leaderboard()).rows.map(r => [r.user, Number(r.units)])))
     const before = await getRank()
-    await a.locator('[data-oply=transfer]').click()
-    await a.fill('#recipient', '@ex')
-    await a.fill('#transferAmount', '1.25')
-    await a.click('#oplySend button')
-    await a.getByText('OPLY cannot be sent to @ex.', { exact: true }).waitFor()
-    assert.deepEqual(await getRank(), before)
-    await a.fill('#recipient', '@bob')
-    await a.click('#oplySend button')
-    await a.getByText('1.25 OPLY sent to @bob.', { exact: true }).waitFor()
-    const after = await getRank()
-    assert.equal(after.bob, before.bob + 125)
-    assert.equal(after.alice, before.alice - 125)
-    await click(b, 'close', '.modal-head')
-    await click(b, 'leaders', 'header')
-    await b.locator('[data-oply=collect]').click()
-    await b.getByText('OPLY collected into your wallet.', { exact: true }).waitFor()
-    assert.deepEqual(await getRank(), after)
-    console.log('OPLY transfer block, beneficiary ranking and inbox collection passed.')
-
-    await click(a, 'close', '.modal-head')
-  }
+    await both(async (p, i) => {
+      assert.equal(await p.locator('[data-do=claim]').count(), 0)
+      assert.equal(await p.locator('.oply-award').count(), Number(payouts[i] > 0))
+      assert.equal(await p.locator('dialog .oply-short').isVisible(), !qualified)
+      assert.equal(await p.locator('dialog [data-do=mining]').count(), Number(ranked))
+      assert.equal(before[users[i]], scores ? Math.round(payouts[i] * 100) - 100000 : undefined)
+      await click(p, 'leaders')
+      await p.locator(scores ? '#holders .rank-row' : '#holders .rank-empty').last().waitFor()
+      assert.equal(await p.locator('.oply-address').textContent(), '@oply/' + users[i])
+      assert.equal(await p.locator('[data-oply-amount]').textContent(), expectedInbox(i))
+      assert.equal(await p.locator('[data-oply=collect]').isVisible(), payouts[i] > 0)
+      assert.equal(await p.locator('[data-oply=faucet],#oply-terms').count(), 0)
+    })
+    await snapshot(from, 'leaders')
+    assert.deepEqual(errors, [])
+    if (qualified) {
+      const withdraw = async p => {
+        await p.locator('[data-oply=collect]').click()
+        await p.locator('#oply-agree').check()
+        await p.locator('[data-rules=continue]').click()
+        await p.getByText('OPLY withdrawn to your Wallet.', { exact: true }).waitFor()
+        await p.locator('[data-oply-amount]').filter({hasText:/^0\.00 OPLY$/}).waitFor()
+      }
+      await from.locator('[data-oply=collect]').click()
+      await from.locator('[data-rules=back]').click()
+      await from.getByText('OPLY terms declined.', { exact: false }).waitFor()
+      assert.equal(await from.locator('[data-oply-amount]').textContent(), expectedInbox(sender))
+      assert.deepEqual(errors, [])
+      voluntaryWallet = true
+      await withdraw(from)
+      await from.locator('[data-oply=transfer]').click()
+      await from.fill('#recipient', '@ex')
+      await from.fill('#transferAmount', '1.25')
+      await from.click('#oplySend button')
+      await from.getByText('OPLY cannot be sent to @ex.', { exact: true }).waitFor()
+      await from.fill('#recipient', receiver)
+      await from.click('#oplySend button')
+      await from.getByText('1.25 OPLY sent to ' + receiver + '.', { exact: true }).waitFor()
+      await to.locator('[data-oply=refresh]').click()
+      await to.locator('[data-oply-amount]').filter({hasText:expectedInbox(1-sender,1.25)}).waitFor()
+      await withdraw(to)
+      assert.deepEqual(await getRank(), before)
+      console.log('Free entry, automatic awards, withdrawal consent, gift and stable scores passed.')
+    } else console.log('Verified short game, no OPLY, no score and no Wallet request.')
+    await both(p => click(p, 'close', '.modal-head'))
+  } else await click(a, 'close', '.modal-head')
   await click(a, 'proof', '#receipt')
   const download = a.waitForEvent('download')
   await click(a, 'download')
@@ -347,11 +400,12 @@ try {
   if (oply) {
     assert.equal(data.meta.earn, true)
     assert.equal(data.meta.token, 'OPLY')
+    assert.equal(data.meta.allSeatBits, ranked ? 13 : 0)
     const board = await a.evaluate(() => globalThis.cryptopolyEscrow.leaderboard())
-    assert.equal(board.rows.length, 2)
+    assert.equal(board.rows.length, scores ? 2 : 0)
     assert.equal(
       board.rows.reduce((s, r) => s + BigInt(r.units), 0n),
-      200000n,
+      0n,
     )
   }
   assert.deepEqual(data.meta.introduction.accounts, ['alice', 'bob'])

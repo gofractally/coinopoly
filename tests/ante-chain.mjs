@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { createSandbox, fixture, sdkImport } from '../tools/lab.mjs'
 import { newSeat, termsId, random, signProof } from '../src/receipts.js'
-import { duel } from './cpl-vectors.mjs'
+import { basic as duel } from './oply-full.mjs'
 
 const [sdk, release] = process.argv.slice(2)
 assert(sdk && release, 'Pass a local PsiDE SDK and a disposable Coinopoly build')
@@ -63,14 +63,15 @@ try {
 
   // OPLY payouts use an inbox. The withdrawal and collect must both roll
   // back on decline. Seed it through a real completed free-game certificate.
-  await call('alice', 'accept_oply', {}, () => true)
   const oplyBalance = async () => (await call('alice', 'oply'))[6]
   await call('alice', 'enroll', duel.args)
-  await assert.rejects(call('bob', 'enroll', duel.args), /Accept OPLY terms first/i)
-  await call('bob', 'accept_oply', {}, () => true)
   await call('bob', 'enroll', duel.args)
+  now+=600
   await call('alice', 'attest', duel.cert)
-  await call('alice', 'claim', { session: duel.cert.session }, () => true)
+  assert.equal(await call('alice','oply_inbox'),'1200.00')
+  assert.equal(await call('bob','oply_inbox'),'800.00')
+  await call('alice', 'accept_oply', {}, () => true)
+  await call('alice','collect_oply',{},()=>true)
   await call('alice', 'read_wallet', {}, () => true)
   assert.equal(await oplyBalance(), '1200.00')
   const oply = table({ token: Number((await call('alice', 'oply'))[0]), ante: '500' })
@@ -94,8 +95,11 @@ try {
   assert.equal(await call('alice', 'oply_inbox'), '0.00')
   console.log('Declined and successful OPLY refund through the holder’s Wallet passed.')
 
-  await call('bob', 'claim', { session: duel.cert.session }, () => true)
+  await assert.rejects(call('bob','claim',{session:duel.cert.session}), /nothing to claim/i)
 
+  // Bob explicitly withdraws his win before exercising a paid, wrong-token deposit.
+  await call('bob','accept_oply',{},()=>true)
+  await call('bob','collect_oply',{},()=>true)
   // Check the generated selection and the real subscription, including identity
   // scoping. A listing is visible only once the corresponding payment lands.
   await page('alice')
