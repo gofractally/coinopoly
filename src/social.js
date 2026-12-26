@@ -1,4 +1,4 @@
-import { chatGuard } from './chat-guard.js'
+import { chatGuard, orderedDelivery } from './chat-guard.js'
 import { icon } from './icons.js'
 
 // RTC carries table chat and voice. Entries remain in this tab for one match
@@ -57,7 +57,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     tools = get('.calltools'),
     form = get('form'),
     compose = get('input')
-  const outgoing = rate()
+  const outgoing = rate(), deliver=orderedDelivery()
   let unread = 0,
     localTrack,
     entering = false,
@@ -289,8 +289,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       const version=chatGuard.version
       const verdict=chatGuard.check(text)
       const show=reason=>{if(!reason && !stopped && version===chatGuard.version) append(from,text)}
-      if(typeof verdict==='string')show(verdict)
-      else void verdict.then(show)
+      deliver(verdict,show)
     }
   }
   function stop() {

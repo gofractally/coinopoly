@@ -1,4 +1,4 @@
-import { chatGuard } from './chat-guard.js'
+import { chatGuard, orderedDelivery } from './chat-guard.js'
 import { copyPrices } from './share-prices.js'
 import { legalActions, auctionCanBid, auctionAsk, validateDeal, PIECES, RETIRED_PIECE } from './engine.js'
 import { startBotHistory, copyBotHistory } from './bot-history.js'
@@ -795,6 +795,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
   }
   // Receiving a message never blocks the signed turn protocol. Basic checks
   // stay synchronous. Only accepted text can enter the history or reset idle.
+  const deliver=orderedDelivery()
   function checkLine(text,outgoing,accept) {
     const version=chatGuard.version
     const finish=reason=>{
@@ -804,6 +805,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       return true
     }
     const result=chatGuard.check(text,outgoing)
+    if(!outgoing)return deliver(result,finish)
     return typeof result==='string'?finish(result):result.then(finish)
   }
   if (local) s.botReply = (seat,text,online=false) => {

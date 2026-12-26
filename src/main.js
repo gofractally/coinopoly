@@ -429,7 +429,7 @@ function openChat(){
   const disclosure = banter ? '<p class="clock-help">Replies are fictional game banter. '+
     (banter.enabled?'A model may receive your next message, the character’s nickname and board position.</p>'+
       btn('local-chat','Turn off AI replies',null,'quiet'):'Replies are generated on this device.</p>') : ''
-  modal('chat','Table chat',disclosure+'<small>'+html(chatGuard.status)+' · No links or ads</small>'+strip+'<div id="chat-log" role="log" aria-live="polite"></div>'+tray+'<label>Message<input id="chat-text" placeholder="Message or type /help" maxlength="240" autocomplete="off"></label>'+
+  modal('chat','Table chat',disclosure+'<small><span data-chat-status>'+html(chatGuard.status)+'</span> · No links or ads</small>'+strip+'<div id="chat-log" role="log" aria-live="polite"></div>'+tray+'<label>Message<input id="chat-text" placeholder="Message or type /help" maxlength="240" autocomplete="off"></label>'+
     btn('chat-send','Send','arrow-right','primary wide')+'<p>Sending a message on your turn resets the idle clock. Offers still expire in 30 seconds.</p>')
   refreshChat(session)
   chatLog()
@@ -2639,8 +2639,10 @@ function showProfile(user) {
 chatGuard.subscribe(()=>{
   if(chatGuard.failed)toast('AI review paused. Unchecked chat stays hidden. Check Game settings.')
   if(!session)return
+  for(const label of document.querySelectorAll('[data-chat-status]'))
+    label.textContent=chatGuard.status
   for(const input of document.querySelectorAll('#chat-text,.writechat input'))
-    input.placeholder=chatGuard.model?'AI checks text · /help':'Message the table or type /help'
+    input.placeholder=chatGuard.failed?'AI review paused · Settings':chatGuard.model?'AI checks text · /help':'Message the table or type /help'
 })
 onHomeAccountChange((user) => {
   chatGuard.configure(null)

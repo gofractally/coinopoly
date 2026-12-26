@@ -55,3 +55,18 @@ test('a burst cannot create unlimited provider calls and a lobby refresh reuses 
   assert.equal(await guard.check('Another turn'),limited)
   assert.equal(calls,100)
 })
+
+test('incoming chat keeps arrival order even when the second check finishes first',async()=>{
+  const {orderedDelivery}=await import('../src/chat-guard.js')
+  const deliver=orderedDelivery(), feed=[]
+  let finish
+  deliver(new Promise(resolve=>{finish=resolve}),why=>{if(!why)feed.push(1)})
+  deliver(Promise.resolve(''),why=>{if(!why)feed.push(2)})
+  deliver(hiddenChat,why=>{if(!why)feed.push(3)})
+  deliver('',why=>{if(!why)feed.push(4)})
+  await Promise.resolve()
+  assert.deepEqual(feed,[])
+  finish('')
+  await Promise.resolve()
+  assert.deepEqual(feed,[1,2,4])
+})
