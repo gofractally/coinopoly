@@ -603,10 +603,10 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (a?.type!=='settleTrade' || a.from===s.state.actor || a.to===s.state.actor) resetIdle(false)
     clearBid()
     deals.commit()
-    // Unsigned messages never start a clock. A new bid gets seven seconds
-    // only once every signature has been checked against the new state.
+    // Start another seven seconds only after all seats sign the new price.
+    // A close with the same auction still open lowered the bank's ask.
     if (!inAuction()) auctionUntil=0
-    else if (!auctionUntil || state().action?.type==='raise')
+    else if (!auctionUntil || a?.type==='raise' || a?.type==='closeAuction')
       auctionUntil=performance.now()+AUCTION_SECONDS*1000
     offerUntil=s.state.phase==='offer' ? performance.now()+OFFER_SECONDS*1000 : 0
   }

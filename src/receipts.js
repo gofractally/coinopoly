@@ -296,18 +296,24 @@ export async function replay(bundle, expectedSession, {history=false}={}) {
     try {
       await verify(current.proof)
     } catch (e) {
-      // Only the opening has two possibilities. Rebuild the original board
-      // locally and require unanimous signatures over that exact snapshot.
-      if (index!==0 || current.data.openingRoll) throw e
-      const boardHash=await sha('cryptopoly/board/v1|' + canonical({
-        version:'history-v1-2026-12-25',board:LEGACY_BOARD,groups:GROUPS
-      }))
-      if (boardHash!==LEGACY_BOARD_HASH) throw e
-      const data={...current.data,boardHash}
+      // Only at genesis: reconstruct one known previous ruleset locally.
+      // It must have every seat's signature. Never switch mid-game.
+      if (index!==0) throw e
+      const data={...current.data}
+      if (data.openingRoll) {
+        data.state={...data.state}
+        delete data.state.fallingAsk
+      } else {
+        data.boardHash=await sha('cryptopoly/board/v1|' + canonical({
+          version:'history-v1-2026-12-25',board:LEGACY_BOARD,groups:GROUPS
+        }))
+        if (data.boardHash!==LEGACY_BOARD_HASH) throw e
+      }
       const proof=await receipt(current.proof.session,0,null,data,null,false)
       await verify(proof)
       current={...current,data,proof}
-      legacyRecords.add(current)
+      if (!data.openingRoll) legacyRecords.add(current)
+      if (history) startBotHistory(data.state)
     }
     current.proof.signatures=sigs
     if (entry.action?.type==='roll') rolls.push(current.proof.hash)

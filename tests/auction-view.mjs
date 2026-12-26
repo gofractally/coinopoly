@@ -30,6 +30,7 @@ window.inspectAuction = async function(dice, ipo, spectator, live=false) {
       play:async action => {state=e.applyAction(state,action); render()}}
     draw()
   }
+  window.expireAsk=()=>session.play({type:'closeAuction'})
   render()
 }
 `
@@ -40,7 +41,7 @@ try {
     page.on('pageerror',e=>faults.push(String(e)))
     await page.route('http://localhost/**',async route=>{
       const path=new URL(route.request().url()).pathname.slice(1)
-      if (!path) return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="fonts.css"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><div id="root"></div>'})
+      if (!path) return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="fonts.css"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="public-lobby.css"><div id="root"></div>'})
       if (!/^[\w-]+\.(js|css)$/.test(path)) return route.abort()
       const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
       await route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',
@@ -60,6 +61,10 @@ try {
       else {
         const ask=Number(await button.getAttribute('data-id'))
         assert(ask>0)
+        assert.match(await lot.innerText(),/No bid →/)
+        await page.evaluate(()=>window.expireAsk())
+        assert.equal(Number(await button.getAttribute('data-id')),Math.floor(ask/2))
+        assert.match(await lot.innerText(),/Price dropped/)
         if(process.argv[2])await page.screenshot({path:process.argv[2]+'/live-bidding-'+width+'.png'})
         await button.click()
         assert.match(await lot.innerText(),/Rhea leads at/)

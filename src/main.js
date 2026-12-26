@@ -49,7 +49,7 @@ import {
   selectContact,
 } from './rooms.js'
 import {
-  auctionAsk, auctionCanBid, botAuctionBid,
+  auctionAsk, auctionCanBid, botAuctionBid, nextNoBidPrice,
   mortgageValue, redeemCost,
   BOARD,
   PIECES as pieces,
@@ -978,13 +978,16 @@ function scheduleBidding(s,state) {
 function liveLot(s,p,watchActions) {
   const a=p.auction, price=auctionAsk(p)
   const canRaise=!watch && auctionCanBid(p,s.me)
-  const lead=a.bidder<0?'No bids yet':name(a.bidder)+' leads at '+money(a.bid)
+  const next=nextNoBidPrice(p)
+  const lead=a.bidder<0 ? (a.kind==='asset' && a.price<BOARD[a.id].price/2 ? 'Price dropped to '+money(price) : 'No bids yet') :
+    name(a.bidder)+' leads at '+money(a.bid)
+  const clockHint=next ? 'No bid → ◈ '+num(next) : a.bidder<0 ? 'Closes without a bid' : '7 seconds after the last bid'
   const caption=a.bidder===s.me?'You have the high bid':a.seller===s.me?'Your share lot':
     p.players[s.me].out?'Watching':'Insufficient balance'
   const choice=watch ? watchActions : canRaise ?
     btn('raise','Raise hand · ◈ '+num(price),'gavel','primary',`data-id="${price}"${s.bidPending?' disabled':''}`) :
     '<strong class="bid-status">'+caption+'</strong>'
-  return `<div class="auction-time"></div><footer class="auction-floor"><div class="bid-info"><b>${lead}</b><span>7 seconds after the last bid</span></div><div class="actions">${choice}</div><b role="timer" data-auction-clock>7s</b></footer>`
+  return `<div class="auction-time"></div><footer class="auction-floor"><div class="bid-info"><b>${lead}</b><span>${clockHint}</span></div><div class="actions">${choice}</div><b role="timer" data-auction-clock>7s</b></footer>`
 }
 function auctionCard(p, actions, status) {
   const a = p.auction, t = BOARD[a.id], group = GROUPS[t.group]
@@ -1779,7 +1782,7 @@ function help() {
  <h4>Build nodes and a Validator Hub</h4>
  <p>Own 100% of all three networks of one color and redeem any mortgages before you build. This applies to every node and hub. Open a network in Portfolio and stake half the list price to build a node. Each of four nodes adds 75% of base rent. Stake once more to replace them with one Validator Hub. That last step adds 175% of base rent. Unstaking one step refunds 80% of its cost.</p>
  <p>Operate two matching networks for an extra 25% of base rent, or all three for double base rent. The featured color earns another 50% for the round.</p>
- ${view.order ? `<h4>Live auctions</h4><p>Tap Raise hand to bid the asking price for a property or an IPO lot. Anyone eligible can bid at once. Each accepted bid raises the asking price and restarts the seven-second timer. The high bidder wins when time runs out or nobody can bid higher. With no bid, the asset stays put.</p>` : "<h4>Scheduled auctions</h4><p>Bid or pass in turn. Passing ends your participation in this auction.</p>"}
+ ${view.order ? `<h4>Live auctions</h4><p>Tap Raise hand to bid the asking price for a property or an IPO lot. Anyone eligible can bid at once. Each accepted bid raises the asking price and restarts the seven-second timer. The high bidder wins when time runs out or nobody can bid higher. ${view.fallingAsk?'Without a bid the bank halves the price every seven seconds, rounding down to one credit. An unbid final price or IPO closes unsold.':'With no bid, the asset stays put.'}</p>` : "<h4>Scheduled auctions</h4><p>Bid or pass in turn. Passing ends your participation in this auction.</p>"}
  <h4>Issue and trade shares</h4>
  <p>Operate all three networks of a color and build at least one node on each. In Shares, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The issuer cannot bid.</p>
  <p>A successful IPO creates exactly 100 shares. You keep the unsold shares and receive the winning bid. Selling even one share pauses construction across the set. Existing buildings stay. You can unstake or sell an individual network if you own it outright. Use the Shares tab to buy back shares.</p>
@@ -3145,7 +3148,10 @@ async function executeInput(s,parsed) {
     if (s.bidPending || !s.auctionRemaining()) throw Error('Bidding has closed or a bid is pending.')
     return command('raise',id)
   }
-  if (ui==='pass') return toast('No bid placed. The auction closes after seven seconds without a raise.')
+  if (ui==='pass') {
+    const next=nextNoBidPrice(view)
+    return toast(next?'No bid placed. Without a bid, the price drops to '+num(next)+'.':'No bid placed. The auction closes after seven seconds without a raise.')
+  }
   if (ui==='card' && !view.card) throw Error('No card to show yet.')
   if (ui==='resign' && (!mine() || view.maxRounds || ['order','over'].includes(view.phase))) throw Error('You can resign on your own turn after opening rolls.')
   if (ui==='portfolio' || ui==='who') return command('profile',id??s.me)

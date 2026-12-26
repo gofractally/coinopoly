@@ -486,6 +486,15 @@ test('duel signs only an intended bid and closes once on the auctioneer clock',a
     await until(()=>host.stateHash===guest.stateHash)
   })
   const actor=all[host.state.actor],bidder=all[1-host.state.actor]
+  const opening=auctionAsk(host.state)
+  tick(6.999)
+  assert.equal(await actor.closeAuction(),false)
+  tick(0.002)
+  assert.equal(await actor.closeAuction(),true)
+  await until(()=>all.every(p=>auctionAsk(p.state)===Math.floor(opening/2)))
+  assert.ok(all.every(p=>p.auctionRemaining()===7))
+  assert.equal(await actor.closeAuction(),false)
+  assert.equal(await bidder.raise(bidder.me,opening),false)
   const price=auctionAsk(host.state)
   await assert.rejects(actor.raise(bidder.me,price),/own seat/)
   const packet=wire.sent.find(x=>x.m.type==='propose').m
