@@ -77,3 +77,24 @@ export function createChatGuard(defaultInvoke) {
     subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener)}}
 }
 export const chatGuard=createChatGuard()
+
+// Model responses can finish out of order. Hold later lines until every
+// earlier verdict arrives, without delaying dice, trades or voice controls.
+export function orderedDelivery() {
+  const pending=[]
+  return (verdict,show)=>{
+    if(pending.length>=72)return
+    const item={show}
+    pending.push(item)
+    function finish(reason) {
+      item.ready=true
+      item.reason=reason
+      while(pending[0]?.ready){
+        const next=pending.shift()
+        next.show(next.reason)
+      }
+    }
+    if(typeof verdict==='string')finish(verdict)
+    else void verdict.then(finish,()=>finish(unavailable))
+  }
+}
