@@ -8,7 +8,7 @@ Own a color outright to build nodes. A fifth stake turns four nodes into a **Val
 
 ## Raise your hand
 
-Read the property card, then tap the asking price. Each bid restarts the seven-second clock. Make a deal on your turn with cash, networks and shares on either side. Counter or pass within 30 seconds. On desktop, chat stays under the board while you play.
+Read the property card, then tap the asking price. Each bid restarts the seven-second clock. Trade cash, networks and shares. On multiplayer tables you can send an offer during another player’s turn. Reply in chat within 30 seconds. Type **/help** for commands. Your portfolio sits just above table chat.
 
 ## Choose a table
 
@@ -20,6 +20,7 @@ Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 19 Chance and
 
 - **Solo.** Choose up to three rivals from seventeen illustrated crypto pioneers, including Bytemaster, Brendan Blumer, Charles Hoskinson and Brock Pierce. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **IPO practice** with BitShares, Hive and EOS ready to list.
 - **Play offline.** Install Home and open Cryptopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
+- **Game lobby.** Discover open practice games, ask for a seat or send a short room code. Public listings last five minutes. Posting and listing are public on-chain actions.
 - **Private game.** Invite up to three friends by Home account or choose from Contacts. Chat by text or voice while everyone gets ready. Every player signs each move.
 
 ## Who holds the most CPL?

@@ -2,11 +2,11 @@
 #[psibase::service(name = "cryptopoly+1", query = "Query")]
 #[allow(non_snake_case)]
 mod service {
-    use cryptopoly::tables::{AwardTable, LeaderTable, RoomTable, ShareTable};
+    use cryptopoly::tables::{AwardTable, LeaderTable, ListingTable, LobbyMessageTable, RoomTable, ShareTable};
     use cryptopoly_core::{
         block,
         query::{Query, Read},
-        ALLOWED_NETWORK, APP, PSIDE_FIXTURE,
+        Lobby, LobbyPost, OpenGame, ALLOWED_NETWORK, APP, LOBBY_CAPACITY, PSIDE_FIXTURE,
     };
     use psibase::services::http_server;
     use psibase::*;
@@ -14,6 +14,19 @@ mod service {
 
     struct Reader;
     impl Read for Reader {
+        fn lobby(&self) -> Lobby {
+            let (_, now) = block();
+            let games = ListingTable::with_service(APP)
+                .get_index_by_expiry().iter().rev().take(LOBBY_CAPACITY)
+                .filter(|r| r.seats != 0 && r.expires > now)
+                .map(|r| OpenGame { host: r.host, code: r.code, seats: r.seats.into(), remaining: r.expires - now })
+                .collect();
+            let messages = LobbyMessageTable::with_service(APP)
+                .get_index_pk().iter().take(LOBBY_CAPACITY)
+                .map(|r| LobbyPost { id: r.id, author: r.author, text: r.text })
+                .collect();
+            Lobby { games, messages }
+        }
         fn work(&self, window: u32) -> String {
             if let Some((window, seed, difficulty, program, token)) =
                 cryptopoly_core::active_round(window)

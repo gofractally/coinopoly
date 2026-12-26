@@ -6,6 +6,12 @@ interface! {
         fn login(user: String, service: String, chain: String);
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
+        /// Read the public practice lobby. Reads never post presence.
+        fn lobby() -> String;
+        /// Publish one line as the signed-in account.
+        fn post_lobby(text: String) -> String;
+        /// List a practice game for five minutes, or withdraw with ("", 0).
+        fn list_game(code: String, seats: u8) -> String;
         /// Optional advice for a local practice opponent. No escrow privilege.
         fn ai_status() -> String;
         fn ai_models() -> String;
@@ -41,12 +47,35 @@ interface! {
     }
 }
 pub mod live {
-    pub struct Root(pub String);
+    #[allow(non_snake_case)]
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    pub struct Game {
+        pub host: String,
+        pub code: String,
+        pub seats: u32,
+        pub expiresIn: u32,
+    }
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    pub struct Message {
+        pub from: String,
+        pub text: String,
+        pub id: String,
+    }
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    pub struct Lobby {
+        pub games: Vec<Game>,
+        pub messages: Vec<Message>,
+    }
+    pub struct Root(pub String, pub Lobby);
     #[psio::graphql_object(name = "Query")]
     impl Root {
         /// The currently selected Home identity.
         fn user(&self) -> String {
             self.0.clone()
+        }
+        /// Open practice games and recent public messages in posting order.
+        fn lobby(&self) -> Lobby {
+            self.1.clone()
         }
     }
 }

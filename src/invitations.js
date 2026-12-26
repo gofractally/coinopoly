@@ -427,6 +427,13 @@ export async function invitations(
     releaseConnected()
   }
 
+  // Public room codes are a way to request an invitation. Never use an
+  // account from a message body and never put RTC descriptions in a URL.
+  async function requestSeat(host, code) {
+    check(!closed && dock.account===account && validAccount(host) && host!==account &&
+      /^[a-f0-9]{12}$/.test(code),'Check the host and room code.')
+    await port.send(host,json('invite',{id:random(),kind:'seat',code,expires:Date.now()+lifetime}))
+  }
   async function received({ from, instance, data }) {
     if (
       closed ||
@@ -451,6 +458,13 @@ export async function invitations(
     }
     if (!hex32(id)) return
     const { type } = frame
+    if (type === 'invite' && msg.kind==='seat') {
+      if (exact(msg,'id','kind','code','expires') && typeof msg.code==='string' &&
+          /^[a-f0-9]{12}$/.test(msg.code) && Number.isSafeInteger(msg.expires) &&
+          msg.expires>Date.now() && msg.expires<=Date.now()+lifetime+5000 && remember(id))
+        callbacks.onSeat?.(from,msg.code,msg.expires)
+      return
+    }
     if (type === 'invite') {
       releaseConnected()
       if (
@@ -541,5 +555,5 @@ export async function invitations(
     off()
     port.absent?.()
   }
-  return { account, send, accept, decline, cancel, close }
+  return { account, send, accept, decline, cancel, close, requestSeat }
 }

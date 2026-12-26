@@ -56,6 +56,32 @@ pub const EX: AccountNumber = AccountNumber::new(psibase::account_raw!("ex"));
 
 pub const WINDOW: u32 = 300;
 pub const START_CREDITS: u32 = 1000;
+pub const LOBBY_SECONDS: u32 = 300;
+pub const LOBBY_CAPACITY: usize = 64;
+pub const LOBBY_POST_BYTES: usize = 240;
+
+/// Only the authenticated host and a short rendezvous code are public.
+/// Home exchanges the actual invitation privately after a seat request.
+#[derive(Clone, Default, psio::GraphqlObject)]
+pub struct OpenGame {
+    pub host: u64,
+    pub code: String,
+    pub seats: u32,
+    pub remaining: u32,
+}
+
+#[derive(Clone, Default, psio::GraphqlObject)]
+pub struct LobbyPost {
+    pub id: u64,
+    pub author: u64,
+    pub text: String,
+}
+
+#[derive(Clone, Default, psio::GraphqlObject)]
+pub struct Lobby {
+    pub games: Vec<OpenGame>,
+    pub messages: Vec<LobbyPost>,
+}
 
 pub fn hex(value: &[u8]) -> String {
     value.iter().map(|b| format!("{b:02x}")).collect()
@@ -100,10 +126,14 @@ pub fn memo(session: &str) -> String {
 pub enum Ui {
     #[bit(0)]
     Changed { session: String },
+    #[bit(1)]
+    LobbyChanged { time: u32 },
 }
 
 pub mod query {
+    use crate::Lobby;
     pub trait Read {
+        fn lobby(&self) -> Lobby;
         fn work(&self, window: u32) -> String;
         fn leaderboard(&self, account: String, after: String, first: u32) -> String;
         fn allocation(&self, session: String, account: String) -> Vec<String>;
@@ -112,6 +142,10 @@ pub mod query {
     pub struct Query(pub Box<dyn Read>);
     #[psio::graphql_object]
     impl Query {
+        /// Open practice tables and up to 64 recent public messages.
+        fn lobby(&self) -> Lobby {
+            self.0.lobby()
+        }
         /// Current or specified active PoWer Play round on an opted-in network.
         fn work(&self, window: u32) -> String {
             self.0.work(window)

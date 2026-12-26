@@ -1,12 +1,13 @@
 //! The browser sends a session roster and signed checkpoints, never secret keys.
 //! Only the active Home user may approve the one-time Wallet transfer.
 mod ai;
-use cryptopoly_client_api::{self as api, ApiHandler};
+use cryptopoly_client_api::{self as api, live as view, ApiHandler};
 use cryptopoly_core::{
     memo, session_id, ALLOWED_NETWORK, CPL_INBOX, CPL_LABEL, CPL_UNITS, EX, NATIVE_POWER,
     PSIDE_FIXTURE, WORK_BATCH,
 };
 use psibase_client_plugin::{self as pcp, envelope, host, kind, live::Live, Error, Remote, Result};
+use psibase_client_plugin::names::kept;
 use psio::to_pssz;
 use tokens_client_api as wallet;
 
@@ -29,6 +30,46 @@ psio_pql_macros::pql_query! {
     mod snapshot,
     schema = "api/node.bin",
     query = "query($session:String!){inspect(session:$session)}",
+}
+
+psio_pql_macros::pql_query! {
+    mod public_lobby,
+    schema = "api/node.bin",
+    query = "query { lobby { games { host code seats remaining } messages { id author text } } }",
+}
+
+fn lobby_request() -> Result<Vec<u8>> {
+    public_lobby::Variables {}.request().map_err(Error::new)
+}
+
+async fn lobby_page(bytes: &[u8]) -> Result<view::Lobby> {
+    let data = match public_lobby::read(bytes).map_err(|_| Error::new("Unreadable lobby"))? {
+        public_lobby::Answer::Data { errors, .. } if !errors.is_empty() => {
+            return Err(Error::new(errors[0].message.clone()))
+        }
+        public_lobby::Answer::Data { data: Some(data), .. } => data.lobby,
+        public_lobby::Answer::Refused(why) => return Err(Error::new(why)),
+        _ => return Err(Error::new("The lobby's app and service versions differ")),
+    };
+    // Long account names need the registered spelling for an addressed invitation.
+    kept::worded_now(|| view::Lobby {
+        games: data.games.iter().map(|r| view::Game {
+            host: kept::written(r.host), code: r.code.clone(), seats: r.seats, expiresIn: r.remaining,
+        }).collect(),
+        messages: data.messages.iter().map(|r| view::Message {
+            from: kept::written(r.author), text: r.text.clone(), id: r.id.to_string(),
+        }).collect(),
+    }).await
+}
+
+async fn read_lobby() -> Result<view::Lobby> {
+    lobby_page(&host::query_as(host::PQL, lobby_request()?).await?).await
+}
+
+fn selection(query: &[u8], page: &view::Lobby) -> Vec<u8> {
+    psio::graphql::service::answer(
+        &view::Root(host::user(), page.clone()), query, &Default::default(),
+    )
 }
 
 psio_pql_macros::pql_query! {
@@ -318,21 +359,56 @@ impl ApiHandler for Game {
     }
     async fn pql(&self, query: Vec<u8>) -> Result<Vec<u8>> {
         own()?;
-        Ok(psio::graphql::service::answer(
-            &api::live::Root(host::user()),
-            &query,
-            &Default::default(),
-        ))
+        Ok(selection(&query, &read_lobby().await?))
     }
     async fn live(&self, query: Vec<u8>) -> Result<Live> {
-        let answer = self.pql(query).await?;
-        pcp::rt::next(to_pssz(&Live {
-            block: 0,
-            pending: false,
-            followed: false,
-            answer,
-        }))?;
+        own()?;
+        let user = host::user();
+        let publish = |page: &view::Lobby, block, followed| {
+            if host::user() != user {
+                return Err(Error::new("Account changed"));
+            }
+            pcp::rt::next(to_pssz(&Live {
+                block, pending: false, followed, answer: selection(&query, page),
+            }))
+        };
+        if user.is_empty() {
+            publish(&read_lobby().await?, 0, false)?;
+        } else {
+            // This subscription belongs to this view and drops when it closes.
+            // The node supplies a snapshot first, then the service's events.
+            let mut stream = host::subscribe_pql(lobby_request()?);
+            let mut page = None;
+            let mut followed = false;
+            while let Some(update) = stream.next().await {
+                let update = update?;
+                if let Some(bytes) = update.answer {
+                    page = Some(lobby_page(&bytes).await?);
+                    followed = false;
+                } else {
+                    if !update.events.is_empty() {
+                        page = Some(read_lobby().await?);
+                    } else if followed {
+                        continue;
+                    }
+                    followed = true;
+                }
+                let snapshot = page.as_ref().ok_or_else(|| Error::new("Missing lobby snapshot"))?;
+                publish(snapshot, update.block, followed)?;
+            }
+            publish(&read_lobby().await?, 0, false)?;
+        }
         std::future::pending().await
+    }
+    async fn lobby(&self) -> Result<String> {
+        own()?;
+        Ok(psio::to_json(&read_lobby().await?))
+    }
+    async fn post_lobby(&self, text: String) -> Result<String> {
+        act("postLobby", to_pssz(&(text,))).await
+    }
+    async fn list_game(&self, code: String, seats: u8) -> Result<String> {
+        act("listGame", to_pssz(&(code, seats))).await
     }
     async fn ai_status(&self) -> Result<String> {
         let who = ai_user()?;

@@ -3,6 +3,9 @@ import { tradeEditor, legs } from './trade.js'
 import { parseCommand, commandHelp } from './commands.js'
 import { tableOffers, packageOffer } from './chat-offers.js'
 import { portfolio } from './portfolio.js'
+import { compressManual, expandManual } from './compact.js'
+import { publicLobby } from './public-lobby.js'
+import './public-lobby.css'
 import { learnedBot } from './learned.js'
 import { hasHomeAI, homeModels, homeOpponent, modelTerms, onHomeAccountChange } from './home-ai.js'
 import { lan } from './lan.js'
@@ -135,6 +138,7 @@ root.innerHTML = `
   ${offlineApp || homeFrame ? '<button id="offlineButton"  data-do="offline" aria-live="polite">Preparing…</button>' : ''}
   ${btn('help', '<span>How to play</span>', 'circle-help', 'quiet help', 'aria-label="How to play"')}
   ${window.cryptopolyEscrow?.cpl ? btn('leaders', I('trophy', 18) + '<span>CPL ranks</span>', '', 'cpl-open', 'aria-label="CPL leaderboard and transfers" title="Get, send or collect CPL and view the leaderboard"') : ''}
+  <button id="hall-open" hidden data-do="hall" aria-label="Game lobby">${I('users-round',18)}<span>Lobby</span><em hidden></em></button>
   <span id="peerHome" hidden></span><span id="voiceLive" hidden></span><span id="volume">${ctrl('sound', 'Mute sound', 'volume-2')}</span>
   ${ctrl('settings', 'Game settings', 'settings-2')}
   ${btn('new', '<span>New game</span>', 'plus', 'new', 'aria-label="New game"')}
@@ -189,6 +193,7 @@ function clearInvite() {
   dialog.open = false
 }
 function modal(name, title, body) {
+  if (page==='hall') hall?.dispose()
   clearInvite()
   clearTimeout(botTimer)
   pauseWatch()
@@ -217,6 +222,7 @@ function closeDialog() {
   }
   closeLocalSetup()
   if (page === 'connect' || page === 'invite') cancelPending()
+  if (page==='hall') hall?.dispose()
   clearInvite()
   if (dialog.open) dialog.close()
   page = ''
@@ -561,6 +567,7 @@ function refreshSocial(s) {
   const user = s?.social
   const badge = $('#peerHome')
   const unavailable = practiceOnly() || (s.lan && !s.finished)
+  $('#hall-open').hidden = unavailable || !invites
   if ($('.cpl-open')) $('.cpl-open').hidden = unavailable
   if (unavailable) {
     badge.hidden = true
@@ -1820,7 +1827,7 @@ function settings() {
  ${btn('saveSettings', 'Save settings', 'check', 'primary wide')}${btn('proof', 'Inspect signed game', 'shield-check', 'wide')}${btn('exit', 'Exit and settle', 'log-out', 'wide')}`,
   )
 }
-let groups,
+let hall, groups,
   powerAvailable = false,
   invites,
   incoming,
@@ -1889,6 +1896,7 @@ async function startDock() {
     (TEST_NETWORK || (NATIVE_POWER && (await wallet.workRound().catch(() => null))))
   )
   const callbacks = {
+    onSeat: (user,code,expires) => hall?.request(user,code,expires),
     onInvite: (offer) => {
       if (
         practiceOnly() ||
@@ -1902,7 +1910,7 @@ async function startDock() {
         moving ||
         working ||
         cplPending() ||
-        (page && page !== 'new') ||
+        (page && page !== 'new' && !(page==='hall' && hall?.expects(offer.from))) ||
         (!session.local && !session.finished) ||
         rewardPending(session) ||
         (session.funded &&
@@ -1911,6 +1919,7 @@ async function startDock() {
       )
         return false
       incoming = offer
+      hall?.invited()
       showInvitation()
     },
     onStatus: connectionStatus,
@@ -1938,9 +1947,33 @@ async function startDock() {
   }
   invites = await invitations(callbacks)
   groups = await groupInvites(callbacks)
-  if (invites) {
-    refreshSocial(session)
+  const canPlay=()=>session && !lobby && !incoming && !connecting && !localLink && !moving && !working && !cplPending() &&
+    (session.local || session.finished) && !rewardPending(session) && (!session.funded ||
+      (['settled','cancelled'].includes(session.room?.status) && (session.room.claimed & (1 << session.me) || Number(session.room.payouts?.[session.me])===0)))
+  hall=publicLobby({
+    inbox:invites, wallet, html, modal, notify:toast, canPlay,
+    accountChanged(count){
+      const badge=$('#hall-open em')
+      badge.hidden=!count
+      badge.textContent=count
+    },
+    manual:()=>newTable('host'),
+    play:async players=>{
+      if(!canPlay() || practiceOnly()) throw Error('Close the current table before inviting players.')
+      newTable('account')
+      if(!$('#opponent') || page!=='new' || payment!=='practice') throw Error('Open a practice game to invite players.')
+      $('#opponent').value=players.join(', ')
+      await setup()
+    },
+  })
+  refreshSocial(session)
+  const route = path=>{
+    if(!['','hall','new'].includes(page))return
+    hall.route(path)
   }
+  window.cryptopolyDock?.onRoute?.(route)
+  window.addEventListener('hashchange',()=>route(location.hash))
+  route(location.hash)
 }
 function piecesMarkup() {
   return `<div class="piece-picker"><strong>Choose your piece</strong><div class="piece-row" role="group" aria-label="Game piece">${pieces.map((name, i) => btn('piece', `<img src="${board.avatars[i]}" width="65" height="65" alt="">${name}`, '', 'piece-choice' + (i === piece ? ' selected' : ''), `data-id="${i}" aria-pressed="${i === piece}"`)).join('')}</div></div>`
@@ -2252,7 +2285,8 @@ async function startLocal() {
   submit.textContent = 'Preparing connection…'
   let codes
   try {
-    codes = guest ? [await link.join($('#lanInvite').value)] : await link.host()
+    const raw = guest ? [await link.join(await expandManual($('#lanInvite').value))] : await link.host()
+    codes = await Promise.all(raw.map(compressManual))
   } catch (e) {
     if (link === localLink) {
       closeLocalSetup()
@@ -2308,7 +2342,7 @@ async function applyLocal() {
   const field = $('#lanAnswer')
   const link = localLink
   if (!link || !field) return
-  const seat = await link.connect(field.value)
+  const seat = await link.connect(await expandManual(field.value))
   if (link === localLink) {
     field.value = ''
     toast('Received seat ' + (seat + 1) + ' · Checking local connections')
@@ -2399,8 +2433,9 @@ function newTable(mode = 'solo') {
       <div class="connected">${I('user-round')} ${profile ? '@' + html(profile) : 'Guest'} · Offline practice</div>`
         : offlineApp
           ? '<div class="connected">' + I('bot') + ' Offline solo · Local computer players</div>'
-          : `<div class="segments ${invites ? 'with-dock' : ''}">${label('solo', 'Solo', 'bot')}${invites ? label('account', 'Invite', 'user-round-plus') : ''}${label('host', invites ? 'Host code' : 'Host', 'radio')}${label('join', invites ? 'Join code' : 'Join', 'link-2')}</div>`
+          : `<div class="segments ${invites ? 'with-dock' : ''}">${label('solo', 'Solo', 'bot')}${invites ? label('account', 'Invite', 'user-round-plus') : ''}${label('host', invites ? 'Manual host' : 'Host', 'radio')}${label('join', invites ? 'Manual join' : 'Join', 'link-2')}</div>`
     }
+    ${invites && !practiceOnly() ? btn('hall','Game lobby · Find a game or share a room code','users-round','wide lobby-shortcut') : ''}
     ${homeFrame && !practiceOnly() && mode === 'solo' ? btn('mode-lanHost', 'Play on the local network', 'radio', 'wide lan-open') : ''}
     ${
       named
@@ -2432,7 +2467,7 @@ function newTable(mode = 'solo') {
     ${!guest&&!earn?gameRules(old):''}
     ${
       guest
-        ? `<label>Invite from host<textarea id="invite" placeholder="Paste the CP1 invite here" spellcheck="false"></textarea></label>`
+        ? `<label>Invite from host<textarea id="invite" placeholder="Paste a manual invitation" spellcheck="false"></textarea></label>`
         : earn
           ? powerNotice()
           : `<div class="fields stakes-fields"><label>${funded ? 'Settlement token' : 'Practice token'}${funded ? '<select id="token" disabled><option>Reading Wallet…</option></select>' : '<input maxlength="16" id="token" value="CPL" placeholder="Token ticker">'} </label><label>${funded ? 'Ante per player' : 'Practice ante'}<input id="ante" inputmode="decimal" value="${funded ? '1' : '1000'}" maxlength="24"></label></div>
@@ -2661,7 +2696,7 @@ async function setup() {
     }
     return
   }
-  const msg = await (guest ? target.join($('#invite').value) : target.invite())
+  const msg = await compressManual(await (guest ? target.join(await expandManual($('#invite').value)) : target.invite()))
   if (target !== lobby || page !== 'new') {
     target.close()
     return
@@ -2767,7 +2802,7 @@ function lobbyPage() {
  <p>${guest ? 'Send this answer back to the host. Keep this tab open.' : 'Send this code privately. Your opponent should select New game → Join and send you an answer.'}</p>
  <label>${guest ? 'Your answer' : 'Private invite'}<textarea id="signal" readonly>${html(signal)}</textarea></label>
  ${btn('copy', 'Copy ' + (guest ? 'answer' : 'invite'), 'copy', 'primary wide')}
- ${guest ? '' : `<label>Peer answer<textarea id="answer" placeholder="Paste the CP1 answer here"></textarea></label>${btn('connect', 'Check connection', 'radio', 'wide')}`}
+ ${guest ? '' : `<label>Peer answer<textarea id="answer" placeholder="Paste a manual answer"></textarea></label>${btn('connect', 'Check connection', 'radio', 'wide')}`}
  <p id="connection">${html(l.status)}</p><p>Connection codes may include local network details. Share only with the intended player.</p>`,
     )
     return
@@ -3261,6 +3296,9 @@ async function command(type, id) {
       newTable('solo')
       if ($('#preset')) $('#preset').value = 'ipo'
       return
+    case 'hall':
+      if (!practiceOnly()) hall?.open()
+      return
     case 'new':
       newTable()
       return
@@ -3337,7 +3375,7 @@ async function command(type, id) {
       }
       return
     case 'connect':
-      return lobby.connect($('#answer').value)
+      return lobby.connect(await expandManual($('#answer').value))
     case 'ante':
       return lobby.funded ? lobby.fund() : lobby.accept()
     case 'refreshLobby':
@@ -3632,7 +3670,7 @@ if (homeFrame && !inOfflineFrame) {
     if (!session) return
     if (practiceOnly()) {
       if (page === 'new' && !localSetup(setupMode)) newTable('solo')
-      if (['leaders', 'invite', 'connect'].includes(page) && !cplPending()) closeDialog()
+      if (['leaders', 'invite', 'connect', 'hall'].includes(page) && !cplPending()) closeDialog()
       if (session.power && !session.powerPaused) {
         session.powerPaused = true
         session.power.pause()
