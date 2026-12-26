@@ -173,7 +173,7 @@ test('every shortcut shown in the command menu parses in its intended context', 
   for (const [examples] of commandHelp) {
     for (const sample of examples.split(' · ')) {
       const text=sample.replace(' [amount]','')
-      const context=/^\/(bid|raise|pass)/.test(text) ? auction : text.startsWith('/counter') ? pending : s
+      const context=/^\/(market|cashout)/.test(text) ? applyAction(land(),{type:'buy'}) : /^\/(bid|raise|pass)/.test(text) ? auction : text.startsWith('/counter') ? pending : s
       const result=parseCommand(text,context,context.actor,['alice','bob','rae'])
       assert.ok(result?.action || result?.ui,text)
     }

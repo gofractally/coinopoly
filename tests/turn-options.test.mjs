@@ -16,13 +16,13 @@ test('end-of-turn shortcuts respect active options and the management limit',()=
   assert.deepEqual(options.building.map(a=>a.id),[1,2,3])
   assert.equal(options.trade,true)
   assert.equal(options.ipo,true)
-  assert.equal(options.marketLabel,'Sell')
+  assert.equal(options.marketLabel,'Buy / sell')
   p.tiles[5].owner=1
   const q=turnOptions(p)
   assert.equal(q.marketLabel,'Buy / sell')
   assert.deepEqual(q.market.filter(a=>a.type==='makeOffer'),[{id:5,type:'makeOffer'}])
   p.tiles[5].mortgaged=true
-  assert.equal(turnOptions(p).marketLabel,'Sell')
+  assert.ok(!turnOptions(p).market.some(a=>a.id===5))
   p.managed=8
   const capped=turnOptions(p)
   assert.equal(capped.trade || capped.ipo,false)
@@ -30,18 +30,17 @@ test('end-of-turn shortcuts respect active options and the management limit',()=
   assert.deepEqual(capped.building,[])
 })
 
-test('a single outside share blocks construction across the set until bought back',()=>{
+test('market shortcuts for an operator warn before selling control',()=>{
   const p=turn()
-  p.tiles[2].shares=[99,1]
-  const before=turnOptions(p)
-  assert.equal(before.building.some(a=>a.stake),false)
-  assert.deepEqual(before.market.filter(a=>a.id===2).map(a=>a.type),['buyShares','sellShares'])
-  const offer=applyAction(p,{type:'buyShares',to:1,id:2,shares:1,price:2})
-  const bought=applyAction(offer,{type:'accept'})
-  assert.equal(stakeCost(bought,2),45)
+  const options=turnOptions(p)
+  assert.ok(options.market.some(a=>a.id===2 && a.type==='buyMarket'))
+  assert.ok(options.market.some(a=>a.id===2 && a.type==='sellMarket'))
+  assert.equal(stakeCost(p,2),45)
+  const state=applyAction(p,{type:'sellMarket',id:2,shares:3})
+  assert.equal(turnOptions(state).building.some(a=>a.stake),false)
+  const bought=applyAction(state,{type:'buyMarket',id:2,shares:3})
   assert.equal(turnOptions(bought).building.filter(a=>a.stake).length,3)
-  const built=applyAction(bought,{type:'stake',id:2})
-  assert.equal(rent(built,2)-rent(bought,2),27)
+  assert.equal(rent(applyAction(bought,{type:'stake',id:2}),2)-rent(bought,2),27)
 })
 
 test('waiting status has a fixed vocabulary',()=>{

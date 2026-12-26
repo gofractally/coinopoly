@@ -272,7 +272,9 @@ async function prepare() {
   const cash = async () =>
     Number((await page.locator('.seat .amount .money').first().innerText()).replace(/\D/g, ''))
   const initial = await cash()
-  await button('shares', '.tabs').click()
+  await button('holdings', '.tabs').click()
+  assert.equal(await button('shares','.tabs').count(),0)
+  assert.equal(await page.locator('#feed [data-do=tile][data-id="2"] .ownership.majority').innerText(),'80%')
   await page.locator('#feed [data-do=tile][data-id="2"]').click()
   const level = page.locator('dialog[open] .stake-head')
   assert.match(await level.innerText(), /1 \/ 4 nodes/i)
@@ -304,7 +306,7 @@ async function playUntil(round) {
     const action = await choice.getAttribute('data-do')
     const counter = await page.locator('#round').innerText()
     if (
-      action === 'roll' &&
+      action === 'end' &&
       !counter.includes('Opening') &&
       Number(await page.locator('#round b').innerText()) >= round
     )
@@ -327,7 +329,7 @@ async function checkProgress({ evidence: before, bundle }) {
   await shot('pwa-cold-state')
   await closeDialog()
   // One share at a premium is affordable but unattractive. Verify that
-  // offline clocks settle the unsold IPO without issuing or charging.
+  // offline clocks settle the unsold ICO without transferring or charging.
   await button('readyIPOs', '#decision').click()
   await page.locator('dialog [data-do=prepareIPO][data-id="2"]').click()
   await page.fill('#quantity', '1')
@@ -335,8 +337,8 @@ async function checkProgress({ evidence: before, bundle }) {
   const start = Date.now()
   await button('ipo').click()
   await page.locator('#decision [data-auction-clock]').waitFor()
-  await shot('pwa-offline-ipo')
-  await button('roll', '#decision').waitFor()
+  await shot('pwa-offline-ico')
+  await button('end', '#decision').waitFor()
   assert(Date.now() - start >= 7000, 'Auction closed before seven seconds')
   await playUntil(2)
   await shot('pwa-offline-round')

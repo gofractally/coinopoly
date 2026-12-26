@@ -30,7 +30,7 @@ export function shareFlashes(host, title, corners) {
     for (const {id,buyer,seller,shares,price,initiator} of events) {
       remove(id)
       // Other players see the initiating side. An IPO is a winning bid.
-      const buy = (viewer === buyer || viewer === seller ? viewer : initiator) === buyer
+      const buy = (viewer >= 0 && (viewer === buyer || viewer === seller) ? viewer : initiator) === buyer
       const node = document.createElement('div')
       node.className = 'share-flash'
       node.dataset.id = id

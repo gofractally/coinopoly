@@ -2,7 +2,7 @@ import { lastPrice, priceText } from './share-prices.js'
 import { tradeEditor, legs } from './trade.js'
 import { parseCommand, commandHelp } from './commands.js'
 import { tableOffers, packageOffer } from './chat-offers.js'
-import { portfolio } from './portfolio.js'
+import { portfolio, portfolioList } from './portfolio.js'
 import { turnActivity, turnOptions } from './turn-options.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
@@ -60,7 +60,7 @@ import {
   selectContact,
 } from './rooms.js'
 import {
-  auctionAsk, auctionCanBid, botAuctionBid, nextNoBidPrice,
+  auctionAsk, auctionCanBid, botAuctionBid, nextNoBidPrice, awaitingRoll,
   mortgageValue, redeemCost,
   boardFor,
   tileAtSlot,
@@ -75,6 +75,7 @@ import {
   minBid,
   rent,
   rentSchedule,
+  applyAction, buildThreshold, marketShares, marketCost, marketUnit, marketProceeds, poolCash,
   sharesOf,
   splitShares,
   canIPO,
@@ -236,7 +237,7 @@ function endChoices(p) {
     options.trade && btn('turnTrade','Trade','arrow-left-right'),
     options.market.length>0 && btn('turnMarket',options.marketLabel,'hand-coins'),
     options.building.length>0 && btn('turnStake',options.buildLabel,'coins'),
-    options.ipo && btn('readyIPOs','IPO','gavel'),
+    options.ipo && btn('readyIPOs',p.route?'ICO':'IPO','gavel'),
   ].filter(Boolean)
   return buttons.length ? '<div class="turn-choices" aria-label="Other moves this turn">'+buttons.join('')+'</div>' : ''
 }
@@ -257,10 +258,12 @@ function chooseHolding(kind) {
     return modal(kind,'Manage stakes','<p>Choose a network to review its rent and stake costs.</p>'+entries)
   }
   const groups=[
+    ['Buy from pool','buyMarket','marketLot',id=>(marketShares(p,id)-1)+' available · '+money(marketCost(p,id,1))+' for 1'],
+    ['Sell to pool','sellMarket','cashoutLot',id=>sharesOf(p,id,p.actor)+' held · '+money(marketUnit(p,id))+' spot'],
     ['Buy from players','makeOffer','turnBid',id=>'Offer to '+name(p.tiles[id].owner)],
-    ['Buy shares','buyShares','requestLot',id=>100-sharesOf(p,id,p.actor)+'% held by others'],
-    ['Sell shares','sellShares','offerLot',id=>sharesOf(p,id,p.actor)+'% held'],
-    ['Sell to the bank','sell','turnSale',id=>'Receive '+money(sellValue(p,id))],
+    ['Buy shares from players','buyShares','requestLot',id=>100-marketShares(p,id)-sharesOf(p,id,p.actor)+'% held by others'],
+    ['Sell shares to players','sellShares','offerLot',id=>sharesOf(p,id,p.actor)+'% held'],
+    ['Sell to the bank','sell','turnSale',id=>'Receive '+money(splitShares(p,id,sellValue(p,id))[p.actor])],
     ['Mortgage','mortgage','turnBank',id=>'Receive '+money(mortgageValue(p,id))],
     ['Redeem','redeem','turnBank',id=>'Pay '+money(redeemCost(p,id))],
   ]
@@ -269,7 +272,7 @@ function chooseHolding(kind) {
     return rows.length ? '<div class="list-name">'+label+'</div>'+
       rows.map(({id})=>entry(id,action,describe(id))).join('') : ''
   }).join('')
-  modal(kind,'Buy and sell','<p>Choose a property to review. Other players must accept your offers.</p>'+entries)
+  modal(kind,'Buy and sell','<p>Choose a property to review. '+(p.route?'Pool trades settle on confirmation. ':'')+'Other players must accept your offers.</p>'+entries)
 }
 
 function modal(name, title, body, activity = activities[name] || '') {
@@ -280,7 +283,7 @@ function modal(name, title, body, activity = activities[name] || '') {
   page = name
   panelActivity = activity
   announceActivity()
-  syncEndClock()
+  syncTurnClock()
   dialog.classList.toggle('room-panel', name === 'lobby' && body.includes('room-grid'))
   dialog.innerHTML = `<div class="modal-head"><h2 id="heading">${title}</h2>${ctrl('close', 'Close', 'x')}</div><div class="modal-body">${body}</div>`
   if (!dialog.open && name === 'invite' && window !== window.top) {
@@ -312,7 +315,7 @@ function closeDialog() {
   if (dialog.open) dialog.close()
   page = ''
   announceActivity()
-  syncEndClock()
+  syncTurnClock()
   root.append(toastNode)
   clearInterval(repaintTimer)
   if (lobby && !lobby.busy) {
@@ -360,7 +363,7 @@ function statusLine(s) {
   if (s.local && opponents.some(bot => bot?.active)) return 'Solo · AI via Home'
   return s.local
     ? s.preset === 'ipo'
-      ? 'IPO practice'
+      ? s.state?.route ? 'Shares practice' : 'IPO practice'
       : 'Solo practice'
     : s.lan
       ? 'LAN practice'
@@ -392,7 +395,7 @@ const idleSelect = (id='idleSeconds') => '<label>'+(id==='idleSeconds'?'Turn idl
 function tableTools() {
   const s=session
   const available = s.state && !watch && !s.finished && !s.recovery && !s.deadline && view.phase!=='over' && (s.local || s.connected)
-  const trading = available && (view.order || !view.maxRounds) && !s.paused && !view.players[s.me].out &&
+  const trading = available && !(mine() && awaitingRoll(view)) && (view.order || !view.maxRounds) && !s.paused && !view.players[s.me].out &&
     ((!s.local && s.sendDeal) || (mine() && ['roll','buy','end'].includes(view.phase) && view.managed<8))
   const request = s.pauseVotes?.some(Boolean) && !s.paused
   const pause = s.paused ? btn('clock-resume','Resume','play','primary') :
@@ -515,46 +518,60 @@ function openChat(){
   $('#chat-text').focus()
   tableTools()
 }
-// Only the acting browser can submit End turn. Keep its countdown tied to
-// the signed position, independent of DOM redraws and the longer idle limit.
-const END_TURN_MS = 7000
-let endClock
-function syncEndClock() {
+// Only the acting browser can submit a timed action. Keep its countdown
+// tied to the signed position, independent of redraws and remote messages.
+const TURN_ACTION_MS = 7000
+let turnClock
+function syncTurnClock() {
   const s = session, state = view
-  if (!s || state?.phase !== 'end' || !mine() || s.finished || s.deadline || s.recovery) {
-    endClock = undefined
+  const rolling = state && awaitingRoll(state)
+  if (!s || (!rolling && state?.phase !== 'end') || !mine() || s.finished || s.deadline || s.recovery) {
+    turnClock = undefined
     return
   }
-  const button = $('#decision [data-do="end"]')
+  const type = rolling ? 'roll' : 'end'
+  const button = $('#decision [data-do="'+type+'"]')
   const now = performance.now()
-  if (endClock?.session !== s || endClock.state !== state)
-    endClock = { session:s, state, left:END_TURN_MS, since:null, sent:false }
-  const clock = endClock
+  if (turnClock?.session !== s || turnClock.state !== state)
+    turnClock = { session:s, state, left:TURN_ACTION_MS, since:null, sent:false }
+  const clock = turnClock
   if (clock.sent) return
   if (clock.since !== null) clock.left = Math.max(0, clock.left - (now - clock.since))
   const typing = document.activeElement?.matches('#chat-text,.writechat input') && document.activeElement.value.trim()
-  const hold = page || dialog.open || moving || working || s.busy || s.paused || typing ||
+  const hold = page || dialog.open || moving || working || s.busy || s.paused || (!rolling && typing) ||
     !button || button.disabled || !s.local && !s.connected ||
     state !== s.state || s.exitVotes?.some(Boolean) || s.pauseVotes?.some(Boolean) || cplPending()
   clock.since = hold ? null : now
   if (button) {
-    button.style.setProperty('--turn-left',clock.left/END_TURN_MS)
-    button.title = hold ? 'Automatic end paused' : 'Ends automatically in '+Math.ceil(clock.left/1000)+'s'
+    button.style.setProperty('--turn-left',clock.left/TURN_ACTION_MS)
+    button.title = hold ? 'Automatic '+type+' paused' :
+      (rolling?'Rolls':'Ends')+' automatically in '+Math.ceil(clock.left/1000)+'s'
   }
   if (hold || clock.left > 0) return
   clock.sent = true
-  play({type:'end'}).catch(e => {
+  play({type}).catch(e => {
     // Leave manual control available after a rejected or disconnected play.
     if (s===session && state===view) {
-      button.title='End turn'
+      button.title=rolling?'Roll dice':'End turn'
       error(e)
     }
   })
 }
 
+// A click or keystroke restarts only the local roll clock. End turn retains
+// its remaining time when the player closes a property card or offer editor.
+function resetRollClock() {
+  if (turnClock?.state !== view || !view || !awaitingRoll(view) || turnClock.sent) return
+  turnClock.left=TURN_ACTION_MS
+  turnClock.since=null
+  syncTurnClock()
+}
+for (const event of ['pointerdown','keydown','input'])
+  document.addEventListener(event,resetRollClock,true)
+
 function tick() {
   announceActivity()
-  syncEndClock()
+  syncTurnClock()
   const s=session
   if (!s || !view) return
   const quoteClocks = document.querySelectorAll('[data-quote-clock]')
@@ -607,6 +624,7 @@ function tick() {
 setInterval(tick,250)
 
 function openDeal(counter=false,preset,to,quote) {
+  if (mine() && awaitingRoll(view)) throw Error('Roll the dice before trading.')
   if(session.paused||moving||working||view.phase==='over')throw Error('Trading is unavailable right now.')
   const s=session, state=view
   const privateDeal = quote || (!counter && !s.local && (!mine() || !['roll','buy','end'].includes(view.phase)))
@@ -738,7 +756,6 @@ function panels() {
   $('.tabs').innerHTML = [
     ['activity', 'Activity', 'history'],
     ['holdings', 'Portfolio', 'wallet'],
-    ['shares', 'Shares', 'chart-pie'],
     ...(s.social && !desktop.matches ? [['chat', 'Chat', 'messages-square']] : []),
   ]
     .map(([id, label, ic]) => btn(id, label, ic, tab === id ? 'chosen' : ''))
@@ -749,7 +766,7 @@ function panels() {
     .map((t) => {
       let symbol = t.includes('rolled')
         ? 'dices'
-        : t.includes('auction') || t.includes(' bid ') || t.includes('IPO')
+        : t.includes('auction') || t.includes(' bid ') || t.includes('IPO') || t.includes('ICO')
           ? 'gavel'
           : t.includes('drew')
             ? 'sparkles'
@@ -777,6 +794,7 @@ function panels() {
       g.color,
     ])
   log.push(['rocket', `All ${p.players.length} players started at Block Reward.`, '#ae9aff'])
+  const previousTop = tab==='holdings' && $('#feed .position-list') ? $('#feed').scrollTop : 0
   $('#feed').classList.toggle('chats', tab === 'chat')
   if (tab === 'chat' && s.social) {
     s.social.mount($('#feed'))
@@ -792,15 +810,13 @@ function panels() {
                 `<div class="log"><i style="--ink:${col || '#a79ed2'}">${I(ic, 16)}</i><span>${t}</span></div>`,
             )
             .join('')
-        : tab === 'shares'
-          ? sharesTab()
-          : holdings(s.me, true)
+        : holdings(s.me)
   if (tab === 'activity' && s.local && !s.evidence?.sequence)
     $('#feed').insertAdjacentHTML(
       'afterbegin',
-      satoshi('Roll the dice. Own every network in a color set outright to stake.'),
+      satoshi('Roll the dice. Hold '+buildThreshold(p)+'% of every active network in a color set to stake.'),
     )
-  if (tab !== 'chat') $('#feed').scrollTop = 0
+  if (tab !== 'chat') $('#feed').scrollTop = previousTop
   refreshSocial(s)
   const st =
     s.room?.status === 'lobby'
@@ -817,55 +833,9 @@ function panels() {
   $('#receipt').innerHTML =
     `<button data-do="proof">${I('shield-check', 19)}<span>${st}</span><code>#${String(s.evidence?.sequence || 0).padStart(3, '0')}</code>${I('chevron-right', 17)}</button>${btn('exit', 'Exit', 'log-out', 'exit')}`
 }
-function holdings(i, small = false) {
-  const owns = boardFor(view).filter((t) => sharesOf(view, t.id, i) > 0)
-  if (!owns.length)
-    return `<div class="empty">${I('layers-3', 29)}<strong>No properties yet</strong><span>Buy an asset, win an auction or buy shares.</span></div>`
-  return owns
-    .map((t) => {
-      const d = view.tiles[t.id]
-      const earning = splitShares(view, t.id, rent(view, t.id))[i]
-      const marker = d.level
-        ? `<b class="stake-pill">${I(d.level === 5 ? 'building-2' : 'box', 14)}${d.level === 5 ? 'Hub' : d.level}</b>`
-        : ''
-      return tileButton(
-        t,
-        d.shares
-          ? `<b>${d.shares[i]}%</b> · ${money(earning)}`
-          : t.kind === 'property'
-            ? marker + 'Rent ' + money(earning)
-            : 'Fee ' + assetRate(assetTerms(view,t.id)),
-      )
-    })
-    .join('')
-}
-function sharesTab() {
-  const s = view,
-    me = session.me
-  const BOARD=boardFor(s)
-  const listed = BOARD.filter((t) => s.tiles[t.id].owner >= 0 && s.tiles[t.id].shares)
-  const candidates = BOARD.filter(
-    (t) => t.kind === 'property' && s.tiles[t.id].owner === me && !s.tiles[t.id].shares,
-  )
-  const ready = candidates.filter((t) => canIPO(s, t.id, me))
-  const rest = candidates.filter((t) => !ready.includes(t))
-  const section = (label, items, describe) =>
-    items.length
-      ? `<div class="list-name">${label}</div>` +
-        items.map((t) => tileButton(t, describe(t))).join('')
-      : ''
-  let rows =
-    section('Ready to list', ready, (t) => '<b class="eligible">Start IPO</b>') +
-    section('Public networks', listed, (t) => {
-      const price = lastPrice(s,t.id)
-      return sharesOf(s, t.id, me) + '% held' + (price != null ? ' · ◈ ' + priceText(price) + '/sh' : '')
-    })
-  if (!listed.length && !ready.length)
-    rows += `<div class="ipo-note">${I('chart-pie', 20)}<div><strong>Unlock an IPO</strong><p>Operate a complete color set and stake at least one node on each network.</p></div></div>`
-  rows += section('Private networks', rest, (t) => `${developed(t, me)} of ${groupSize(s,t.id)} built`)
-  if (session.local && !s.ipoUsed && !candidates.length && !listed.length)
-    rows += btn('tryIPO', 'Try IPO practice', 'play', 'wide')
-  return rows
+function holdings(i) {
+  const practice=session.local ? btn('tryIPO',view.route?'Try shares practice':'Try IPO practice','play','wide') : ''
+  return portfolioList(view,i,{glyph,html,num,own:i===session.me,practice})
 }
 function developed(t, seat) {
   return boardFor(view).filter(
@@ -889,12 +859,13 @@ function stakingPanel(t, d, can) {
         `<i class="${i <= d.level ? 'full' : ''} ${i === 5 ? 'hub' : ''}">${I(i === 5 ? 'building-2' : 'box', 15)}</i>`,
     )
     .join('')
+  const required = buildThreshold(view)
   const detail = hub
     ? 'Maximum level · Four nodes converted to one hub.'
     : missing
-      ? `<div class="stake-lock">${I('lock-keyhole', 16)}<div><b>Building locked · ${held.length}/${groupSize(view,id)} fully owned and active</b><br>${session.me === d.owner ? 'You need' : 'The operator needs'} 100% of ${missing} free of mortgages to build.</div></div>`
+      ? `<div class="stake-lock">${I('lock-keyhole', 16)}<div><b>Building locked · ${held.length}/${groupSize(view,id)} eligible</b><br>${session.me === d.owner ? 'You need' : 'The operator needs'} at least ${required}% of each unmortgaged network. Check ${missing}.</div></div>`
       : `${d.level === 4 ? 'Hub' : 'Next node'} raises rent to ${money(upgraded)} (+${money(upgraded-rent(view,id))})`
-  const locked = sharesOf(view, id, d.owner) < 100
+  const locked = sharesOf(view, id, d.owner) < required
   const verb = d.level === 4 ? 'Build hub' : 'Stake node'
   const controls =
     (can('stake') ? btn('stake', verb + ' ◈ ' + next, '', 'primary', `data-id="${id}"`) : '') +
@@ -905,16 +876,16 @@ function stakingPanel(t, d, can) {
  <div class="stake-head"><b>${tier}</b>${slots}</div>
  <div class="stake-income">${detail}</div>
  ${controls ? '<div class="stake-buttons">' + controls + '</div>' : ''}
- <small>${money(totalStaked(view, id))} staked · ${locked ? 'Only a 100% holder can unstake.' : 'Unstaking returns 80% of each stake.'}</small></section>`
+ <small>${money(totalStaked(view, id))} staked · ${locked ? 'Hold at least '+required+'% to unstake.' : 'Unstaking returns 80% of each stake.'}${view.route?' Each stake adds '+money(t.price/10)+' to the pool permanently.':''}</small></section>`
 }
-function allocationBar(weights) {
-  return `<div class="allocation">${weights.map((v, i) => (v ? `<span style="flex:${v};background:${colors[i]}"></span>` : '')).join('')}</div>`
+function allocationBar(weights, available) {
+  return `<div class="allocation">${weights.map((v, i) => (v ? `<span style="flex:${v};background:${colors[i]}"></span>` : '')).join('')}${available ? '<span class="market-swatch" style="flex:'+available+'"></span>' : ''}</div>`
 }
 function equityPanel(t, d, can) {
   const { id } = t,
     me = session.me
   if (!d.shares) {
-    if (d.owner !== me) return ''
+    if (d.owner !== me || view.route) return ''
     const n = developed(t, me), size=groupSize(view,id)
     const info =
       n < size
@@ -927,24 +898,180 @@ function equityPanel(t, d, can) {
     return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>Initial public offering</b><small>${n}/${size} built</small></div><small>${info}</small>
   ${can('ipo') ? btn('prepareIPO', 'Start IPO', 'gavel', 'wide', `data-id="${id}"`) : ''}</section>`
   }
-  const payouts = splitShares(view, id, rent(view, id))
+  const gross=rent(view,id), payouts = splitShares(view, id, gross)
+  const pooled=marketShares(view,id)
+  const bank=gross-payouts.reduce((sum,n)=>sum+n,0)
+  const pool=pooled ? `<div class="dividend pool-row"><strong><i class="market-swatch"></i>Pool · bank</strong><b>${pooled}</b>${money(bank)}</div>
+ <div class="pool-info">
+   <div><small>Spot per share</small><strong data-market-unit>${money(marketUnit(view,id))}</strong></div>
+   <div><small>Pool reserve</small><strong data-market-reserve>${money(poolCash(view,id))}</strong></div>
+ </div>
+ ${d.mortgaged ? '<small>Redeem the mortgage to reopen the pool.</small>' :
+   `<div class="trade-buttons pool-buttons">
+    ${can('buyMarket') ? btn('marketLot','Buy from pool','','',`data-id="${id}"`) : ''}
+    ${can('sellMarket') ? btn('cashoutLot','Sell to pool','','',`data-id="${id}"`) : ''}
+   </div>`+
+   (!mine() ? '<small>Trade during your turn.</small>' :
+    awaitingRoll(view) ? '<small>Roll the dice before trading or building.</small>' :
+    pooled===1 ? '<small>The last share stays in the pool.</small>' :
+    !can('buyMarket') && marketCost(view,id,1)>view.players[me].balance ? '<small>Not enough credits for one share.</small>' : '')}` : ''
   return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>100 shares issued</b><small>1% per share</small></div>
- ${lastPrice(view,id) != null ? row('Last trade per share', '◈ ' + priceText(lastPrice(view,id))) : ''}
- ${allocationBar(d.shares)}
+ ${pooled ? row('IPO · 80 shares','◈ '+num(d.ipoPrice)+' · ◈ '+num(d.ipoPrice/80)+'/sh') :
+   lastPrice(view,id) != null ? row('Last trade per share', '◈ ' + priceText(lastPrice(view,id))) : ''}
+ ${allocationBar(d.shares,pooled)}
  <div class="dividend labels"><span>Holder</span><span>Shares</span><span>Rent split</span></div>
  ${d.shares.map((q, i) => (q ? `<div class="dividend"><strong><i style="background:${colors[i]}"></i>${name(i)}</strong><b>${q}</b>${money(payouts[i])}</div>` : '')).join('')}
+ ${pool}
  <div class="trade-buttons">
- ${can('buyShares') ? btn('requestLot', 'Buy shares', '', '', `data-id="${id}"`) : ''}
- ${can('sellShares') ? btn('offerLot', 'Sell shares', '', '', `data-id="${id}"`) : ''}
- </div></section>`
+ ${can('buyShares') ? btn('requestLot', pooled?'Buy from player':'Buy shares', '', '', `data-id="${id}"`) : ''}
+ ${can('sellShares') ? btn('offerLot', pooled?'Sell to player':'Sell shares', '', '', `data-id="${id}"`) : ''}
+ </div>
+ ${pooled && can('ipo') ? btn('prepareIPO','ICO · Auction your shares','gavel','wide',`data-id="${id}"`) +
+    '<small>Set an opening bid and compare it with a sale to the pool.</small>' :
+    pooled && d.owner===me && view.ipoUsed ? '<small>One ICO per turn. You can open another next turn.</small>' : ''}
+ </section>`
+}
+
+// The confirmation belongs to the exact state and quantity the player saw.
+// Simulate the same transition used in play to include integer rounding.
+const marketQuotes=new WeakMap()
+function buyMarketForm(id,initialShares) { marketForm(id,'buyMarket',initialShares) }
+function marketForm(id,type,initialShares) {
+  const s=session, p=view, me=s.me, buy=type==='buyMarket'
+  checkMove(s)
+  if (mine() && awaitingRoll(p)) throw Error('Roll the dice before trading.')
+  const move=legalActions(p).find(a=>a.id===id && a.type===type)
+  if (!mine() || !move) throw Error('This pool trade is unavailable. Check your turn, balance and holdings.')
+  const t=boardFor(p)[id], held=sharesOf(p,id,me), reserve=marketShares(p,id)
+  const max=buy ? reserve-1 : Math.min(held,99-reserve)
+  let limit=max
+  if (buy) while (limit>1 && marketCost(p,id,limit)>p.players[me].balance) limit--
+  const verb=buy?'Buy':'Sell', spot=marketUnit(p,id)
+  modal('lot',verb+' shares',
+    `<div class="feature">${glyph(id,48)}<div><h3>${html(t.name)}</h3><span>${reserve} shares and ◈ ${num(poolCash(p,id))} in the pool</span></div></div>
+    <div class="market-size"><label>Shares to ${verb.toLowerCase()}<input id="quantity" type="number" min="1" max="${max}" step="1" required></label>
+      <button type="button" id="marketMax">Max ${limit}</button></div>
+    <input type="range" aria-label="Share quantity" id="lotSlider" min="1" max="${max}" step="1">
+    <div class="lot-output market-output" aria-live="polite" id="lotOutput"></div>
+    <small class="pool-explain">${buy?'Buying raises the price. The pool keeps at least one share. Total cost rounds up.':'Selling lowers the price. At least one share must stay with a player. Proceeds round down.'}</small>
+    ${btn(type,'Confirm '+verb.toLowerCase(),'','primary wide',`data-id="${id}" disabled`)}
+    ${btn('tile','Back to '+html(t.name),'chevron-left','wide quiet',`data-id="${id}"`)}`, 'market')
+  const qty=$('#quantity'), slider=$('#lotSlider'), output=$('#lotOutput')
+  const submit=dialog.querySelector('[data-do="'+type+'"]')
+  function quote() {
+    const shares=qty.valueAsNumber
+    marketQuotes.delete(submit)
+    submit.disabled=true
+    submit.textContent='Confirm '+verb.toLowerCase()
+    if (!qty.validity.valid || !Number.isSafeInteger(shares)) {
+      output.textContent='Choose 1–'+max+' whole shares.'
+      return
+    }
+    slider.value=shares
+    const cost=buy ? marketCost(p,id,shares) : marketProceeds(p,id,shares)
+    if (!cost) {
+      output.textContent=buy?'This quantity is unavailable.':'Try a larger lot to receive at least one credit.'
+      return
+    }
+    if (buy && cost>p.players[me].balance) {
+      output.innerHTML=row('Total cost',money(cost))+row('Short by',money(cost-p.players[me].balance))
+      return
+    }
+    const action={type,id,shares}
+    let projected
+    try { projected=applyAction(p,action) }
+    catch { output.textContent='This quantity is unavailable. Choose another amount.'; return }
+    const next=marketUnit(projected,id), impact=(next/spot-1)*100
+    const after=sharesOf(projected,id,me), threshold=buildThreshold(p)
+    const warning=held>=threshold && after<threshold
+      ? warn('Below '+threshold+' shares, you lose the ability to build across this color set.') : ''
+    output.innerHTML=
+      row('Your shares',held+' → '+after)+
+      row('Spot price','◈ '+num(spot)+' → '+num(next))+
+      row('Price impact',(impact>0?'+':'')+num(impact)+'%')+
+      row('Average per share',money(cost/shares))+
+      row(buy?'You pay':'You receive',money(cost))+
+      row('Your cash after trade',money(projected.players[me].balance))+
+      row('Your rent per visit',money(splitShares(projected,id,rent(projected,id))[me]))+warning
+    submit.textContent='Confirm '+verb.toLowerCase()+' · ◈ '+num(cost)
+    marketQuotes.set(submit,{s,p,action})
+    submit.disabled=false
+  }
+  slider.oninput=()=>{qty.value=slider.value;quote()}
+  qty.oninput=quote
+  $('#marketMax').onclick=()=>{qty.value=limit;quote()}
+  qty.value=initialShares??move.shares
+  quote()
+}
+// Modern auctions transfer existing shares directly. The original wire
+// action is retained so signed IPOs on older boards can still be replayed.
+function icoForm(id, initial) {
+  const s=session, p=view, me=s.me, t=boardFor(p)[id]
+  checkMove(s)
+  if (!mine() || !canIPO(p,id,me)) throw Error('This network is not available for an ICO.')
+  const held=sharesOf(p,id,me)
+  const bidders=p.players.flatMap((seat,i)=>i===me||seat.out||!seat.balance ? [] : [i])
+  const maxBid=Math.max(0,...bidders.map(i=>p.players[i].balance))
+  if (!maxBid) throw Error('Other players have no credits to bid.')
+  modal('lot','ICO · Auction shares',
+    `<div class="feature">${glyph(id,48)}<div><h3>${html(t.name)}</h3><span>${held} held · ◈ ${num(marketUnit(p,id))} spot</span></div></div>
+     <div class="fields"><label>Shares · max ${held}<input id="quantity" type="number" min="1" max="${held}" step="1" required></label>
+     <label>Opening bid for lot<input id="lotPrice" type="number" min="1" max="${maxBid}" step="1" required></label></div>
+     <input type="range" aria-label="Shares to auction" id="lotSlider" min="1" max="${held}" step="1">
+     <div class="lot-output market-output" id="lotOutput" aria-live="polite"></div>
+     <small class="pool-explain">Your shares go to the highest bidder. The pool stays unchanged. If nobody bids, you keep the shares. One ICO per turn.</small>
+     ${btn('ipo','Open ICO','gavel','primary wide',`data-id="${id}" disabled`)}
+     ${btn('tile','Back to '+html(t.name),'chevron-left','wide quiet',`data-id="${id}"`)}`, 'ipo')
+  const qty=$('#quantity'), slider=$('#lotSlider'), price=$('#lotPrice')
+  const output=$('#lotOutput'), submit=dialog.querySelector('[data-do=ipo]')
+  let manual=initial?.price!=null
+  function update() {
+    submit.disabled=true
+    const shares=qty.valueAsNumber
+    if (!qty.validity.valid || !Number.isSafeInteger(shares)) {
+      output.textContent='Choose 1–'+held+' whole shares.'
+      return
+    }
+    slider.value=shares
+    const pool=marketProceeds(p,id,shares)
+    if (!manual) price.value=Math.min(maxBid,pool+1)
+    const amount=price.valueAsNumber
+    if (!price.validity.valid || !Number.isSafeInteger(amount)) {
+      output.textContent='Choose an opening bid of ◈ 1–'+num(maxBid)+' that another player can afford.'
+      return
+    }
+    const retained=held-shares, threshold=buildThreshold(p)
+    const buyers=bidders.filter(i=>p.players[i].balance>=amount)
+    const control=buyers.filter(i=>sharesOf(p,id,i)+shares>=threshold)
+    const operator=retained===0 ? 'Largest holder' : !control.length ? 'You' :
+      control.length===buyers.length ? 'Winning bidder' : 'Depends on winner'
+    const warning=held>=threshold && retained<threshold ?
+      warn('Below '+threshold+' shares, you cannot build across this color set.') : ''
+    output.innerHTML=
+      row('Sell to pool now',pool?money(pool):'No quote for this lot')+
+      row('ICO opening bid',money(amount))+
+      (pool?row('Difference vs pool','◈ '+(amount>pool?'+':'')+num(amount-pool)):'')+
+      row('Opening price per share',money(amount/shares))+
+      row('Your shares if sold',held+' → '+retained)+
+      row('Operator if sold',operator)+warning
+    submit.disabled=false
+  }
+  qty.oninput=update
+  slider.oninput=()=>{qty.value=slider.value; update()}
+  price.oninput=()=>{manual=true; update()}
+  qty.value=initial?.shares??Math.min(held,25)
+  if (manual) price.value=initial.price
+  update()
 }
 function lotForm(id, action, initial) {
+  if (mine() && awaitingRoll(view)) throw Error('Roll the dice before trading.')
+  if (view.route && action==='ipo') return icoForm(id,initial)
   const t = boardFor(view)[id],
     me = session.me,
     ipo = action === 'ipo',
     buy = action === 'buyShares'
   const privateDeal = initial && !ipo && !session.local && session.sendDeal
-  const moves = legalActions(privateDeal?{...view,actor:me,phase:'roll',managed:0}:view).filter((a) => a.id === id && a.type === action)
+  const moves = legalActions(privateDeal?{...view,actor:me,phase:'end',managed:0}:view).filter((a) => a.id === id && a.type === action)
   if ((!mine() && !privateDeal) || !moves.length) throw Error('This action is unavailable.')
   const selection = ipo
     ? ''
@@ -957,7 +1084,7 @@ function lotForm(id, action, initial) {
  <div class="fields"><label>Shares (1% each)<input id="quantity" type="number" min="1" step="1"></label><label>${ipo ? 'Opening bid' : 'Offer price'} for lot<input min="1" type="number" id="lotPrice" step="1"></label></div>
  <input type="range" aria-label="Share percentage" id="lotSlider" min="1" step="1">
  <div class="lot-output" id="lotOutput"></div>
- <p>${ipo ? 'You keep the proceeds and remain the operator. A winning bid locks construction across this color until you buy back all shares. If nobody bids, no shares are issued.' : 'The other player must accept. Payment and ownership change together. You need 100% of the entire set to build.'} Only a 100% holder can unstake or sell the entire network.</p>
+ <p>${view.route ? 'The other player must accept. Payment and ownership change together. Holding 80 or more shares gives control. You need 80 shares in every active network in the set to build.' : (ipo ? 'You keep the proceeds and remain the operator. A winning bid locks construction across this color until you buy back all shares. If nobody bids, no shares are issued.' : 'The other player must accept. Payment and ownership change together. You need 100% of the entire set to build.')+' Only a 100% holder can unstake or sell the entire network.'}</p>
  ${btn(action, ipo ? 'Open auction' : buy ? 'Send buy offer' : 'Send sale offer', ipo ? 'gavel' : 'arrow-left-right', 'primary wide', `data-id="${id}"`)}
  ${btn('tile', 'Back to ' + t.name, 'chevron-left', 'wide quiet', `data-id="${id}"`)}`,
     ipo ? 'ipo' : 'market',
@@ -1001,7 +1128,8 @@ function lotForm(id, action, initial) {
       row(intro, money(amount)) +
       row('Your ownership after sale', after + '%') +
       `<div class="allocation"><span style="flex:${after};background:${colors[me]}"></span><span style="flex:${100 - after};background:#514d76"></span></div>` +
-      row('Your approximate rent share', money(Math.round((rent(view, id) * after) / 100)))
+      row('Your approximate rent share', money(Math.round((rent(view, id) * after) / 100))) +
+      (!buy && view.route && sharesOf(view,id,me)>=80 && after<80 ? warn('Below 80 shares, you cannot build across this color set.') : '')
   }
   if (counter) counter.onchange = () => update(true)
   slider.oninput = () => {
@@ -1075,7 +1203,7 @@ function liveLot(s,p,watchActions) {
   const lead=a.bidder<0 ? (a.kind==='asset' && a.price<BOARD[a.id].price/2 ? 'Price dropped to '+money(price) : 'No bids yet') :
     '<span class="leader">'+name(a.bidder)+'</span> leads at '+money(a.bid)
   const clockHint=next ? 'No bid → ◈ '+num(next) : a.bidder<0 ? 'Closes without a bid' : '7 seconds after the last bid'
-  const caption=a.bidder===s.me?'You have the high bid':a.seller===s.me?'Your share lot':
+  const caption=a.bidder===s.me?'You have the high bid':a.seller===s.me?(p.route?'Your ICO':'Your share lot'):
     p.players[s.me].out?'Watching':'Insufficient balance'
   const choice=watch ? watchActions : canRaise ?
     btn('raise','Raise hand · ◈ '+num(price),'gavel','primary',`data-id="${price}"${s.bidPending?' disabled':''}`) :
@@ -1105,24 +1233,29 @@ function decisionCard(p,actions,status) {
   const a=p.auction, purchase=p.phase==='buy'
   const t=BOARD[purchase?p.players[p.actor].position:a.id], group=GROUPS[t.group]
   const ipo=!purchase && a.kind==='ipo'
+  const ico=ipo && p.route
   const bidder=!purchase && a.live && !watch?session.me:p.actor
   const terms=assetTerms(p,t.id,ipo?undefined:bidder)
   const kind=group?'rent':'fee'
-  const label=ipo?'Network rent':purchase?'Your '+kind:!watch&&bidder===session.me?(group?'Rent if won':'Fee if won'):'Bidder’s '+kind
+  const networkIPO=p.route && group && !ipo
+  const label=ipo||networkIPO?'Network rent':purchase?'Your '+kind:!watch&&bidder===session.me?(group?'Rent if won':'Fee if won'):'Bidder’s '+kind
   const left=p.players[bidder].balance-t.price
   const price=purchase ? rateStat(left<0?'Short by':'Cash left',money(Math.abs(left))) :
     rateStat(a.live?'Asking price':a.bidder<0?'Opening bid':'Next bid',money(minBid(p)))
-  const title=purchase?'Available to buy':ipo?`IPO · ${a.shares}% share lot`:'Property auction'
+  const title=networkIPO?(purchase?'IPO · Buy 80 shares':'IPO auction · 80 shares'):purchase?'Available to buy':ico?`ICO · ${a.shares} of 100 shares`:ipo?`IPO · ${a.shares}% share lot`:'Property auction'
   const set=group?group.name:terms.pool?'Mining pools':'1–4 exchanges'
   const hot=terms.hot?'<span class="rate-boost">Base ◈ '+t.rent+' · +50%</span>':''
-  const lot=ipo?`<p class="lot-details"><b>${name(a.seller)}</b> · ${a.shares} of 100 shares · ${a.shares}% of rent and liquidation</p>`:''
+  const lot=networkIPO
+    ? `<p class="lot-details ipo-split"><b>80 shares to buyer · 20 to pool</b> · ${money((purchase?t.price:minBid(p))/80)}/share${purchase?'':' at ask'}</p>`
+    : ico?`<p class="lot-details"><b>${name(a.seller)}</b> · ${a.shares}% of rent · ◈ ${num(minBid(p)/a.shares)}/share at ask</p>`:
+      ipo?`<p class="lot-details"><b>${name(a.seller)}</b> · ${a.shares} of 100 shares · ${a.shares}% of rent and liquidation</p>`:''
   const footer=purchase?`<footer><div class="actions">${actions}</div></footer>`:
     a.live?liveLot(session,p,actions):
     `<footer><p>${a.bidder<0?'No bids yet':'<b>'+name(a.bidder)+'</b> leads at '+money(a.bid)} · ${status || '<b>'+name(p.actor)+'</b> to bid'}</p><div class="actions">${actions}</div></footer>`
   return `<section class="property-card ${purchase?'purchase-card':'auction-card'}" aria-label="${title}" style="--lot-color:${group?.color || '#8ee4d3'}">
     <div class="lot-head">${glyph(t.id,42)}<div><small>${title}</small><h3>${html(t.name)}</h3></div>
       <div class="set-count"><b>${set} · ${terms.count}/${terms.members.length}</b>${hot}</div></div>
-    <dl class="lot-stats">${rateStat(ipo?'Network price':'List price',money(t.price))}${rateStat(label,assetRate(terms))}${price}</dl>
+    <dl class="lot-stats">${ico?rateStat('Pool spot',money(marketUnit(p,t.id))):rateStat(ipo?'Network price':'List price',money(t.price))}${rateStat(label,assetRate(terms))}${price}</dl>
     ${setMembers(p,t,terms,false)}${rateTable(terms)}${lot}${footer}
   </section>`
 }
@@ -1137,7 +1270,7 @@ function decision() {
     choices = '',
     title = ''
   area.dataset.phase=p.phase
-  if (p.phase!=='end' || !mineNow) endClock=undefined
+  if ((p.phase!=='end' && !awaitingRoll(p)) || !mineNow) turnClock=undefined
   const onTurn = mineNow ? 'Your turn' : name(p.actor) + '’s turn'
   const act = (t, label, ic, cls = 'primary') => btn(t, label, ic, cls, can(t) ? '' : 'disabled')
   if (moving) {
@@ -1180,7 +1313,7 @@ function decision() {
   } else if (!mineNow) {
     title = onTurn
     const activity = !s.local && p.phase==='end'
-      ? `<span data-peer-activity aria-live="polite">${turnActivity(p===s.state ? s.activity : '')}</span>`
+      ? `<span data-peer-activity aria-live="polite">${turnActivity(p===s.state ? s.activity : '',p)}</span>`
       : html({ order:'Rolling for order', buy: 'Considering a purchase', auction: 'Considering bid', offer: 'Reviewing an offer', roll: 'Preparing to roll', end: 'Finishing turn' }[p.phase])
     output = `<div class="waiting">${s.local ? I('bot', 19) : I('radio', 18)} ${activity} <b>•••</b></div>`
     if (s.local)
@@ -1244,7 +1377,7 @@ function decision() {
   }
   const turn = ['order','roll'].includes(p.phase) && !s.finished && !s.deadline && !s.recovery
   area.innerHTML = `<div class="turn ${turn ? 'is-turn' : ''}" style="--turn:${colors[p.actor]}">${title}</div><div class="actions">${output}</div>${choices}`
-  syncEndClock()
+  syncTurnClock()
 }
 
 function draw() {
@@ -1346,7 +1479,7 @@ function replace(s, models, strategy = s.tournament ? 'learned' : 'offline') {
   working = false
   queued = Promise.resolve()
   board.reset?.()
-  tab = s.social ? 'chat' : s.preset === 'ipo' ? 'shares' : 'activity'
+  tab = s.social ? 'chat' : s.preset === 'ipo' ? 'holdings' : 'activity'
 
   view = s.state || createGame(s.names, s.maxRounds, {openingRoll:s.openingRoll!==false})
   closeDialog()
@@ -1437,7 +1570,7 @@ function changed(s, event) {
           )
           if (s !== session) return
           moving = false
-        } else if (['buy', 'accept', 'settleTrade', 'stake', 'unstake', 'bid', 'raise', 'ipo'].includes(action.type))
+        } else if (['buy', 'buyMarket', 'sellMarket', 'accept', 'settleTrade', 'stake', 'unstake', 'bid', 'raise', 'ipo'].includes(action.type))
           sound('buy')
         view = state
         if(previous.auction?.live && watch?.moves)watch.moves--
@@ -1454,16 +1587,23 @@ function changed(s, event) {
             toast(mined)
         }
         if (previous.auction?.kind === 'ipo' && !state.auction) {
-          const { id } = previous.auction
+          const { id, seller, shares } = previous.auction
           const d = state.tiles[id]
-          toast(
+          if (state.route) {
+            const sold=sharesOf(previous,id,seller)-sharesOf(state,id,seller)===shares
+            toast(sold ? boardFor(state)[id].name+' ICO · '+shares+' shares sold' : 'ICO closed without a sale')
+          } else toast(
             d.shares
               ? boardFor(state)[id].name + ' IPO complete · ' + (100 - d.shares[d.owner]) + ' shares sold'
               : 'IPO closed with no bids',
           )
-          tab = 'shares'
+          tab = 'holdings'
         }
         draw()
+        if (['buyMarket','sellMarket'].includes(action.type) && previous.actor===s.me) {
+          const paid=Math.abs(previous.players[s.me].balance-state.players[s.me].balance)
+          toast((action.type==='buyMarket'?'Bought ':'Sold ')+action.shares+' '+boardFor(state)[action.id].name+' share'+(action.shares===1?'':'s')+' · ◈ '+num(paid))
+        }
         if(action.type==='settleTrade' && [action.from,action.to].includes(s.me)) toast('Trade accepted · Portfolio updated')
         board.trades(view, watch ? -1 : s.me)
         if (view.phase === 'over') {
@@ -1703,7 +1843,8 @@ function tilePage(id, activity = 'review') {
     const bonus=terms.hot?'<span class="rate-boost">Base rent ◈ '+t.rent+' · +50% this round</span>':''
     const note=d.mortgaged?'Mortgaged · no charge until redeemed':
       terms.pool?'The multiplier applies to the visitor’s dice total.':
-      group?'Staked rents assume a full set':'The same fee applies at every active exchange you own.'
+      group ? p.route && !owned ? 'IPO · Buyer receives 80 shares. The other 20 open the trading pool.' :
+        'Staked rents assume a full set.' : 'The same fee applies at every active exchange you own.'
     content+=row(d.shares?'Operator':'Owner',who)+
       (group?'':row(owned?'Visitor fee':'Visitor fee if bought',assetRate(terms)))+
       `<section class="property-sheet" style="--lot-color:${group?.color || '#8ee4d3'}">
@@ -1737,12 +1878,12 @@ function tilePage(id, activity = 'review') {
           'wide',
           `data-id="${id}"`,
         )
-      if (mine() && !s.paused && (p.order || !p.maxRounds) && !d.mortgaged && ['roll','buy','end'].includes(p.phase) && p.managed < 8)
+      if (mine() && !awaitingRoll(p) && !s.paused && (p.order || !p.maxRounds) && !d.mortgaged && ['roll','buy','end'].includes(p.phase) && p.managed < 8)
         content += btn('trade','Build a trade','arrow-left-right','wide',`data-id="${id}"`)
       if (can('sell'))
         content += btn(
           'sell',
-          'Sell to bank · ◈ ' + sellValue(p, id),
+          'Sell to bank · ◈ ' + splitShares(p,id,sellValue(p,id))[s.me],
           'hand-coins',
           'wide',
           `data-id="${id}"`,
@@ -1768,7 +1909,7 @@ function tilePage(id, activity = 'review') {
       content += group
         ? '<p>Land here to buy or auction this network. '+
           (terms.members.length===3?'Two of three active networks add 25% of base rent. ':'')+
-          'A complete set doubles base rent. Own 100% of each active network in the set to build nodes or a Validator Hub.</p>'
+          'A complete set doubles base rent. Hold '+buildThreshold(p)+'% of each unmortgaged network in the set to build nodes or a Validator Hub.</p>'
         : '<p>Land here to buy or auction this property. You can sell or trade it. Only networks can issue shares.</p>'
     if (group) {
       content += `<button data-do="markets" class="cap-stat"><span>Cap rank #${t.rank} · ${capLabel(t.cap)} USD</span>${I('chevron-right', 16)}</button><small class="source">${t.source} #${t.globalRank} worldwide · ${SNAPSHOT}${t.symbol === 'EOS' ? '<br>EOS uses the current network token, Vaulta (A).' : t.symbol === 'BTS' ? '<br>Latest BitShares quote on file · 2026-12-23' : ''}</small>`
@@ -1876,34 +2017,41 @@ function help() {
     `
  ${satoshi('“I wrote the white paper. You roll the dice.”')}
  <p class="intro">${view.maxRounds?'Finish with the most credits. The bank buys back all assets after round '+view.maxRounds+'.':'Last player standing wins. Bankrupt players and players who resign leave the game.'} Each player starts with ◈ 1,000.</p>
- ${view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and IPO shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
+ ${view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
  ${session.idleSeconds && !session.funded && !session.earn ? '<p>After a minute without a move, chat or proposal, the turn clock appears. Idle limit · '+idleLabel(session.idleSeconds)+'.</p>' : ''}
  <h4>Table commands</h4>
  <p>Press / or type /help in chat to see shortcuts. Your portfolio above chat shows cash and the value of your holdings at bank sale prices.</p>
- <p>Send a private offer with /offer @name Hive 20 for EOS BTC:3. That offers Hive and 20 credits for EOS and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
+ <p>Send a private offer with /offer @name Hive:5 20 for EOS:4 BTC:3. This offers five Hive shares and 20 credits for four EOS shares and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
  ${btn('commands','See table commands',null,'wide')}
  <h4>On your turn</h4>
- <p>Roll both dice and move clockwise. End turn shows the actions available now. Open Trade, Buy / sell, Stake or IPO to review your options. Other players can see which activity you’re considering, while draft terms stay private. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
+ <p>Roll both dice and move clockwise. ${view.route?'Roll before buying, trading or staking. The dice roll automatically after seven idle seconds. ':''}End turn shows the actions available now. Open Trade, Buy / sell or Stake to review your options. Other players can see which activity you’re considering, while draft terms stay private. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
  <p>${view.route?'Eight color sets run clockwise. Copper and Cobalt each have two networks. The other six colors have three each.':'Every color has three adjacent networks.'} Small numbers show market cap rank among the ${networks.length} networks as of ${SNAPSHOT}. Prices are in game credits.</p>
  ${btn('markets', 'See ranked networks', 'chart-no-axes-column-increasing', 'wide')}
  <h4>Exchanges and mining pools</h4>
  <p>Collect ${boardFor(view).filter(t=>t.kind==='exchange').map(t=>t.name).join(', ')}. ${view.route?'The cyan track connects all four exchanges. ':''} Visitors pay 20, 45, 80 or 125 credits for one through four active exchanges. Each mining pool earns three times the visitor’s roll. With both Foundry USA and AntPool active, the multiplier rises to eight.</p>
  <h4>Build nodes and a Validator Hub</h4>
- <p>Own 100% of every network in a color set and redeem any mortgages before you build. This applies to every node and hub. Open a network in Portfolio and stake half the list price to build a node. Each of four nodes adds 75% of base rent. Stake once more to replace them with one Validator Hub. That last step adds 175% of base rent. Unstaking one step refunds 80% of its cost.</p>
+ <p>Hold ${buildThreshold(view)}% of every network in a color set and redeem any mortgages before you build. Open a network in Portfolio and stake half the list price to build a node. Each of four nodes adds 75% of base rent. Stake once more to replace them with one Validator Hub. That last step adds 175% of base rent. Unstaking one step refunds 80% of its cost.${view.route?' The other 20% goes into that network’s trading pool when you stake and stays there when you unstake.':''}</p>
  <p>A full set doubles base rent. ${view.route?'A pair gets the full bonus as soon as both networks are active. ':''}Two active networks in a set of three add 25% of base rent. The featured color earns another 50% of base rent for the round.</p>
- ${view.order ? `<h4>Live auctions</h4><p>Tap Raise hand to bid the asking price for a property or an IPO lot. Anyone eligible can bid at once. Each accepted bid raises the asking price and restarts the seven-second timer. The high bidder wins when time runs out or nobody can bid higher. ${view.fallingAsk?'Without a bid the bank halves the price every seven seconds, rounding down to one credit. An unbid final price or IPO closes unsold.':'With no bid, the asset stays put.'}</p>` : "<h4>Scheduled auctions</h4><p>Bid or pass in turn. Passing ends your participation in this auction.</p>"}
- <h4>Issue and trade shares</h4>
- <p>Operate a full color set and build at least one node on each network. In Shares, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The issuer cannot bid.</p>
- <p>A successful IPO creates exactly 100 shares. You keep the unsold shares and receive the winning bid. Selling even one share pauses construction across the set. Existing buildings stay. You can unstake or sell an individual network if you own it outright. Use the Shares tab to buy back shares.</p>
- <p>Green shows shares bought and red shows shares sold. Other seats see the side that initiated the trade. The price is the last cash trade per share. A package swap leaves that price unchanged.</p>
- <p>Rent and final liquidation go to shareholders in proportion to their holdings. Whole credits left over go to the largest fractional remainders. You keep your own share of rent when you visit. If you run short, the bank can automatically buy assets you own outright.</p>
+ ${view.order ? `<h4>Live auctions</h4><p>Tap Raise hand to bid the asking price${view.route?'':' for a property or an IPO lot'}. Anyone eligible can bid at once. Each accepted bid raises the asking price and restarts the seven-second timer. The high bidder wins when time runs out or nobody can bid higher. ${view.fallingAsk?'When a bank property gets no bid, the bank halves the price every seven seconds, rounding down to one credit. If the final price gets no bid, the lot closes unsold.':'With no bid, the asset stays put.'}</p>` : "<h4>Scheduled auctions</h4><p>Bid or pass in turn. Passing ends your participation in this auction.</p>"}
+ ${view.route ? `<h4>Network IPOs and trading pools</h4>
+ <p>The first purchase or winning auction is the IPO. The buyer gets 80 shares and controls the network. The pool opens with 20 shares and one quarter of the price paid. A sale for ◈ 80 opens with 20 shares and ◈ 20, or ◈ 1 per share.</p>
+ <p>Open Portfolio, choose a network and buy from or sell to its pool. Try /market ETH 3 or /cashout ETH 3 to review a quote. Spot price is pool credits divided by pool shares. Buying pushes the price up. Selling pushes it down. Each trade preserves the product of the two reserves before rounding. Total cost rounds up and proceeds round down to whole credits. At least one share stays in the pool and one with a player.</p>
+ <h4>ICO · Auction your shares</h4>
+ <p>As operator you can sell some shares to the pool, then offer any of your remaining shares to players in an ICO. Choose ICO from the network card after rolling. Compare the opening bid with what the pool would pay for that lot. You can earn more from bidders without moving the pool price.</p>
+ <p>One ICO per turn. The highest bidder pays you directly for existing shares. No new shares are issued. If nobody meets your opening bid, you keep them. Selling below 80% blocks new construction across the set.</p>
+ <p>Each share earns 1% of rent and liquidation. The bank takes the pool’s share. Rent does not change the pool price. Holding 80 shares gives control. If the operator leaves with no shares, the largest holder takes over. Mortgage or sell to the bank only when you hold at least 80 shares and no other player owns any. Mortgages pause trading.</p>` :
+ `<h4>Issue and trade shares</h4>
+ <p>Operate a full color set and build at least one node on each network. In Portfolio, choose an eligible network. Auction 1–99% of it as a single lot. One IPO attempt is allowed per turn. The issuer cannot bid.</p>
+ <p>A successful IPO creates exactly 100 shares. You keep the unsold shares and receive the winning bid. Selling even one share pauses construction across the set. Existing buildings stay. You can unstake or sell an individual network if you own it outright. Use Portfolio to buy back shares.</p>
+ <p>The price is the last cash trade per share. A package swap leaves that price unchanged. Rent and final liquidation go to shareholders in proportion to their holdings.</p>`}
+ <p>Green shows shares bought and red shows shares sold. Other seats see the side that initiated the trade. Whole credits left over go to the largest fractional remainders. You keep your own share of rent when you visit.</p>
  <h4>Chance and Community</h4>
  <p>Chance holds ${view.order?'ten':'nine'} cards. Community holds nine. The year and headline come from crypto history. The result affects your game credits and position. Every player can replay the draw from the signed rolls.</p>
  ${deckButton(boardFor(view).find(t=>t.cards), 'Browse both decks')}
  <h4>Special spaces</h4>
  ${view.route?'<p>Income Tax Due costs 10% of your cash, rounded up and capped at 100 credits. The Gas Fee costs 75 credits. Both payments go to the bank.</p>':''}
- <p>The Moon is a safe stop. The Rocket to the Moon card flies you straight there, with no mining reward. The SEC sends you to Cold Storage. So can Exchange Freeze${view.order?" and Lose Keys":""}. Pay 25 to leave or roll an even total. An odd total costs one move. Pass or land on Block Reward to find a block and mine up to 45 credits from bank surplus.</p>
+ <p>The Moon is a safe stop. The Rocket to the Moon card flies you straight there, with no mining reward. The SEC sends you to Cold Storage. So can Exchange Freeze${view.order?" and Lose Keys":""}. ${view.route?'Roll an even total to leave.':'Pay 25 to leave or roll an even total.'} An odd total costs one move. Pass or land on Block Reward to find a block and mine up to 45 credits from bank surplus.</p>
  <h4>Player pictures</h4>
  <p>Named seats show their public Profiles picture or their Psibase robot. Guest nicknames use a silhouette. Robots are based on <a href="https://robohash.org/" target="_blank" rel="noopener noreferrer">Robohash Classic by Zikri Kader</a>, redrawn as vectors with changes and new parts under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
  <h4>3D camera</h4>
@@ -2609,7 +2757,7 @@ function newTable(mode = 'solo') {
       online
         ? `${named ? '' : `<p>Share your WebRTC codes privately. A display name is unverified.</p><label>Display name<input id="name" maxlength="24" value="${html(old.name ?? (keyname === 'You' ? '' : keyname))}" placeholder="${guest ? 'Player 2' : 'Player 1'}"></label>`}
       <div class="fields"><label>Table type<select id="payment"><option value="practice">Free practice</option>${named && powerAvailable ? `<option value="earn" ${earn ? 'selected' : ''}>Earn CPL · PoWeR Play</option>` : ''}<option value="sandbox" ${funded ? 'selected' : ''} ${escrow ? '' : 'disabled'}>${TEST_NETWORK ? 'PsiDE test wallet' : 'Wallet'}${escrow ? '' : ' · Home only'}</option></select></label>${guest ? '' : finishOptions(old,earn)}</div>`
-        : `<label>Starting position<select id="preset"><option value="">Standard game</option><option value="ipo">IPO practice · BitShares, Hive and EOS</option></select></label><div class="fields"><label>Computer players<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>${finishOptions(old)}</div>
+        : `<label>Starting position<select id="preset"><option value="">Standard game</option><option value="ipo">Shares practice · BitShares, Hive and EOS</option></select></label><div class="fields"><label>Computer players<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>${finishOptions(old)}</div>
  <label>Strategy<select id="opponent"><option value="offline">Built-in · offline</option><option value="learned">${learnedBot.label}</option>${hasHomeAI() ? '<option value="ai">AI via Home</option><option value="watch">Watch AI vs AI</option>' : ''}</select></label>
  <p id="learned-note" hidden>Trained on 1,412 games played by three AI strategies. Runs entirely on this device.</p>
  <h4>Choose your rivals</h4>
@@ -2634,7 +2782,7 @@ function newTable(mode = 'solo') {
           : `<div class="fields stakes-fields"><label>${funded ? 'Settlement token' : 'Practice token'}${funded ? '<select id="token" disabled><option>Reading Wallet…</option></select>' : '<input maxlength="16" id="token" value="CPL" placeholder="Token ticker">'} </label><label>${funded ? 'Ante per player' : 'Practice ante'}<input id="ante" inputmode="decimal" value="${funded ? '1' : '1000'}" maxlength="24"></label></div>
       ${funded ? `<label id="idField" hidden>Wallet token ID<input id="assetId" type="number" min="1" max="4294967295" step="1" placeholder="Token number"></label><div class="asset-details"><small id="assetHint"></small>${btn('balances', 'Show balances', 'wallet', 'quiet')}</div>` : ''}`
     }
-    ${earn ? '' : funded ? (TEST_NETWORK ? '<div class="test-note">Test tokens only · Use the same ledger for all seats.</div>' : warn('Verify the issuer and amount. Playing risks your entire ante.')) : online ? '<p>Free practice uses simulated tokens and no CPU mining.</p>' : '<p>Solo uses simulated tokens. IPO practice starts with the light-blue set built and 595 credits left.</p>'}
+    ${earn ? '' : funded ? (TEST_NETWORK ? '<div class="test-note">Test tokens only · Use the same ledger for all seats.</div>' : warn('Verify the issuer and amount. Playing risks your entire ante.')) : online ? '<p>Free practice uses simulated tokens and no CPU mining.</p>' : '<p>Solo uses simulated tokens. Shares practice starts with 80 shares and one node in each light-blue network, plus 595 credits.</p>'}
     ${session.evidence?.sequence && !session.finished ? warn('A new game replaces this practice match. Export your proof first if you want a record.') : ''}
     <div class="setup-buttons">${btn('start', named ? 'Send invitation' : online ? (guest ? 'Create answer' : 'Create invite') : 'Start game', named ? 'send-horizontal' : online ? 'link-2' : 'play', 'primary wide')}
     ${escrow ? btn('recover', 'Recover ' + testLabel + 'escrow', 'history', 'wide') : ''}</div>`,
@@ -3302,6 +3450,7 @@ async function executeInput(s,parsed) {
   const {action,ui,id}=parsed
   if (action) {
     checkMove(s)
+    if (mine() && awaitingRoll(view) && !['roll','resign'].includes(action.type)) throw Error('Roll the dice first.')
     const peerTrade=!s.local && (view.order || !view.maxRounds) &&
       (['trade','buyShares','sellShares','offer'].includes(action.type) ||
         (action.type==='counter' && !offers.pick(s,undefined,true).signed))
@@ -3315,10 +3464,12 @@ async function executeInput(s,parsed) {
   }
   if (ui==='help') return commandList()
   if (ui==='offers') {
-    modal('offers','Trade offers','<p>Offers last 30 seconds. Accept between rolls, when deciding to buy or before ending a turn. Changes to the offered assets can invalidate a trade.</p><div class="quote-tray full"></div>')
+    modal('offers','Trade offers','<p>Offers last 30 seconds. Accept when deciding to buy or before ending a turn. Changes to the offered assets can invalidate a trade.</p><div class="quote-tray full"></div>')
     return refreshChat(s)
   }
   if (['yes','no','counter'].includes(ui)) return respond(ui,id)
+  if (ui==='marketBuy') return buyMarketForm(id,parsed.shares)
+  if (ui==='marketSell') return marketForm(id,'sellMarket',parsed.shares)
   if (ui==='lot') {
     checkMove(s)
     return lotForm(id,parsed.type,parsed)
@@ -3614,6 +3765,16 @@ async function command(type, id) {
       )
       return
     case 'readyIPOs':
+      if (view.route) {
+        if (!mine() || awaitingRoll(view)) throw Error('Roll the dice on your turn before opening an ICO.')
+        const eligible=legalActions(view).filter(a=>a.type==='ipo')
+        if (!eligible.length) throw Error(view.ipoUsed?'One ICO per turn.':'You need a network you operate with unmortgaged shares.')
+        return modal('listings','Open an ICO',
+          '<p>Auction some or all of your shares to other players. Compare your opening bid with the pool before deciding.</p>'+
+          eligible.map(({id})=>btn('prepareIPO',
+            glyph(id,31)+'<strong>'+html(boardFor(view)[id].name)+'</strong><span>'+sharesOf(view,id,session.me)+' held</span>'+I('chevron-right',16),
+            null,'tile-link turn-item',`data-id="${id}"`)).join(''))
+      }
       modal(
         'listings',
         'Choose a network',
@@ -3635,6 +3796,10 @@ async function command(type, id) {
     case 'prepareIPO':
       lotForm(id, 'ipo')
       return
+    case 'marketLot':
+      return buyMarketForm(id)
+    case 'cashoutLot':
+      return marketForm(id,'sellMarket')
     case 'requestLot':
       lotForm(id, 'buyShares')
       return
@@ -3750,7 +3915,7 @@ async function command(type, id) {
     case 'activity':
     case 'shares':
     case 'holdings':
-      tab = type
+      tab = type==='shares'?'holdings':type
       panels()
       return
     case 'bank':
@@ -3758,9 +3923,9 @@ async function command(type, id) {
         'bank',
         'Bank',
         row('Total', money(view.bank)) +
-          row('Reserved for sales and stakes', money(view.bank - availableBank(view))) +
+          row(view.route?'Reserved for sales, stakes and pools':'Reserved for sales and stakes', money(view.bank - availableBank(view))) +
           row('Available rewards', money(availableBank(view))) +
-          '<p>The bank reserves each property’s guaranteed value and all staked credits. Rewards come from the surplus. The full pot is shared at settlement.</p>' +
+          '<p>The bank reserves each property’s guaranteed value, '+(view.route?'refundable stakes and trading pool reserves':'including all staked credits')+'. Rewards come from the surplus. The full pot is shared at settlement.</p>' +
           btn('exit', 'Check payouts', 'scale', 'wide'),
       )
       return
@@ -3844,7 +4009,17 @@ document.addEventListener('click', async (e) => {
   const was = el.disabled
   el.disabled = true
   try {
-    if(type==='confirmClaim'){
+    if (type==='buyMarket'||type==='sellMarket') {
+      const quote=marketQuotes.get(el)
+      if (!quote || quote.p!==view || page!=='lot' || !mine() ||
+          quote.action.type!==type || quote.action.shares!==$('#quantity').valueAsNumber)
+        throw Error('This quote changed. Review the pool again.')
+      checkMove(quote.s)
+      tab='holdings'
+      await play(quote.action)
+      await queued
+      if(page==='lot' && el.isConnected) closeDialog()
+    } else if(type==='confirmClaim'){
       const selected=session
       // Bind the request to the claim on the clicked button, never to a
       // fresh snapshot that may have changed in transit.

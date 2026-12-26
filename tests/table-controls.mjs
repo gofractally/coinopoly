@@ -16,11 +16,11 @@ const fixture = `
 window.tableTest = {
   inventory: () => {
     view = structuredClone(session.state)
-    view.tiles[1] = { owner:0, level:0, basis:80, mortgaged:false }
-    view.tiles[2] = { owner:1, level:0, basis:90, mortgaged:false, shares:[15,85] }
-    view.players[0].balance -= 80
+    view.tiles[5] = { owner:0, level:0, basis:180, mortgaged:false, shares:null }
+    view.tiles[2] = { owner:1, level:0, basis:90, ipoPrice:90, pool:90, mortgaged:false, shares:[15,65] }
+    view.players[0].balance -= 180
     view.players[1].balance -= 90
-    view.bank += 170
+    view.bank += 270
     draw()
   },
   restore: () => { view = session.state; draw() },
@@ -36,6 +36,7 @@ window.tableTest = {
     order: session.state.order,
     openingRolls: session.state.openingRolls,
     sequence: session.evidence.sequence,
+    hash: session.stateHash,
     balances: session.state.players.map(p => p.balance),
     out: session.state.players.map(p => !!p.out),
     paused: session.paused,
@@ -142,10 +143,8 @@ async function sendChat(page,text) {
   await click(page,'chat-send')
 }
 
-async function endTurnTrade(acting,other) {
-  // Roll with the two connected players. Resolve the purchase or event that
-  // their signed dice actually produced before testing the end-turn controls.
-  await acting.locator('#decision[data-phase=roll] [data-do=roll]:enabled').click()
+// Resolve the event or purchase produced by a real signed roll.
+async function reachEnd(acting) {
   const decision=acting.locator('#decision')
   const buy=decision.locator('[data-do=buy]')
   const end=decision.locator('[data-do=end]')
@@ -153,6 +152,37 @@ async function endTurnTrade(acting,other) {
   if (await acting.locator('dialog[open]').count()) await click(acting,'close')
   if (await buy.count()) await buy.click()
   await end.waitFor()
+  return end
+}
+
+async function automaticPeerRoll(acting,other) {
+  const before=await snapshot(acting)
+  assert.equal(before.phase,'roll')
+  assert.equal(await acting.locator('#decision [data-do=turnTrade]').count(),0)
+  await advance(acting,4)
+  await acting.waitForTimeout(300)
+  assert.equal((await snapshot(acting)).sequence,before.sequence)
+  await sendChat(acting,'Ready to roll')
+  await other.waitForFunction(()=>tableTest.view().messages.some(m=>m.text==='Ready to roll'))
+  // More than seven seconds since resume, fewer than seven since typing.
+  await advance(acting,5)
+  await acting.waitForTimeout(350)
+  assert.equal((await snapshot(acting)).sequence,before.sequence)
+  await advance(acting,2.2)
+  await Promise.all([acting,other].map(p=>p.waitForFunction(
+    n=>tableTest.view().sequence>n,before.sequence,{timeout:3000})))
+  const [mine,theirs]=await Promise.all([acting,other].map(snapshot))
+  assert.equal(mine.sequence,before.sequence+1)
+  assert.equal(theirs.sequence,mine.sequence)
+  assert.equal(theirs.hash,mine.hash)
+  assert.equal(mine.last,'roll')
+  assert.ok(['buy','end'].includes(mine.phase))
+  await reachEnd(acting)
+  console.log('Chat reset the seven-second idle roll, both seats verified exactly one signed roll')
+}
+
+async function endTurnTrade(acting,other) {
+  const end=acting.locator('#decision [data-do=end]')
   const shortcut=acting.locator('#decision[data-phase=end] [data-do=turnTrade]')
   const activity=text=>other.locator('[data-peer-activity]').filter({hasText:text})
   await shortcut.waitFor()
@@ -199,8 +229,11 @@ try {
   await solo(local,75)
   assert.equal((await snapshot(local)).idleSeconds,75)
   await find(local,'#idle-ticker').waitFor({state:'hidden'})
+  // Keep a dialog open so only the longer table idle timer runs.
+  await click(local,'settings')
   await advance(local,61)
   await find(local,'#idle-ticker').waitFor()
+  await click(local,'close')
   await sendChat(local,'/pause')
   await waitView(local,'paused',true)
   const paused=await snapshot(local)
@@ -211,12 +244,7 @@ try {
   await waitView(local,'paused',false)
   await advance(local,paused.idle+1)
   await local.waitForFunction(n=>tableTest.view().sequence>n && tableTest.view().last==='roll',paused.sequence)
-  // A real signed roll led to a purchase choice, a card, or an ordinary End turn.
-  await find(local,'#decision [data-do=buy], #decision [data-do=end]').first().waitFor()
-  if(await find(local,'dialog[open]').count()) await click(local,'close')
-  if(await control(local,'buy').count()) await click(local,'buy')
-  const end = find(local,'#decision [data-do=end]')
-  await end.waitFor()
+  const end=await reachEnd(local)
   const beforeEnd=(await snapshot(local)).sequence
   await advance(local,3)
   await local.waitForFunction(()=>{
@@ -241,11 +269,14 @@ try {
   const resign=await open()
   await solo(resign,0)
   assert.equal((await snapshot(resign)).idleSeconds,0)
+  await resign.locator('#decision[data-phase=roll] [data-do=roll]:enabled').click()
+  await reachEnd(resign)
   await resign.evaluate(()=>tableTest.inventory())
   await click(resign,'trade')
   const sample=find(resign,'form.trade-editor')
-  await sample.locator('[data-side=give] input[type=checkbox][data-asset="1"]').waitFor()
+  await sample.locator('[data-side=give] input[type=checkbox][data-asset="5"]').waitFor()
   await sample.locator('[data-side=take] input[type=number][data-lot="2"]').waitFor()
+  assert.equal(await sample.locator('[data-side=take] input[data-lot="2"]').getAttribute('max'),'65')
   await resign.keyboard.press('Escape')
   await resign.evaluate(()=>tableTest.restore())
   await click(resign,'settings')
@@ -280,12 +311,12 @@ try {
   const acting=peers[first], other=peers[1-first]
   await acting.locator('#decision[data-phase="roll"] [data-do="roll"]:enabled').waitFor()
 
-  await advance(acting,16)
-  await advance(other,16)
+  await advance(acting,3)
+  await advance(other,3)
   const literal='<b>Other seat message</b>'
   await sendChat(other,literal)
   await acting.waitForFunction(text=>tableTest.view().messages.some(m=>m.text===text),literal)
-  assert((await snapshot(acting)).idle<=59)
+  assert((await snapshot(acting)).idle<=72)
   await click(acting,'chat')
   const messages=find(acting,'.chat-entry').filter({hasText:literal})
   await messages.waitFor()
@@ -307,6 +338,8 @@ try {
   assert.equal((await snapshot(acting)).idle,frozen.idle)
   await click(acting,'clock-resume')
   await waitView(other,'paused',false)
+  await automaticPeerRoll(acting,other)
+  const baseline=(await snapshot(acting)).balances
 
   await click(acting,'trade')
   const proposal=find(acting,'form.trade-editor')
@@ -339,7 +372,7 @@ try {
   await advance(acting,20)
   await waitView(acting,'last','decline')
   await waitView(other,'last','decline')
-  assert.deepEqual((await snapshot(acting)).balances,[1000,1000])
+  assert.deepEqual((await snapshot(acting)).balances,baseline)
   await find(acting,'#decision [data-offer-clock]').waitFor({state:'hidden'})
 
   await click(acting,'trade')
@@ -347,9 +380,9 @@ try {
   await waitView(other,'offerKind','request')
   await find(other,'#decision [data-offer-clock]').waitFor()
   await advance(other,31)
-  await waitView(other,'phase','roll')
-  await waitView(acting,'phase','roll')
-  assert.deepEqual((await snapshot(other)).balances,[1000,1000])
+  await waitView(other,'phase','end')
+  await waitView(acting,'phase','end')
+  assert.deepEqual((await snapshot(other)).balances,baseline)
   // Proposals can originate off turn. Only local input goes to the parser.
   const names=['Host','Guest']
   const input=acting.locator('.writechat input')
@@ -364,7 +397,7 @@ try {
   await card.waitFor()
   await sendChat(acting,'/yes '+stale)
   await acting.locator('#toast').filter({hasText:'No matching offer'}).waitFor()
-  assert.deepEqual((await snapshot(acting)).balances,[1000,1000])
+  assert.deepEqual((await snapshot(acting)).balances,baseline)
   await sendChat(acting,'/counter 10 for 12')
   const reply=other.locator('#deskChat .chat-quote')
   await reply.locator('[data-do=deal-yes]').waitFor()
@@ -375,15 +408,16 @@ try {
   for(const p of peers) {
     const result=await snapshot(p)
     assert.equal(result.actor,first)
-    assert.equal(result.balances[first],1002)
-    assert.equal(result.balances[1-first],998)
+    assert.equal(result.balances[first],baseline[first]+2)
+    assert.equal(result.balances[1-first],baseline[1-first]-2)
     assert(!result.messages.some(m=>m.text.startsWith('/')))
   }
-  assert.match(await acting.locator('.my-portfolio').innerText(),/1,002/)
+  assert.ok((await acting.locator('.my-portfolio').innerText()).includes((baseline[first]+2).toLocaleString('en-US')))
   await sendChat(other,'/offer @'+names[first]+' 10 for 12')
   await card.waitFor()
   await sendChat(acting,'/y')
-  await Promise.all(peers.map(p=>p.waitForFunction(()=>tableTest.view().balances[0]===1000)))
+  await Promise.all(peers.map(p=>p.waitForFunction(
+    original=>tableTest.view().balances.every((b,i)=>b===original[i]),baseline)))
   await input.fill('/not-a-command')
   await input.press('Enter')
   assert.equal(await input.inputValue(),'/not-a-command')

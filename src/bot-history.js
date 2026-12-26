@@ -18,6 +18,8 @@ function describe(before, action) {
     case 'auction': return action.type + before.players[before.actor].position
     case 'raise': return 'raise' + action.bidder + '@' + action.price
     case 'bid': return 'bid' + action.amount
+    case 'buyMarket':
+    case 'sellMarket': return action.type+action.id+'x'+action.shares
     case 'offer': return 'offer' + action.id + '>' + action.to + '@' + action.price
     case 'buyShares':
     case 'sellShares': return action.type + action.id + 'x' + action.shares + '>' + action.to + '@' + action.price

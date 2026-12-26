@@ -163,6 +163,10 @@ test(
     assert.deepEqual(prior.bundle, oldOpening)
     assert.equal(prior.state.route, undefined)
     assert.deepEqual(prior.state.tiles.flatMap((t, id) => t.owner === 0 ? [id] : []), [1, 2, 3])
+    for (const tile of prior.state.tiles.slice(1, 4)) {
+      assert.equal(tile.shares, null)
+      assert.equal(Object.hasOwn(tile, 'pool'), false)
+    }
     await page.evaluate(() => s.play({ type: 'roll' }))
     const priorMove = await reload()
     assert.equal(priorMove.state.route, undefined)
@@ -171,11 +175,16 @@ test(
     assert.deepEqual(await verifyProof(priorMove.bundle), priorMove.bundle.proof)
     await page.evaluate(async () => {
       s.close()
-      const game = await api.practice({ autoSave: true, names: ['You', 'A'], maxRounds: 0 })
+      const game = await api.practice({ autoSave: true, names: ['You', 'A'], maxRounds: 0, preset: 'ipo' })
       game.close()
     })
     const fresh = await reload()
     assert.deepEqual(fresh.state.route, await page.evaluate(() => engine.CIRCUIT))
+    for (const tile of fresh.state.tiles.slice(1, 4)) {
+      assert.deepEqual(tile.shares, [80, 0])
+      assert.ok(tile.pool > 0)
+    }
+    assert.deepEqual(await verifyProof(fresh.bundle), fresh.bundle.proof)
     assert.notEqual(fresh.bundle.proof.session, oldOpening.proof.session)
     await page.evaluate(() => s.close())
 

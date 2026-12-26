@@ -105,7 +105,8 @@ function features(s, moves, e, history) {
     const b = B[id], g = b.group ?? b.kind
     if (t.owner === me) {
       owned[g] = (owned[g] || 0) + 1
-      held[g] = (held[g] || 0) + (b.rent || 1) * freq[id]
+      const fraction=s.route ? e.sharesOf(s,id,me)/100 : 1
+      held[g] = (held[g] || 0) + (b.rent || 1) * freq[id]*fraction
     } else pressure[g] = (pressure[g] || 0) + 1
   }
   const gap = wealth[me] - Math.max(...wealth.filter((_,i)=>i!==me))
@@ -137,18 +138,22 @@ function features(s, moves, e, history) {
       for (const match of turn.matchAll(/offer([0-9]+>[0-9]+)@/g)) recent.add(match[1])
     }
   }
-  return moves.map(move=>{
+  const rows=moves.map(move=>{
     const id = move.id ?? ref, b = B[id], tile = s.tiles[id], kind = b.kind
     const type = move.type, stake = type==='stake' || type==='unstake'
+    if (type==='buyMarket' || type==='sellMarket') return null
     const price = b.price || 0, base = b.rent || 0, sale = e.sellValue(s,id)
     const g = b.group ?? b.kind, ours = tile.owner === me && !tile.mortgaged
     const peers = (owned[g]||0) - Number(ours)
     const cost = move.amount ?? move.price ?? (stake ? price/2 : type==='redeem' ? e.redeemCost(s,id) :
       type==='bail' ? 25 : off?.price ?? (s.auction ? e.minBid(s) : price))
-    const fraction = (move.shares || off?.shares || 100) / 100
+    const colored=s.route && kind==='property'
+    const holding=colored ? e.sharesOf(s,id,me)/100 : 1
+    const fraction = colored && (type==='bid'||type==='buy') ? .8 :
+      stake ? holding : (move.shares || off?.shares || 100) / 100
     const liquidation = s.offer || off?.kind==='ipo' ? sale*fraction : stake ? Math.floor(price*.4) :
       Math.floor(.8*Math.min(cost,price))
-    const related = (held[g]||0) - (ours ? freq[id]*(base||1) : 0)
+    const related = (held[g]||0) - (ours ? freq[id]*(base||1)*holding : 0)
     const multiplier = [1,1.25,2][peers] || 1
     const rent = s.route ? e.rentForCount(s,id,peers+1,tile.level) :
       base ? base*(multiplier+tile.level*.75+(tile.level===5?1:0)) :
@@ -156,8 +161,8 @@ function features(s, moves, e, history) {
     // Completing a pair doubles the rent of its first network directly.
     const complement = base ? (e.groupSize(s,id)===2 && peers===1 ? 1 : [0,.25,.75][peers]) :
       kind==='exchange' ? [0,25,35,45][peers] : peers ? 35 : 0
-    const income = (stake ? base*(tile.level===4?1.75:.75)*freq[id] :
-      rent*freq[id]+related*complement)*fraction
+    const income = stake ? base*(tile.level===4?1.75:.75)*freq[id]*fraction :
+      rent*freq[id]*fraction+related*complement*(colored ? 1 : fraction)
     const risk = cost - liquidation
     const cashAfter = cash-cost-reserve
     const leverage = count/(count-1)
@@ -174,6 +179,37 @@ function features(s, moves, e, history) {
       +(kind==='exchange'), +(kind==='pool'), net-.24*Math.max(0,Math.min(left*58,200)-cashAfter),
       Math.min(0,gap)+risk]
   })
+  return {rows,freq,mine,reserve}
+}
+
+// The trees predate pool trades. Compare the actual executable lot quotes
+// with projected dividends and avoided rent, never the marginal spot price.
+// Limit discretionary trading to one decision per turn to avoid churn.
+function poolTrade(s,moves,e,{freq,mine,reserve}) {
+  if (!s.route || s.managed) return -1
+  const me=s.actor, threshold=e.buildThreshold(s)
+  const cash=s.players[me].balance, spare=100+reserve
+  let best=0, choice=-1
+  moves.forEach(({type,id,shares},index)=>{
+    if (type!=='buyMarket' && type!=='sellMarket') return
+    const held=e.sharesOf(s,id,me)
+    const dividends=e.rent(s,id,7)*(freq[id]+mine[id])*shares/100
+    let gain
+    if (type==='buyMarket') {
+      const cost=e.marketCost(s,id,shares)
+      if (!cost || cash-cost<spare) return
+      // Restoring a set can unlock every node in that color.
+      const unlock=held<threshold && held+shares>=threshold &&
+        e.ownedInSet(s,id,me).length===e.groupSize(s,id)-1
+      gain=dividends-cost+(unlock ? e.boardFor(s)[id].rent : 0)
+    } else {
+      const proceeds=e.marketProceeds(s,id,shares)
+      if (!proceeds || cash>=spare || (held>=threshold && held-shares<threshold)) return
+      gain=proceeds-dividends+Math.min(spare-cash,proceeds)
+    }
+    if (gain>best) { best=gain; choice=index }
+  })
+  return choice
 }
 
 // Score only legal actions. A new sale cannot be proposed repeatedly during
@@ -188,11 +224,17 @@ function select(s,moves,e,history,trees) {
     const j=moves.findIndex(m=>m.type===recommendation?.type)
     return j<0 ? moves.findIndex(m=>m.type==='decline') : j
   }
-  const rows = features(s,moves,e,history)
+  const analysis = features(s,moves,e,history)
+  const {rows}=analysis
   let best = -Infinity, index = 0
   for (let i = 0; i < moves.length; i++) {
     const type = moves[i].type
-    if (['resign','openTrade','trade','counter'].includes(type)) continue
+    if (!rows[i] || ['resign','openTrade','trade','counter'].includes(type)) continue
+    // Do not offer away a buildable share of a color by accident.
+    if (s.route && type==='sellShares') {
+      const held=e.sharesOf(s,moves[i].id,s.actor), threshold=e.buildThreshold(s)
+      if (held>=threshold && held-moves[i].shares<threshold) continue
+    }
     if ((type==='offer'||type==='sellShares'||type==='buyShares') && (s.managed || rows[i][33])) continue
     let score = 0
     const row = rows[i]
@@ -202,6 +244,10 @@ function select(s,moves,e,history,trees) {
       score += node
     }
     if (score > best) { best = score; index = i }
+  }
+  if (moves[index].type==='end') {
+    const trade=poolTrade(s,moves,e,analysis)
+    if (trade>=0) return trade
   }
   return index
 }

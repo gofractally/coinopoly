@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BOARD, HISTORICAL_BOARD, applyAction, availableBank, boardFor, boardSlot, tileAtSlot, botAction, createGame, createIpoGame, legalActions,
-  mortgageValue, redeemCost, rent, sellValue, sharesOf, stakeCost, canIPO,
+  mortgageValue, redeemCost, rent, sellValue, sharesOf, marketShares, stakeCost, canIPO,
   auctionAsk, auctionCanBid, botAuctionBid } from '../src/engine.js'
 import { botHistory } from '../src/bot-history.js'
 
@@ -14,35 +14,46 @@ const own=(s,seat,id,extra={})=>{
   const cost=basis+level*basis/2
   s.players[seat].balance-=cost
   s.bank+=cost
-  s.tiles[id]={...s.tiles[id],owner:seat,basis,...extra}
+  const market=s.route && boardFor(s)[id].kind==='property' ? {
+    ipoPrice:basis, pool:basis+4*level*basis/10,
+    shares:s.players.map((_,i)=>i===seat?80:0),
+  } : {}
+  s.tiles[id]={...s.tiles[id],owner:seat,basis,...market,...extra}
 }
 const open=(s)=>roll(roll(roll(s,6,5),3,4),2,3)
 const start=()=>open(createGame(names,0,{openingRoll:true}))
+// Secondary IPO auctions are available only in pre-circuit signed matches.
+const historicalIPO=()=>open(createIpoGame(names,0,{openingRoll:true,historical:true}))
 const has=(s,type,id)=>legalActions(s).some(m=>m.type===type&&m.id===id)
 const invariant=s=>{
   assert.equal(s.players.reduce((sum,p)=>sum+p.balance,s.bank),1000*s.players.length)
   assert.ok(availableBank(s)>=0)
   assert.ok(s.players.every(p=>p.balance>=0))
-  for (const tile of s.tiles) {
+  for (const [id,tile] of s.tiles.entries()) {
     if (!tile.shares) continue
-    assert.equal(tile.shares.reduce((sum,value)=>sum+value,0),tile.owner<0?0:100)
-    assert.ok(!tile.mortgaged)
+    const pool=marketShares(s,id)
+    assert.ok(Number.isInteger(pool) && pool>=0 && pool<=100)
+    assert.equal(tile.shares.reduce((sum,value)=>sum+value,pool),tile.owner<0?0:100)
+    if (tile.mortgaged) {
+      assert.ok(s.route)
+      assert.equal(tile.shares[tile.owner]+pool,100)
+    }
   }
 }
 
 test('opening games enforce the complete unencumbered set for every node and the hub',()=>{
-  let s=start()
+  let s=roll(start(),4,6)
   own(s,0,1)
   assert.equal(stakeCost(s,1),0)
   assert.throws(()=>act(s,'stake',{id:1}),/unavailable/)
   own(s,0,2)
   assert.equal(stakeCost(s,1),0)
   assert.throws(()=>act(s,'stake',{id:1}),/unavailable/)
-  own(s,0,3,{shares:[99,1,0]})
+  own(s,0,3,{shares:[79,1,0]})
   assert.equal(stakeCost(s,1),0)
   assert.throws(()=>act(s,'stake',{id:1}),/unavailable/)
   assert.throws(()=>act(s,'mortgage',{id:3}),/unavailable/)
-  s.tiles[3].shares=[100,0,0]
+  s.tiles[3].shares=[80,0,0]
 
   s=act(s,'mortgage',{id:2})
   assert.equal(stakeCost(s,1),0)
@@ -55,7 +66,7 @@ test('opening games enforce the complete unencumbered set for every node and the
     assert.equal(s.tiles[1].level,level)
   }
   const shared=structuredClone(s)
-  shared.tiles[3].shares=[99,1,0]
+  shared.tiles[3].shares=[79,1,0]
   assert.throws(()=>act(shared,'stake',{id:1}),/unavailable/)
   const mortgaged=act(s,'mortgage',{id:2})
   assert.throws(()=>act(mortgaged,'stake',{id:1}),/unavailable/)
@@ -74,7 +85,29 @@ test('ordered IPO preset keeps its node investment, share rules and legacy prese
   assert.equal(current.phase,'order')
   assert.equal(current.players[0].balance,saved.players[0].balance)
   assert.equal(canIPO(current,1),false)
-  let s=open(current)
+  const waiting=open(current)
+  assert.deepEqual(legalActions(waiting),[{type:'roll'}])
+  assert.throws(()=>act(waiting,'stake',{id:1}),/unavailable/)
+  assert.throws(()=>act(waiting,'buyMarket',{id:1,shares:1}),/unavailable/)
+  assert.throws(()=>act(waiting,'openTrade'),/unavailable/)
+  assert.throws(()=>act(waiting,'trade',{to:1,give:[],take:[],giveCash:10,takeCash:11}),/Roll/)
+  const circuit=roll(waiting,4,6)
+  for (const id of [1,2,3]) {
+    assert.deepEqual(circuit.tiles[id].shares,[80,0,0])
+    assert.equal(circuit.tiles[id].level,1)
+    assert.equal(marketShares(circuit,id),20)
+    assert.equal(canIPO(circuit,id),true)
+    assert(has(circuit,'stake',id))
+  }
+  const lot=act(circuit,'ipo',{id:1,price:30,shares:25})
+  const settled=act(act(lot,'raise',{bidder:1,price:30}),'closeAuction')
+  assert.deepEqual(settled.tiles[1].shares,[55,25,0])
+  assert.equal(marketShares(settled,1),20)
+  assert.equal(settled.tiles[1].pool,circuit.tiles[1].pool)
+  assert.equal(stakeCost(settled,2),0)
+  invariant(settled)
+  invariant(circuit)
+  let s=historicalIPO()
   assert.equal(canIPO(s,1),true)
   s=act(s,'ipo',{id:1,price:30,shares:25})
   s=act(s,'raise',{bidder:1,price:30})
@@ -86,34 +119,35 @@ test('ordered IPO preset keeps its node investment, share rules and legacy prese
   invariant(s)
 })
 
-test('package offers swap enhanced shares, whole properties, nodes and cash atomically',()=>{
-  let s=start()
-  own(s,0,1,{level:2,shares:[75,25,0]})
-  own(s,0,2)
-  own(s,1,3)
-  const offer={to:1,give:[2],take:[3],giveShares:[{id:1,shares:20}],giveCash:12,takeCash:8}
-  assert.throws(()=>act(s,'trade',{...offer,giveShares:[{id:1,shares:76}]}),/listed shares/)
+test('package offers swap network shares, whole exchanges, pools, nodes and cash atomically',()=>{
+  let s=roll(start(),4,6)
+  own(s,0,1,{level:2,shares:[55,25,0]})
+  own(s,0,5)
+  own(s,1,6)
+  const offer={to:1,give:[5],take:[6],giveShares:[{id:1,shares:20}],giveCash:12,takeCash:8}
+  assert.throws(()=>act(s,'trade',{...offer,giveShares:[{id:1,shares:56}]}),/listed shares/)
   assert.throws(()=>act(s,'trade',{...offer,give:[1],takeShares:[{id:1,shares:25}]}))
   s=act(s,'trade',offer)
-  assert.equal(s.tiles[2].owner,0)
+  assert.equal(s.tiles[5].owner,0)
   assert.equal(s.actor,1)
-  s=act(s,'counter',{to:0,give:[3],take:[2],takeShares:[{id:1,shares:15}],giveCash:10,takeCash:5})
+  s=act(s,'counter',{to:0,give:[6],take:[5],takeShares:[{id:1,shares:15}],giveCash:10,takeCash:5})
   s=act(s,'accept')
-  assert.deepEqual(s.tiles[1].shares,[60,40,0])
+  assert.deepEqual(s.tiles[1].shares,[40,40,0])
+  assert.equal(marketShares(s,1),20)
   assert.equal(s.tiles[1].owner,0)
   assert.equal(s.tiles[1].level,2)
-  assert.equal(s.tiles[2].owner,1)
-  assert.equal(s.tiles[3].owner,0)
-  assert.equal(s.players[0].balance,755)
-  assert.equal(s.players[1].balance,895)
+  assert.equal(s.tiles[5].owner,1)
+  assert.equal(s.tiles[6].owner,0)
+  assert.equal(s.players[0].balance,665)
+  assert.equal(s.players[1].balance,855)
   assert.match(botHistory(s),/trade>1.*counter>0/)
   invariant(s)
 })
 
 test('new mortgages pay an advance, disable rent and preserve scheduled sale reserves',()=>{
-  let s=start()
+  let s=roll(start(),4,6)
   own(s,0,1,{level:1})
-  own(s,0,2,{shares:[100,0,0]})
+  own(s,0,2,{shares:[79,1,0]})
   const full=sellValue(s,1)
   assert.equal(full,96)
   assert.equal(mortgageValue(s,1),64)
@@ -142,7 +176,7 @@ test('new mortgages pay an advance, disable rent and preserve scheduled sale res
 test('receiver mortgages before compulsory default and forfeits only its own share units',()=>{
   let s=start()
   own(s,0,6)
-  own(s,1,1,{level:1,shares:[10,80,10]})
+  own(s,1,1,{level:1,shares:[10,60,10]})
   s.players[1].balance+=400
   s.players[2].balance-=400
   own(s,1,39,{level:5})
@@ -153,8 +187,9 @@ test('receiver mortgages before compulsory default and forfeits only its own sha
   assert.equal(s.players[0].out,'bankrupt')
   assert.equal(s.players[0].balance,0)
   assert.equal(s.tiles[6].owner,-1)
-  assert.deepEqual(s.tiles[1].shares,[0,89,11])
-  assert.equal(sharesOf(s,1,1),89)
+  assert.deepEqual(s.tiles[1].shares,[0,69,11])
+  assert.equal(sharesOf(s,1,1),69)
+  assert.equal(marketShares(s,1),20)
   assert(s.log.some(t=>t.includes('mortgaged Foundry USA')))
   assert(s.log.some(t=>t.includes('sold Foundry USA')))
   assert.equal(s.actor,1)
@@ -233,6 +268,8 @@ test('live bids are out of turn at the exact ask and only a different eligible b
   s=act(s,'closeAuction')
   assert.equal(s.tiles[9].owner,1)
   assert.equal(s.tiles[9].basis,40)
+  assert.deepEqual(s.tiles[9].shares,[0,80,0])
+  assert.equal(marketShares(s,9),20)
   assert.equal(s.players[1].balance,960)
   assert.equal(s.actor,0)
   assert.equal(s.phase,'end')
@@ -256,8 +293,8 @@ test('the final affordable live bid settles immediately when every challenger is
   invariant(s)
 })
 
-test('a departed live IPO issuer cannot issue forfeited assets or charge bidders',()=>{
-  let s=open(createIpoGame(names,0,{openingRoll:true}))
+test('a departed historical IPO issuer cannot issue forfeited assets or charge bidders',()=>{
+  let s=historicalIPO()
   s=act(s,'ipo',{id:1,price:30,shares:25})
   assert.equal(auctionCanBid(s,0),false)
   s=act(s,'raise',{bidder:2,price:30})
@@ -309,7 +346,7 @@ test('no-bid fallback skips unaffordable bank prices and never discounts an IPO'
   s=act(roll(s,1,2),'auction')
   assert.equal(auctionAsk(s),8)
   assert.equal(auctionCanBid(s,1),true)
-  let ipo=open(createIpoGame(names,0,{openingRoll:true}))
+  let ipo=historicalIPO()
   ipo=act(ipo,'ipo',{id:1,price:30,shares:25})
   const closed=act(ipo,'closeAuction')
   assert.equal(closed.auction,null)

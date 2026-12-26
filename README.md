@@ -12,11 +12,11 @@ Build a network, take it public and collect your share of the rent. Cryptopoly i
 
 **Offline play.** Install Home, open Cryptopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
 
-Select **Roll dice** to decide who plays first. The default table has three computer opponents. Play to the last player standing or opt into a fixed length of 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull or Bear.
+Select **Roll dice** to decide who plays first. Opening rolls, tiebreaks and regular turns roll automatically after seven idle seconds. Typing or clicking restarts the timer. Roll before buying, trading or building. The default table has three computer opponents. Play to the last player standing or choose 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull or Bear.
 
 Tap a portrait to read a biography. Choose from seventeen illustrated pioneers including Bytemaster, Brendan Blumer, Charles Hoskinson, Brock Pierce and Bitcoin Core contributors. The portraits and game dialogue are fictional depictions. The offline and tournament strategies run locally. You can also share models through Home for individual seats or watch a match. Replies from models require a separate opt-in. [Model details](AI.md) and [portrait references](ARTWORK.md).
 
-**Raise hand** takes the current asking price. Anyone eligible can bid on a network, exchange, mining pool or IPO. Only one bid at each price can win. A successful raise restarts the seven-second clock. Inspect the price and yield right on the card. **Trade** lets you bundle properties, shares and cash on either side of a 30-second offer. Propose a counter or ask everyone at the table. Use **Pause** to stop a local game or ask the other players to pause together.
+**Raise hand** takes the current asking price. Bid on a network IPO, exchange, mining pool or another player's ICO. A successful raise restarts the seven-second clock. Inspect the price and yield on the card. **Trade** lets you bundle assets, shares and cash on either side of a 30-second offer. Propose a counter or ask everyone at the table. Use **Pause** to stop a local game or ask the other players to pause together.
 
 | What you want to do | Control |
 | --- | --- |
@@ -33,26 +33,27 @@ Use **Game settings** to adjust sound and animation speed or enable quick comput
 
 Each standard seat starts with 1,000 game credits. The ◈ symbols on the board and in **Portfolio** show credits. The token ante sets the size of the settlement pot separately. Both are simulated in the standalone edition. At the end of a fixed-length game, the bank buys back all holdings and splits public networks’ proceeds among their shareholders. The highest cash balance wins. An early exit settles signed cash balances as they stand. Sell holdings or release stakes first to include their value.
 
-### Try an IPO on your first turn
+### Buy a network or invest in a rival
 
-1. Choose **New game → Solo**. Under **Starting position**, select **IPO practice · light-blue set built**, then **Start game**. You own BitShares, Hive and EOS with one node each. Their purchase and node costs leave you 595 credits.
-2. Roll for order. On your first turn select **Start IPO** and choose Hive. For example, offer 25 shares at an opening bid of 27 credits for the whole lot. Select **Open auction**. The computer players decide whether to bid.
-3. If the lot sells, you receive the winning bid and keep 75 of the 100 shares. Open **Shares → Hive** to see the split. While you operate the full set in the first round, Hive earns 117 in rent per visit. With 75 shares you receive 88 and the buyer receives 29.
-4. Use **Buy shares** to propose a buyback or **Sell shares** to offer another lot. The recipient can accept or decline. A network issues shares only once. If nobody bids at the IPO, it stays private and you can try again on your next turn.
+The first bank sale of a network is its **IPO**. A direct purchase or winning auction bid gives the buyer 80 of the 100 shares. The other 20 enter an automated market with a quarter of the price paid. **Portfolio** and **Shares** show ownership pies and an 80% indicator. Each player receives rent in proportion to their holdings. Dividends on unsold shares go to the bank outside the trading pool.
 
-The preset is for solo practice. In a standard game, operate a complete color set and build at least one node on each to unlock an IPO. You can auction 1–99% of one eligible network per turn. The issuer operates the network while holding at least one share. If the operator sells out, control passes to the largest remaining holder. Rent and final sale proceeds follow the shares.
+1. Choose **New game → Solo → Shares practice**. Start with 80 shares each of BitShares, Hive and EOS, one node on each and 595 credits left.
+2. Roll for order, then roll to move. Select Hive to review the pool. Use `/market Hive 4` to quote a purchase or `/cashout Hive 4` to quote a sale. Large orders move the price, so check the total before confirming.
+3. Try `/ico Hive 20 50` to auction 20 of your existing shares for at least 50 credits total. The winner pays you. The operator may try one ICO per turn for any lot up to their entire holding, even after selling shares into the pool. No complete set or nodes are required.
+
+Operating a network and qualifying to build are separate. An operator who drops below 80 stays in control until someone else reaches 80 or the operator sells out. Then the largest remaining player holding takes over.
 
 ### Build nodes and a Validator hub
 
-**Own a complete pair or trio outright before building.** Open a network in **Portfolio** and choose **Stake node**. Each of the first four stakes costs half the list price and adds 75% of base rent. A fifth stake at the same cost converts four nodes into a **Validator hub**, adding another 175% of base rent. Selling one share blocks new construction across that color until you own the entire set again. You can still unstake, sell to the bank or trade any individual network you own outright.
+Hold at least 80 shares in every network of an unmortgaged pair or trio to build. Each of the first four stakes costs half the list price and adds 75% of base rent. The fifth converts the nodes into a **Validator hub**, adding another 175% of base rent.
 
-**Unstake** returns 80% of the most recent stake. On Hive, each stake costs 45 credits and releases 36. Existing stakes transfer with ownership. The bank reserves the full principal until release. If you run short on a payment, only assets you own outright can be sold automatically. These decisions use game credits and never request a wallet transfer.
+Each stake adds 20% of its cost to the network’s pool. **Unstake** returns 80% and leaves the pool contribution in place. On Hive, a 45-credit stake adds nine to the pool and releases 36 on unstaking. See [the worked example](RULES.md#ipo-market-and-ico) for the effect on a four-share trade. To mortgage or sell a network to the bank, hold at least 80 shares with no other player invested. These actions use game credits only.
 
 ## Players and shares
 
 Each verified seat pairs a public Profiles picture with its board piece. A missing picture uses the Psibase robot for that account, generated locally. Manual and LAN names do not trigger a profile lookup. The original signed seat numbering and pieces stay stable when turn order changes.
 
-A completed share trade lights the property green for the buyer and red for the seller. Other seats see the side that initiated the trade. The tile, Shares tab and ownership panel show the last price per share in credits. A package without a separate share price leaves that quote unchanged.
+A completed share trade lights the property green for the buyer and red for the seller. The pool's spot price is the current cash reserve divided by its share inventory. Trades and stake contributions change the quote. Older pre-circuit saves retain their original ownership, IPO and trading rules.
 
 ## Prices and market caps
 
@@ -75,7 +76,7 @@ Operating every network of a color doubles base rent. The featured color rotates
 
 Mt. Gox, Kraken, Bullish and Coinbase collect fees according to how many exchanges their owner operates. Foundry USA and AntPool collect a multiple of the dice total. These [exchanges](https://www.coingecko.com/en/exchanges) and [mining pools](https://hashrateindex.com/hashrate/pools) are separate from the color sets. Their in-game prices and fees are fictional.
 
-Pass or land on **Block Reward** to mine a block worth up to 45 credits from the bank surplus. **The Moon** is a safe stop opposite Block Reward. **SEC** sends you to **Cold Storage**. Pay 25 to leave or roll an even total to move.
+Pass or land on **Block Reward** to mine a block worth up to 45 credits from the bank surplus. **The Moon** is a safe stop opposite Block Reward. **SEC** sends you to **Cold Storage**. Roll an even total to move immediately. An odd total releases you after missing that move.
 
 The three **Chance** spaces (7, 22 and 36) share a ten-card deck. **Lose Keys** sends you directly to Cold Storage. **Community** (2, 17 and 33) has its own nine cards. Draw **Rocket to the Moon** and fly directly to The Moon without another Block Reward. **Block Found** pays up to 50 credits, with the other players covering any bank shortfall from their cash. [See both decks and the history behind all 19 cards](HISTORY.md).
 

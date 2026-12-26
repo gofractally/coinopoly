@@ -110,6 +110,7 @@ const CIRCUIT_GROUPS = Object.freeze(circuitSets.map(([name,color,,ids]) =>
 const ranked = circuitSets.flatMap(([,,,ids])=>ids).sort((a,b)=>BOARD[b].cap-BOARD[a].cap)
 const CIRCUIT_BOARD = Object.freeze(BOARD.map(t => {
   const id = t.id
+  if (t.kind==='jail') return Object.freeze({...t,description:'Safe to visit. When locked, roll even to move. An odd total costs this turn.'})
   if (id===12) return Object.freeze({id,kind:'tax',name:'Income Tax Due',symbol:'',percent:10,cap:100,
     description:'Pay 10% of your cash to the bank, rounded up to a maximum of 100 credits.'})
   if (id===23) return Object.freeze({id,kind:'tax',name:'Gas Fee',symbol:'',fee:75,
@@ -180,15 +181,17 @@ export function createIpoGame(names, maxRounds, options) {
   for (const t of set) {
     deposit(s,0,t.price)
     s.tiles[t.id] = { ...empty(), owner:0, basis:t.price }
+    issue(s,t.id,0,t.price)
   }
   for (const t of set) {
     const cost = stakeCost(s,t.id)
     requireRule(cost > 0, 'The practice set must be complete before staking.')
     deposit(s,0,cost)
     s.tiles[t.id].level = 1
+    if (s.tiles[t.id].pool) s.tiles[t.id].pool += 4*(cost - stakeRefund(s,t.id))
   }
   note(s,s.players[0].name + ' paid ' + s.bank + ' for BitShares, Hive and EOS with one node each. ' +
-    (s.order ? 'Open an IPO on your turn after choosing turn order.' : 'Choose a network to open an IPO.'))
+    (s.route ? 'Trade the remaining shares on each market.' : s.order ? 'Open an IPO on your turn after choosing turn order.' : 'Choose a network to open an IPO.'))
   return s
 }
 
@@ -236,14 +239,65 @@ function stakeUnit(s,id) {
 function stakeRefund(s,id) {
   return Math.floor(8 * stakeUnit(s,id) / 10)
 }
-// Construction depends on outright ownership, even when the operator still
-// collects a set bonus. Re-evaluate on every upgrade, including the hub.
+// Only the colored networks on the eight-set board have a two-way market.
+// Cash in a pool is an earmarked part of the bank. Quarter-credit units
+// represent an odd winning bid divided by four exactly. No floating point
+// price enters a signed action. Quotes round once, against the trader.
+export const buildThreshold = s => s.route ? 80 : 100
+export const poolCash = (s,id) => (s.tiles[id]?.pool ?? 0)/4
+export function marketShares(s,id) {
+  const tile=s.tiles[id]
+  return tile?.pool ? 100-tile.shares.reduce((a,b)=>a+b,0) : 0
+}
+export function marketUnit(s,id) {
+  const shares=marketShares(s,id)
+  return shares ? poolCash(s,id)/shares : 0
+}
+export function marketCost(s,id,quantity) {
+  const n=marketShares(s,id)
+  if (!Number.isInteger(quantity) || quantity<1 || quantity>=n) return 0
+  return Math.ceil(s.tiles[id].pool*quantity/(4*(n-quantity)))
+}
+export function marketProceeds(s,id,quantity) {
+  const n=marketShares(s,id)
+  if (!n || !Number.isInteger(quantity) || quantity<1 || quantity+n>=100) return 0
+  return Math.floor(s.tiles[id].pool*quantity/(4*(n+quantity)))
+}
+function issue(s,id,owner,price) {
+  const tile=s.tiles[id]
+  if (!s.route || boardFor(s)[id].kind!=='property') return
+  tile.shares=s.players.map((_,i)=>i===owner ? 80 : 0)
+  tile.ipoPrice=price
+  tile.pool=price
+}
+function selectOperator(t) {
+  if (!t.shares) return
+  const largest=t.shares.indexOf(Math.max(...t.shares))
+  if (!t.shares[t.owner] || (t.pool && t.shares[largest]>=80)) t.owner=largest
+}
+function soleHolder(s,id,seat) {
+  const held=sharesOf(s,id,seat)
+  return held>=buildThreshold(s) && held+marketShares(s,id)===100
+}
+function exchangeMarket(s,id,quantity,buy) {
+  const tile=s.tiles[id]
+  const amount=buy ? marketCost(s,id,quantity) : -marketProceeds(s,id,quantity)
+  deposit(s,s.actor,amount)
+  tile.pool+=amount*4
+  tile.shares[s.actor]+=buy ? quantity : -quantity
+  selectOperator(tile)
+  s.managed++
+  note(s,s.players[s.actor].name+(buy?' bought ':' sold ')+quantity+' '+logName(s,id)+
+    (quantity===1?' share':' shares')+' on the market for '+Math.abs(amount)+'.')
+}
+
+// Keep operating rights distinct from eligibility to add the next node.
 export function ownedInSet(s, id, seat = s.actor) {
   const BOARD = boardFor(s)
   const place = BOARD[id]
   if (place?.kind !== 'property') return []
   return BOARD.filter(t => t.group === place.group && s.tiles[t.id].owner === seat && !s.tiles[t.id].mortgaged &&
-    sharesOf(s,t.id,seat) === 100)
+    sharesOf(s,t.id,seat) >= buildThreshold(s))
 }
 export function stakeCost(s, id, seat = s.actor) {
   const t = s.tiles[id]
@@ -252,7 +306,7 @@ export function stakeCost(s, id, seat = s.actor) {
 }
 export function unstakeValue(s, id) {
   const t = s.tiles[id]
-  return t && !t.mortgaged && t.level > 0 && sharesOf(s, id, t.owner) === 100 ? stakeRefund(s,id) : 0
+  return t && !t.mortgaged && t.level > 0 && sharesOf(s, id, t.owner) >= buildThreshold(s) ? stakeRefund(s,id) : 0
 }
 export function totalStaked(s, id) {
   return (s.tiles[id]?.level || 0) * stakeUnit(s,id)
@@ -265,7 +319,7 @@ function unencumberedValue(s, id) {
 
 export function mortgageValue(s, id) {
   const tile = s.tiles[id]
-  return s.order && tile && !tile.shares ? Math.floor(2 * unencumberedValue(s,id) / 3) : 0
+  return s.order && tile && (!tile.shares || (tile.pool && soleHolder(s,id,tile.owner))) ? Math.floor(2 * unencumberedValue(s,id) / 3) : 0
 }
 export function redeemCost(s, id) {
   return Math.ceil(11 * mortgageValue(s,id) / 10)
@@ -296,12 +350,19 @@ function proportional(weights, amount) {
 export function splitShares(s, id, amount) {
   requireRule(Number.isSafeInteger(amount) && amount >= 0 && Number.isSafeInteger(amount * 100),
     'Dividends require whole game credits.')
-  return proportional(s.players.map((_,seat) => sharesOf(s, id, seat)), amount)
+  const weights=s.players.map((_,seat)=>sharesOf(s,id,seat))
+  return proportional([...weights,marketShares(s,id)],amount).slice(0,weights.length)
 }
 
 export function canIPO(s, id, seat = s.actor) {
   const BOARD = boardFor(s)
   const place = BOARD[id]
+  // The initial sale funds the market. Subsequent ICOs auction existing
+  // shares from the operator, without changing the cash or inventory in it.
+  if (s.route) return Boolean(place?.kind==='property' && s.tiles[id].pool &&
+    !s.tiles[id].mortgaged && s.tiles[id].owner===seat && seat===s.actor &&
+    sharesOf(s,id,seat)>0 && !s.ipoUsed && s.managed<MANAGEMENT_LIMIT &&
+    ['buy','end'].includes(s.phase))
   return place?.kind === 'property' && s.tiles[id].owner === seat && seat === s.actor &&
     !s.tiles[id].shares && !s.ipoUsed && s.managed < MANAGEMENT_LIMIT &&
     ['roll','buy','end'].includes(s.phase) && BOARD.every(t => t.group !== place.group ||
@@ -310,6 +371,14 @@ export function canIPO(s, id, seat = s.actor) {
 
 export function availableBank(s) {
   return s.bank - s.tiles.reduce((sum, t, id) => {
+    if (t.pool) {
+      // Ring-fence the live pool and the refundable stake principal. Only
+      // the bank's original surplus can fund events. A mortgage is already
+      // paid out and freezes the pool until redemption.
+      const base = Math.max(0,Math.floor(8*t.basis/10)-Math.ceil(t.ipoPrice/4))
+      return sum + base + Math.ceil(poolCash(s,id)) + t.level*stakeRefund(s,id) -
+        (t.mortgaged ? mortgageValue(s,id) : 0)
+    }
     const pendingFee = totalStaked(s,id) - t.level * stakeRefund(s,id)
     return sum + sellValue(s, id) + pendingFee
   }, 0)
@@ -350,7 +419,8 @@ function lotQuote(s, id, shares) {
 }
 
 const packageDeals = s => Boolean(s.order) || s.maxRounds === 0
-export const canOpenTrade = s => packageDeals(s) && s.actor === s.turn &&
+export const awaitingRoll = s => Boolean(s.route) && (s.phase==='roll' || s.phase==='order')
+export const canOpenTrade = s => packageDeals(s) && !awaitingRoll(s) && s.actor === s.turn &&
   ['roll','buy','end'].includes(s.phase) && s.managed < MANAGEMENT_LIMIT
 
 function suggestedCounter(s) {
@@ -440,7 +510,7 @@ export function legalActions(s) {
   const player = s.players[actor]
   const out = []
   if (phase === 'over') return out
-  if (phase === 'order') return [{type:'roll'}]
+  if (phase === 'order' || awaitingRoll(s)) return [{type:'roll'}]
   if (phase === 'offer') {
     if (s.offer.type === 'request') {
       const counter = suggestedCounter(s)
@@ -478,7 +548,7 @@ export function legalActions(s) {
     if (tile.owner < 0) return
     const held = sharesOf(s,id,actor)
     if (tile.owner === actor) {
-      if (held === 100) out.push({ type: 'sell', id })
+      if (soleHolder(s,id,actor)) out.push({ type: 'sell', id })
       if (tile.mortgaged) {
         if (redeemCost(s,id) <= cash) out.push({type:'redeem',id})
         return
@@ -487,7 +557,22 @@ export function legalActions(s) {
       const cost = stakeCost(s, id)
       if (cost && cost <= cash) out.push({ type: 'stake', id })
       if (unstakeValue(s, id)) out.push({ type: 'unstake', id })
-      if (canIPO(s,id,actor)) out.push({type:'ipo',id,shares:25,price:lotQuote(s,id,25)})
+      if (canIPO(s,id,actor)) {
+        const shares=Math.min(25,held)
+        const price=s.route ? marketProceeds(s,id,shares)+1 : lotQuote(s,id,shares)
+        out.push({type:'ipo',id,shares,price})
+      }
+    }
+    if (tile.mortgaged) return
+    if (tile.pool) {
+      const cost=marketCost(s,id,1)
+      if (cost && cost<=cash) out.push({type:'buyMarket',id,shares:1})
+      const max=Math.min(held,99-marketShares(s,id))
+      if (marketProceeds(s,id,max)) {
+        let shares=1
+        while (shares<max && !marketProceeds(s,id,shares)) shares++
+        out.push({type:'sellMarket',id,shares})
+      }
     }
     if (!held && !tile.shares) return
     s.players.forEach((other, to) => {
@@ -524,6 +609,9 @@ function validateAction(s, action, previewDeal = false) {
   }
   if (['trade','counter','settleTrade'].includes(action.type)) {
     const direct = action.type === 'settleTrade'
+    // Nonbinding quotes can arrive from waiting seats. Never allow a trade
+    // to settle (including from a previously issued quote) ahead of the roll.
+    requireRule(!awaitingRoll(s) || (direct && previewDeal), 'Roll the dice before trading.')
     const keys = ['type','to','give','take','giveCash','takeCash']
     if (direct) {
       keys.push('from','id','parent','issuedAt')
@@ -584,9 +672,16 @@ function validateAction(s, action, previewDeal = false) {
     const d = action.dice
     requireRule(Array.isArray(d) && d.length === 2 &&
       [d[0], d[1]].every(v => Number.isInteger(v) && v >= 1 && v <= 6), 'Expected two six-sided dice.')
+  } else if (action.type === 'buyMarket') {
+    const cost=marketCost(s,action.id,action.shares)
+    requireRule(cost>0 && cost<=canSpend(s,s.actor),'Invalid market purchase or insufficient credits.')
+  } else if (action.type === 'sellMarket') {
+    requireRule(action.shares<=sharesOf(s,action.id,s.actor) && marketProceeds(s,action.id,action.shares)>0,
+      'Invalid market sale or insufficient shares.')
   } else if (action.type === 'ipo') {
-    requireRule(Number.isSafeInteger(action.shares) && action.shares >= 1 && action.shares < 100,
-      'Offer 1 to 99 shares at IPO.')
+    const max=s.route ? sharesOf(s,action.id,s.actor) : 99
+    requireRule(Number.isSafeInteger(action.shares) && action.shares >= 1 && action.shares <= max,
+      s.route ? 'Offer only shares you hold at ICO.' : 'Offer 1 to 99 shares at IPO.')
     requireRule(Number.isSafeInteger(action.price) && action.price > 0 &&
       action.price <= s.players.length * STARTING_CREDITS, 'Choose a positive opening price within the game supply.')
   } else if (['offer','buyShares','sellShares'].includes(action.type)) {
@@ -632,15 +727,16 @@ function bonus(s, seat, requested) {
 function sell(s, id, silent = false) {
   const {owner} = s.tiles[id]
   const value = sellValue(s, id)
-  splitShares(s,id,value).forEach((amount,i) => deposit(s,i,-amount))
+  const payouts=splitShares(s,id,value)
+  payouts.forEach((amount,i) => deposit(s,i,-amount))
   returnToBank(s,id)
-  if (!silent) note(s, s.players[owner].name + ' sold ' + logName(s,id) + ' for ' + value + '.')
+  if (!silent) note(s, s.players[owner].name + ' sold ' + logName(s,id) + ' for ' + payouts[owner] + '.')
 }
 
 function returnToBank(s,id) {
   const listed = s.tiles[id].shares
   s.tiles[id] = empty()
-  if (listed) s.tiles[id].shares = s.players.map(() => 0)
+  if (listed && !s.route) s.tiles[id].shares = s.players.map(() => 0)
 }
 
 function mortgage(s,id) {
@@ -670,12 +766,15 @@ function raiseCash(s, seat, due) {
 
 function findFunding(s,seat,due,value) {
   const debt = due - s.players[seat].balance
-  let best = -1
+  let best = -1, previous=0
   for (let id = 0; id < s.tiles.length; id++) {
-    if (sharesOf(s,id,seat) !== 100) continue
-    const amount = value(s,id)
-    const previous = best === -1 ? 0 : value(s,best)
-    if (previous < debt ? amount > previous : amount >= debt && amount < previous) best = id
+    if (!soleHolder(s,id,seat)) continue
+    const gross = value(s,id)
+    const amount = value===sellValue && s.tiles[id].pool ? splitShares(s,id,gross)[seat] : gross
+    if (previous < debt ? amount > previous : amount >= debt && amount < previous) {
+      best=id
+      previous=amount
+    }
   }
   return best
 }
@@ -687,15 +786,24 @@ function collectRent(s,id) {
   const gross = rent(s,id)
   const dividends = splitShares(s,id,gross)
   const net = gross - dividends[visitor]
+  // A forced sale may close this very pool. Fix all dividend weights first.
+  const weights=[...s.players.map((_,i)=>i===visitor ? 0 : sharesOf(s,id,i)),marketShares(s,id)]
   raiseCash(s,visitor,net)
-  const paid = Math.min(net,s.players[visitor].balance)
+  const bank = gross-dividends.reduce((a,b)=>a+b,0)
   dividends[visitor] = 0
-  const amounts = paid === net ? dividends : proportional(
-    s.players.map((_,i) => i===visitor ? 0 : sharesOf(s,id,i)),paid)
+  let paid = Math.min(net,s.players[visitor].balance)
+  const amounts = paid === net ? [...dividends,bank] : proportional(weights,paid)
+  let bankPaid=amounts.pop()
+  if (bankPaid>canSpend(s,visitor)) {
+    paid-=bankPaid-canSpend(s,visitor)
+    bankPaid=canSpend(s,visitor)
+  }
+  s.bank+=bankPaid
   s.players[visitor].balance -= paid
   amounts.forEach((amount,i) => { s.players[i].balance += amount })
   if (s.maxRounds === 0 && paid < net) retire(s,visitor,'bankrupt')
   const recipients = amounts.map((v,i) => v ? s.players[i].name + ' +' + v : '').filter(Boolean)
+  if (bankPaid) recipients.push('Bank +'+bankPaid)
   note(s, s.players[visitor].name + ' paid ' + paid + ' rent on ' + logName(s,id) +
     (recipients.length ? ' · ' + recipients.join(', ') : '') + '.')
 }
@@ -726,7 +834,8 @@ function acquire(s, id, owner, amount) {
   deposit(s, owner, amount)
   const shares = s.tiles[id].shares && s.players.map((_,i) => i===owner ? 100 : 0)
   s.tiles[id] = { ...empty(), owner, shares, basis: Math.min(amount, boardFor(s)[id].price) }
-  note(s, s.players[owner].name + ' bought ' + logName(s,id) + ' for ' + amount + '.')
+  issue(s,id,owner,amount)
+  note(s, s.players[owner].name + (s.tiles[id].pool?' bought 80 shares of ':' bought ') + logName(s,id) + ' for ' + amount + '.')
   s.actor = s.turn
   s.phase = 'end'
 }
@@ -736,7 +845,7 @@ function transfer(s,id,seller,buyer,shares=100) {
   if (t.shares) {
     t.shares[seller] -= shares
     t.shares[buyer] += shares
-    if (!t.shares[t.owner]) t.owner=t.shares.indexOf(Math.max(...t.shares))
+    selectOperator(t)
   } else t.owner=buyer
 }
 
@@ -821,11 +930,11 @@ function settleAuction(s) {
   s.actor = s.turn
   s.phase = a.returnPhase
   if (a.kind === 'ipo' && s.players[a.seller].out) {
-    note(s, logName(s,a.id) + ' IPO closed after the issuer left.')
+    note(s, logName(s,a.id) + (s.route?' ICO':' IPO') + ' closed after the issuer left.')
   } else if (a.bidder < 0) {
     note(s, logName(s,a.id) + ' received no bids.')
   } else if (a.kind === 'ipo') {
-    s.tiles[a.id].shares = s.players.map((_,i) => i===a.seller ? 100 : 0)
+    if (!s.route) s.tiles[a.id].shares = s.players.map((_,i) => i===a.seller ? 100 : 0)
     trade(s,a.id,a.seller,a.bidder,a.shares,a.bid)
   } else acquire(s, a.id, a.bidder, a.bid)
 }
@@ -987,13 +1096,19 @@ function roll(s, dice) {
 function retire(s, seat, reason) {
   const p = s.players[seat]
   p.out = reason
+  if (s.route && s.auction?.bidder===seat) {
+    // A retiring high bidder can no longer pay for the property.
+    s.auction.bidder=-1
+    s.auction.bid=0
+  }
   for (let id = 0; id < s.tiles.length; id++) {
     const t = s.tiles[id]
-    if (sharesOf(s,id,seat) === 100) returnToBank(s,id)
+    const circulating=100-marketShares(s,id)
+    if (sharesOf(s,id,seat) === circulating) returnToBank(s,id)
     else if (t.shares?.[seat]) {
       t.shares[seat] = 0
-      t.shares = proportional(t.shares,100)
-      if (t.owner === seat) t.owner = t.shares.indexOf(Math.max(...t.shares))
+      t.shares = proportional(t.shares,circulating)
+      selectOperator(t)
     }
   }
   deposit(s, seat, p.balance)
@@ -1104,7 +1219,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       s.auction = { kind:'ipo', id, seller: actor, shares: action.shares, price: action.price,
         bids:0, bid:0, bidder:-1, passed:[], returnPhase:s.phase }
       s.phase = 'auction'
-      note(s, player.name + ' opened an IPO for ' + action.shares + '% of ' + tiles[id].name + '.')
+      note(s, player.name + (s.route?' opened an ICO for ':' opened an IPO for ') + action.shares + '% of ' + tiles[id].name + '.')
       beginAuction(s)
       break
     case 'auction':
@@ -1151,10 +1266,15 @@ export function applyAction(state, action, logBoard = BOARD) {
       s.tiles[id].mortgaged = false
       note(s,player.name + ' redeemed ' + logName(s,id) + ' for ' + redeemCost(s,id) + '.')
       break
+    case 'buyMarket':
+    case 'sellMarket':
+      exchangeMarket(s,id,action.shares,action.type==='buyMarket')
+      break
     case 'stake': {
       const amount = stakeCost(s, id)
       s.managed++
       deposit(s, actor, amount)
+      if (s.tiles[id].pool) s.tiles[id].pool+=4*(amount-stakeRefund(s,id))
       s.tiles[id].level++
       note(s, player.name + ' staked ' + amount + ' on ' + tiles[id].name +
         (s.tiles[id].level === 5 ? ' to form a Validator hub.' : ' for node ' + s.tiles[id].level + '.'))
@@ -1264,7 +1384,7 @@ function ownershipIncome(s, id) {
     if (t.kind !== BOARD[id].kind || t.group !== BOARD[id].group || after.tiles[t.id].owner !== s.actor) continue
     // Value a future visitor's roll at its mean, independent of the previous roll.
     const gain = rent(after, t.id, 7) - (t.id === id ? 0 : rent(s, t.id, 7))
-    const stake = t.id === id ? 100 : sharesOf(s,t.id,s.actor)
+    const stake = t.id === id ? (t.kind==='property'?buildThreshold(s):100) : sharesOf(s,t.id,s.actor)
     income += expectedVisits(s, t.id) * gain * stake / 100
   }
   return income
@@ -1336,7 +1456,8 @@ export function botAction(s) {
   if (s.phase === 'buy') {
     const id = s.players[s.actor].position, price = BOARD[id].price
     const future = optimism * ownershipIncome(s, id)
-    const net = future - (price - Math.floor(price * 0.8))
+    const stake = BOARD[id].kind==='property' ? buildThreshold(s) : 100
+    const net = future - (price - Math.floor(price * .8 * stake/100))
     if (get('buy') && price <= budget && net >= 0) return get('buy')
     // Only release an existing stake if it funds the purchase and the new
     // network is expected to earn more than the rent that would be lost.
@@ -1359,10 +1480,31 @@ export function botAction(s) {
     if (get('bail') && budget >= 200 && (s.maxRounds === 0 || s.round + 1 < s.maxRounds)) return get('bail')
     return get('roll')
   }
+  // One market decision per turn. Include the actual lot cost, not just
+  // the spot price. Keep the 80 shares needed for a future upgrade.
+  if (s.route && !s.managed) {
+    let best, gain=0
+    for (const a of actions) {
+      const id=a.id
+      if (a.type==='sellMarket' && cash<spare) {
+        const keep=s.tiles[id].owner===s.actor ? 80 : 0
+        const count=Math.min(6,sharesOf(s,id,s.actor)-keep)
+        if (marketProceeds(s,id,count)>0) return {...a,shares:count}
+      }
+      if (a.type!=='buyMarket') continue
+      for (let shares=1;shares<=Math.min(5,marketShares(s,id)-1);shares++) {
+        const cost=marketCost(s,id,shares)
+        if (cost>budget) break
+        const profit=valueOf(id,shares)-cost
+        if (profit>gain) { best={...a,shares}; gain=profit }
+      }
+    }
+    if (best) return best
+  }
   // One unsolicited proposal at most. Seek capital from a completed set,
   // then consider selling a minority lot or buying back control.
   const ipo = get('ipo')
-  if (ipo && (cash < 300 || s.round + 2 < s.maxRounds)) return ipo
+  if (ipo && (s.route ? !s.managed && cash<spare && ipo.price>1 : cash < 300 || s.round + 2 < s.maxRounds)) return ipo
   if (s.managed === 0 && (s.maxRounds === 0 || s.round < s.maxRounds)) {
     if (cash < spare) {
       for (const a of actions) {
@@ -1378,7 +1520,7 @@ export function botAction(s) {
       }
     }
   }
-  // Only a seat that owns the entire set can invest in a new node or hub.
+  // Upgrading benefits other investors as well as the operator.
   let best = get('end')
   let bestGain = 0
   for (const a of actions) {
@@ -1386,7 +1528,7 @@ export function botAction(s) {
     if (a.type !== 'stake' || stakeCost(s, a.id) > budget) continue
     const extra = s.tiles[a.id].level === 4 ? 1.75 : .75
     const revenue = optimism * expectedVisits(s,a.id) * BOARD[a.id].rent * extra
-    const gain = revenue + stakeRefund(s,a.id) - stakeCost(s,a.id)
+    const gain = revenue * sharesOf(s,a.id,s.actor)/100 + stakeRefund(s,a.id) - stakeCost(s,a.id)
     if (gain > bestGain) {
       best = a
       bestGain = gain

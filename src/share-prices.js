@@ -1,7 +1,11 @@
 // Rebuild this display index during play and replay. Prices never enter
 // the signed game state, valuation rules, payouts or model transcript.
 const tape = new WeakMap()
-export const lastPrice = (state,id) => state.tiles[id].shares ? tape.get(state)?.prices[id] : undefined
+export function lastPrice(state,id) {
+  const t=state.tiles[id]
+  if (t.pool) return t.pool/(4*(100-t.shares.reduce((sum,x)=>sum+x,0)))
+  return t.shares ? tape.get(state)?.prices[id] : undefined
+}
 export const fills = state => tape.get(state)?.fills ?? []
 export const priceText = price => price.toFixed(2)
 export function copyPrices(source, view) {
@@ -19,11 +23,15 @@ export function recordPrices(before, action, state) {
     trades.push({ id, shares, buyer, seller, price, initiator })
   }
   const auction = before.auction
-  if (auction?.kind === 'ipo' && !state.auction && state.tiles[auction.id].shares) {
+  if (action.type==='buyMarket' || action.type==='sellMarket') {
+    const buy=action.type==='buyMarket', seat=before.actor
+    transfer(action.id,action.shares,buy?-1:seat,buy?seat:-1,Math.abs(state.bank-before.bank),seat)
+  } else if (auction?.kind === 'ipo' && !state.auction && state.tiles[auction.id].shares) {
     // The final raise can close an auction. Read the completed settlement
     // instead of the previous high bid.
     const { id, seller, shares } = auction
-    const buyer = state.tiles[id].shares.findIndex((n,i) => i !== seller && n > 0)
+    const buyer = state.tiles[id].shares.findIndex((n,i) =>
+      i !== seller && n > (before.tiles[id].shares?.[i] ?? 0))
     if (buyer >= 0) transfer(id, shares, seller, buyer,
       before.players[buyer].balance - state.players[buyer].balance, buyer)
   } else if (action.type === 'accept' || action.type === 'settleTrade') {

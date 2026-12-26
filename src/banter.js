@@ -1,6 +1,7 @@
 import { founders } from './founders.js'
 import { boardFor, setsFor, groupSize, feeDue, boardSlot, tileAtSlot,
-  isAsset, minBid, rent, sharesOf, splitShares, mortgageValue, redeemCost } from './engine.js'
+  isAsset, minBid, rent, sharesOf, splitShares, mortgageValue, redeemCost,
+  buildThreshold, marketShares, marketUnit, marketCost, marketProceeds } from './engine.js'
 
 // These are fictional table personalities. Lines describe the game and never
 // quote, speak for, or make claims about the people who inspired the seats.
@@ -153,13 +154,14 @@ function topicOf(text) {
   if (/\b(signals?|chance (?:cards?|decks?)|community(?: chest| cards?| decks?)?|rocket to the moon|fly to the moon|lose keys|lost keys)\b/.test(text) || /^chance[?!]*$/.test(text)) return 'signal'
   if (/\b(jail|cold storage|bail|slashed|slashing|sec space|exchange freeze|locked|unlock)\b/.test(text)) return 'jail'
   if (/\b(mortgag(?:e|ed|es|ing)|redeem|redemption)\b/.test(text)) return 'mortgage'
-  if (/\b(ipo|list(?:ing)? (?:a |my |the )?network|go public|public listing|dividends?)\b/.test(text)) return 'ipo'
+  if (/\b(ico|ipo|list(?:ing)? (?:a |my |the )?network|go public|public listing|dividends?)\b/.test(text)) return 'ipo'
   if (/\b(trade|trading|deal|counter(?:offer)?|swap|offer(?:s|ed)?|accept|declin(?:e|ed))\b/.test(text)) return 'trade'
   if (/\b(auction|bid(?:s|ding)?|outbid|opening bid|minimum bid)\b/.test(text)) return 'auction'
   if (/\b(tax(?:es)?|gas(?: fees?)?)\b/.test(text)) return 'tax'
   if (/\b(what|where|which)\b.*\b(ahead|next space|spaces? away|squares? away)\b/.test(text)) return 'route'
-  if (/\b(stake|staking|unstake|nodes?|hubs?|sets?|groups?|pair|trio|featured colou?r)\b/.test(text)) return 'stake'
+  if (/\b(stake|staking|unstake|build(?:ing)?|nodes?|hubs?|sets?|groups?|pair|trio|featured colou?r)\b/.test(text)) return 'stake'
   if (/\b(rent|fees?|owe|pay for landing)\b/.test(text)) return 'rent'
+  if (/\b(shares?|stock market|bank market|amm|liquidity pool|spot price)\b/.test(text)) return 'market'
   if (/\b(dice|roll(?:s|ed|ing)?|doubles?|odds|whose turn|my turn|who goes next)\b/.test(text)) return 'roll'
   if (/\b(buy|purchase|cost|own|price|property|network)\b/.test(text)) return 'asset'
   if (/\b(ouch|rough|unlucky|bad luck|rip|oh no|that hurt)\b/.test(text)) return 'unlucky'
@@ -172,7 +174,8 @@ function auctionLines(state) {
   const a = state.auction
   const place = boardFor(state)[a?.id]
   if (place) {
-    const description = a.kind === 'ipo' ? `the ${a.shares}% lot in ${place.name}` : place.name
+    const description = a.kind === 'ipo' ? `the ${a.shares}% lot in ${place.name}`
+      : state.route && place.kind==='property' ? `80 shares of ${place.name}` : place.name
     const minimum = minBid(state)
     if (a.live) return a.bidder >= 0
       ? [`The high bid for ${description} is ${a.bid} credits. Raise to ${minimum} before the seven-second clock runs out.`,
@@ -189,6 +192,29 @@ function auctionLines(state) {
     'The auction closes after seven seconds with no new bid, or sooner if nobody can raise.']
   return ['A bank auction starts at half the list price. After that, each raise is at least 10% or 5 credits, whichever is higher.',
     'There’s no auction open right now. When one starts, you can bid or pass even if it’s someone else’s turn.']
+}
+
+function marketLines(state, place, human, text) {
+  if (!state.route) return ['This table uses player IPOs. Once a network is listed, trade shares with another player.']
+  if (isAsset(place) && place.kind !== 'property') return [`${place.name} is sold as a whole. Only colored networks have shares.`]
+  const opening='The first purchase or winning bid is the IPO. The buyer gets 80 shares and the other 20 start a trading pool.'
+  if (/\b(amm|liquidity pool)\b/.test(text)) return ['Each network has a pool of shares and credits. Buying pushes the price up and selling lowers it. The pool keeps 20% of every stake, even after unstaking.']
+  if (place?.kind !== 'property') return [opening]
+  if (state.tiles[place.id].owner < 0)
+    return [`${place.name} lists for ${place.price} credits. ${opening}`]
+  const held=sharesOf(state,place.id,human), left=marketShares(state,place.id)
+  if (state.tiles[place.id].mortgaged) return [`${place.name} is mortgaged. Its shares cannot trade until it’s redeemed.`]
+  const holding=`You own ${held} shares of ${place.name}.`
+  const selling=/\b(sell|selling|sold)\b/.test(text)
+  const limit=selling ? held : left-1
+  if (limit<=0) return [selling ? `You have no ${place.name} shares to sell.` : `${holding} The pool must keep its last share. Try a trade with another player.`]
+  const requested=Number(text.match(/\b(\d+)\s+shares?\b/)?.[1])
+  if (requested>limit) return [selling ? `${holding} You can’t sell more than you hold.` : `The ${place.name} pool has ${left} shares. Leave at least one, so you can buy up to ${limit}.`]
+  const qty=requested || Math.min(limit,5)
+  const quote=(selling ? marketProceeds : marketCost)(state,place.id,qty)
+  if (!quote) return [`${holding} The pool can’t fill that order for whole credits.`]
+  const spot=Number(marketUnit(state,place.id).toFixed(3))
+  return [`${holding} Pool inventory is ${left}. Spot is ${spot} per share. ${selling?'Selling':'Buying'} ${qty} ${selling?'returns':'costs'} ${quote} ${quote===1?'credit':'credits'} in total.`]
 }
 
 function rentLines(state, place, visitor) {
@@ -259,6 +285,7 @@ function linesFor(topic, state, seat, voice, text, place, human) {
         : [`This table runs for ${state.maxRounds} rounds. At the end, the bank buys back the assets and the largest balance wins.`,
           `The game ends after round ${state.maxRounds}. Liquidation proceeds count toward the final balance.`]
     case 'jail':
+      if (state.route) return ['The SEC sends you to Cold Storage. Visiting is free. If locked, an even roll lets you move. An odd roll unlocks you but costs your move.']
       if (player?.locked) return ['You’re locked. Pay 25 credits before rolling or try for an even total. An odd total costs you this move.',
         `${prison} gives you a choice. Spend 25 credits to unlock or let an even roll do it for free.`]
       if (bot?.locked) return ['It’s my piece in jail this time. Twenty-five credits or an even roll gets it moving.',
@@ -268,20 +295,29 @@ function linesFor(topic, state, seat, voice, text, place, human) {
     case 'mortgage': {
       if (!state.order) return ['This table has no mortgages. You can sell wholly owned holdings to raise cash.']
       const tile = state.tiles[place?.id]
-      if (tile?.shares) return [`${place.name} is listed, so it can’t be mortgaged even if a single seat holds every share.`]
       if (tile?.mortgaged) return [`${place.name} collects no rent while mortgaged. Redemption costs ${redeemCost(state,place.id)} credits.`]
+      if (tile?.shares && !state.route) return [`${place.name} is listed, so it can’t be mortgaged even if a single seat holds every share.`]
+      if (state.route && tile?.shares && !mortgageValue(state,place.id)) return [`${place.name} can’t be mortgaged. You need at least 80 shares and no other player shareholders. Pool shares are fine.`]
       if (tile?.owner === human) return [`Mortgaging ${place.name} advances ${mortgageValue(state,place.id)} credits. Redeeming it costs ${redeemCost(state,place.id)}.`]
+      if (state.route) return ['Mortgage a network with at least 80 shares and no other player shareholders. It earns no rent until you redeem it.']
       return ['You can mortgage an unlisted asset you own outright. It collects no rent until you redeem it.',
         'A mortgage advances two-thirds of an eligible asset’s sale value, rounded down. Redeeming costs the advance plus 10%, rounded up.']
     }
+    case 'market':
+      return marketLines(state,place,human,text)
     case 'ipo':
       if (state.auction?.kind === 'ipo') return auctionLines(state)
+      if (state.route) {
+        if (/\bico\b/.test(text)) return ['After rolling, the operator can auction any number of their shares in one ICO per turn. No nodes required. The winner pays the seller and the pool stays intact.']
+        if (/\bdividends?\b/.test(text)) return ['Each share earns 1% of the rent. You pay less when you land on a network you partly own. The bank gets the cut for unsold shares.']
+        return ['Each colored network has one IPO. A purchase or winning bid gets you 80 shares and puts the other 20 in a trading pool. Buys raise the price and sales lower it.']
+      }
       if (/\bdividends?\b/.test(text)) return ['When a listed network collects rent, shareholders split the payment according to their shares.',
         'Dividends follow the share split. If you land on a listed network you partially own, your own cut reduces what you pay.']
-      if (state.route) return ['Operate the entire color set, whether a pair or a trio. Each network needs at least one node before you can offer shares in an IPO.']
       return ['To list a network, run all three active networks in its color, with at least one node on each. Then auction a share lot.',
         'An IPO auctions part of an eligible network. Its investors get a cut of future rent, and the issuer receives the winning bid.']
     case 'trade': {
+      if (state.route && (state.phase==='roll' || state.phase==='order')) return ['Roll first. Trades and all other financial decisions open after the turn’s roll.']
       const offer = state.offer
       if (offer?.type === 'request') return ['The table is asking for offers. The invited player can send one back or pass.',
         'That’s an invitation to propose terms. The invited seat has 30 seconds to respond.']
@@ -317,12 +353,15 @@ function linesFor(topic, state, seat, voice, text, place, human) {
         const requested=GROUPS.findIndex(group=>hasWord(text,group.name))
         const asset=requested<0 ? place : BOARD.find(t=>t.group===requested)
         const count=asset ? groupSize(state,asset.id) : 0
-        if (/\bhubs?\b/.test(text)) return ['Own every network in its color outright and free of mortgages. Your fifth stake upgrades four nodes to a Validator hub.']
+        const threshold=buildThreshold(state)
+        const build=`Hold at least ${threshold} shares in each network of the color, all unmortgaged, to build.`
+        if (/\bunstake\b/.test(text)) return [`Hold at least ${threshold} shares in that active network to unstake. You recover 80% of the stake. The pool keeps the other 20%.`]
+        if (/\bhubs?\b/.test(text)) return [`${build} Your fifth stake upgrades four nodes to a Validator hub.`]
         if (count) {
           const members=BOARD.filter(t=>t.group===asset.group).map(t=>t.name).join(', ')
-          return [`${GROUPS[asset.group].name} is a ${count===2?'pair':'trio'} of ${members}. Operating the full set doubles base rent. Own the entire set outright and free of mortgages to build.`]
+          return [`${GROUPS[asset.group].name} is a ${count===2?'pair':'trio'} of ${members}. Operating the full set doubles base rent. ${build}`]
         }
-        return ['Colors come in pairs and trios. Own the full set outright and free of mortgages before staking. Each stake adds 75% of base rent.']
+        return [`Colors come in pairs and trios. ${build} Each stake adds 75% of base rent.`]
       }
       if (/\bhubs?\b/.test(text)) return ['Own all three unencumbered networks in a color outright to build. The fifth stake turns four nodes into a Validator hub.',
         'A Validator hub takes five stakes and adds a further 100% of base rent on top of the node boosts.']
@@ -345,6 +384,7 @@ function linesFor(topic, state, seat, voice, text, place, human) {
         'Highest opening total goes first. Check the numbers by our names for the order.']
       return [state.order ? 'Highest total starts. Tied players roll again for their places.' : 'This table starts in seat order.']
     case 'roll': {
+      if (state.route && /\b(idle|timer|automatic|auto|before|first|seconds?)\b/.test(text)) return ['Roll before buying, trading or building. If you’re idle for seven seconds the dice roll automatically.']
       if (state.phase==='order') return ['Roll for order first. Highest total gets the first move, and only tied players roll again.']
       const total = state.dice?.reduce((sum, die) => sum + die, 0) || 0
       if (state.phase === 'roll') {
@@ -357,6 +397,7 @@ function linesFor(topic, state, seat, voice, text, place, human) {
         : ['We’re still waiting for the first roll.']
     }
     case 'asset':
+      if (state.route && place?.kind==='property') return marketLines(state,place,human,text)
       if (!place?.price) return ['Which space are you looking at? Prices and rent are shown on the board.',
         'Which network do you have in mind? I can help read its price or rent.']
       if (state.tiles[place.id]?.owner < 0) return [`${place.name} is available at a list price of ${place.price} credits.`,

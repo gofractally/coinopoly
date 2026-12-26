@@ -4,7 +4,7 @@
 // CoinGecko, except Namecoin (CoinPaprika). Snapshot 2026-12-25.
 export const SNAPSHOT = '2026-12-25'
 export const MARKET_SOURCE = 'https://www.coingecko.com/en'
-export const BOARD_VERSION = 'circuit-v3-2026-12-25'
+export const BOARD_VERSION = 'markets-v4-2026-12-25'
 // EOS uses its successor Vaulta (A) on the same mainnet. BTS's most recent
 // available update in the snapshot was 2026-12-23. See README for attribution.
 const data = [

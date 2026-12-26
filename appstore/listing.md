@@ -2,13 +2,15 @@ Your rival owns Bitcoin Cash. You land on Bitcoin. Buy it to block their Cobalt 
 
 Collect rent across 22 networks, four exchanges and two mining pools. Follow the cyan line to find all four exchanges. Check the rent at every staking level before bidding. Roll for turn order. Play until one person remains, or set a fixed number of rounds and finish with the most cash. Doubles earn another roll. Three in a row send you to Cold Storage.
 
-## Build a hub or sell shares?
+## Buy the network or invest in a rival
 
-Own a color outright to build nodes. A fifth stake turns four nodes into a **Validator hub**. With a node on every network in a pair or trio, you can take one public. Auction up to 99 of its 100 shares for cash now and split future rent with the buyer.
+Win a network’s IPO at list price or auction and take 80 shares. The other 20 go into a trading pool. Buy into a rival’s network to collect part of its rent, or sell shares to raise cash. Check the full quote before trading. Each order moves the price.
+
+Hold at least 80 shares in every active network of a color to build. A fifth stake creates a **Validator hub**. Each stake adds 20% of its cost to the trading pool. Unstaking returns the other 80%. Need cash before you complete a set? Run an **ICO** to auction some or all of your shares in a single lot once per turn.
 
 ## Raise your hand
 
-Read the property card, then tap the asking price. Each bid restarts the seven-second clock. Trade cash, networks and shares. On multiplayer tables you can send an offer during another player’s turn. Reply in chat within 30 seconds. Type **/help** for commands. Your portfolio sits just above table chat. End turn shows your available moves. Other players see when you are preparing a trade without seeing your draft.
+Roll first or let the dice roll after seven idle seconds. Read the property card and tap the asking price. Each bid restarts the seven-second auction clock. Compare the ownership pies and 80% markers in **Portfolio** and **Shares**. Bundle assets, shares and cash into one offer. You can negotiate off turn and respond in chat within 30 seconds. Type **/help** for commands. Other players see when you are preparing a trade while the draft stays private.
 
 ## Choose a table
 
@@ -18,7 +20,7 @@ Your piece appears in front of your public profile picture or your locally gener
 
 Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 19 Chance and Community cards inspired by crypto history. Fly to the Moon, collect a UNI airdrop or pay for Bitcoin Pizza Day.
 
-- **Solo.** Choose up to three rivals from seventeen illustrated crypto pioneers, including Bytemaster, Brendan Blumer, Charles Hoskinson and Brock Pierce. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **IPO practice** with BitShares, Hive and EOS ready to list.
+- **Solo.** Choose up to three rivals from seventeen illustrated crypto pioneers, including Bytemaster, Brendan Blumer, Charles Hoskinson and Brock Pierce. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **Shares practice** with 80 shares and a node each on BitShares, Hive and EOS.
 - **Play offline.** Install Home and open Cryptopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
 - **Funded games.** Choose **Lobby → Host game** to deposit an ante and list a game. Anyone paying the same token and amount can take an open seat. The lobby shows the pot and payout rules before each Wallet approval. A 2 PSI pot split by final cash balances of 1,200 and 800 pays 1.2 and 0.8 PSI.
 - **Game lobby.** Discover open practice games, ask for a seat or send a short room code. Public listings last up to one hour. Posting and listing are public on-chain actions.
