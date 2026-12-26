@@ -434,6 +434,14 @@ export async function invitations(
       /^[a-f0-9]{12}$/.test(code),'Check the host and room code.')
     await port.send(host,json('invite',{id:random(),kind:'seat',code,expires:Date.now()+lifetime}))
   }
+  // A moderation notice is a fixed counter on the authenticated Home
+  // channel. No arbitrary reply text or transaction can be requested.
+  const notices=new Map()
+  async function warnChat(to,n) {
+    check(!closed && dock.account===account && validAccount(to) && to!==account &&
+      Number.isInteger(n) && n>=1 && n<=3,'Invalid chat warning')
+    await port.send(to,json('invite',{id:random(),kind:'chat-warning',n,expires:Date.now()+lifetime}))
+  }
   async function received({ from, instance, data }) {
     if (
       closed ||
@@ -458,6 +466,16 @@ export async function invitations(
     }
     if (!hex32(id)) return
     const { type } = frame
+    if(type==='invite' && msg.kind==='chat-warning'){
+      const now=Date.now()
+      if(!exact(msg,'id','kind','n','expires') || !Number.isInteger(msg.n) || msg.n<1 || msg.n>3 ||
+         !Number.isSafeInteger(msg.expires) || msg.expires<=now || msg.expires>now+lifetime+5000)return
+      for(const [name,last] of notices)if(last.until<=now)notices.delete(name)
+      if(notices.size>=64 || (notices.get(from)?.n || 0)>=msg.n || !remember(id))return
+      notices.set(from,{n:msg.n,until:now+lifetime})
+      callbacks.onChatWarning?.(from,msg.n)
+      return
+    }
     if (type === 'invite' && msg.kind==='seat') {
       if (exact(msg,'id','kind','code','expires') && typeof msg.code==='string' &&
           /^[a-f0-9]{12}$/.test(msg.code) && Number.isSafeInteger(msg.expires) &&
@@ -556,5 +574,5 @@ export async function invitations(
     off()
     port.absent?.()
   }
-  return { account, send, accept, decline, cancel, close, requestSeat }
+  return { account, send, accept, decline, cancel, close, requestSeat, warnChat }
 }

@@ -1,3 +1,5 @@
+import { chatBlocks } from './chat-blocks.js'
+import { peerKey, moderatedIncoming, warningText } from './chat-moderation.js'
 import { chatGuard, orderedDelivery } from './chat-guard.js'
 import { copyPrices } from './share-prices.js'
 import { legalActions, auctionCanBid, auctionAsk, validateDeal, PIECES, RETIRED_PIECE } from './engine.js'
@@ -704,12 +706,27 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       }
       return true
     }
+    if(m.type==='chat-warning'){
+      if(!chatBlocks.blocked(peerKey(s,i)) && Number.isInteger(m.warning) && m.warning>0 && m.warning<=3){
+        if(s.social)s.social.receive({warning:m.warning},i)
+        else if((s.chatWarnings?.[i] || 0)<m.warning){
+          s.chatWarnings??={}
+          s.chatWarnings[i]=m.warning
+          emit('status',warningText(m.warning))
+        }
+      }
+      return true
+    }
     if (m.type!=='chat' && m.type!=='pause') return false
     check(m.seat===i && hex32(m.parent),'Unexpected message sender or state')
     if (!sidebandOpen() || m.parent!==state().proof.hash) return true
     if (m.type==='chat') {
       const text=chatText(m.text)
-      checkLine(text,false,()=>{ if(sidebandOpen())addChat(i,text) })
+      if(s.social)s.social.receive({text},i)
+      else void moderatedIncoming(peerKey(s,i),text,{
+        show:()=>addChat(i,text),active:sidebandOpen,
+        warn:warning=>direct(i,{type:'chat-warning',warning})
+      })
     }
     else {
       check(pauseIntents.has(m.intent),'Invalid pause request')
@@ -829,7 +846,9 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       check(sidebandOpen(),'Chat is available during play')
       if (!local) {
         connected()
-        send({type:'chat',parent:state().proof.hash,seat:me(),text})
+        const other=s.names.map((_,i)=>i).filter(i=>i!==me() && !chatBlocks.blocked(peerKey(s,i)))
+        check(other.length>0,'Chat is blocked for the other players')
+        for(const i of other)direct(i,{type:'chat',parent:state().proof.hash,seat:me(),text})
       }
       addChat(me(),text)
     })

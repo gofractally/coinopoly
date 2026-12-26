@@ -6,6 +6,8 @@ import { portfolio } from './portfolio.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
 import { paidOptions, paidTable } from './paid-table.js'
+import { chatBlocks } from './chat-blocks.js'
+import { warningText } from './chat-moderation.js'
 import { chatGuard } from './chat-guard.js'
 import { chatPreferences } from './chat-preferences.js'
 import { claimReview } from './claim-review.js'
@@ -1910,6 +1912,9 @@ async function startDock() {
     (TEST_NETWORK || (NATIVE_POWER && (await wallet.workRound().catch(() => null))))
   )
   const callbacks = {
+    onChatWarning: (user,n) => {
+      if(!chatBlocks.blocked('@'+user))toast('@'+user+' · '+warningText(n))
+    },
     onSeat: (user,code,expires) => hall?.request(user,code,expires),
     onInvite: (offer) => {
       if (
@@ -1971,6 +1976,7 @@ async function startDock() {
     },
   }
   invites = await invitations(callbacks)
+  if(invites?.account)chatBlocks.scope(invites.account)
   groups = await groupInvites(callbacks)
   const canPlay=()=>session && !lobby && !incoming && !connecting && !localLink && !moving && !working && !cplPending() &&
     (session.local || session.finished) && !rewardPending(session) && (!session.funded ||
@@ -2135,6 +2141,7 @@ function showInvitation() {
   const offer = incoming
   if (!offer) return
   const funding = offer.funded
+  const muted=(offer.accounts || [offer.from]).map(n=>'@'+n).filter(chatBlocks.blocked)
   modal(
     'invite',
     offer.stakeId ? 'Your paid table is ready' : 'Game invitation',
@@ -2142,6 +2149,7 @@ function showInvitation() {
     <div class="invited"><i>${I('mail', 25)}</i><div><strong>@${html(offer.from)}</strong><small>${offer.stakeId ? 'Paid table' : 'Private table'} · ${lengthText(offer.maxRounds)} · ${offer.accounts?.length || 2} seats</small></div></div>
     ${offer.group ? row('Invited', offer.accounts.map((n) => '@' + html(n)).join(' · ')) : ''}
     ${offer.earn ? powerNotice() : row(funding ? (TEST_NETWORK ? 'Test ante' : 'Ante') : 'Practice ante', `<span id="offerCost">${funding ? 'Checking token #' + offer.tokenId : html(anteText(offer))}</span>`)}
+    ${muted.length?warn('Chat and voice blocked for '+html(muted.join(', '))+'. You can still play together.'):''}
     <p id="offerDetails">Only join if you recognize the host. Joining starts a direct connection and may share network details.</p>
     ${piecesMarkup()}
     <p>${offer.stakeId ? 'Your deposit is in escrow. Confirming this roster uses the same ante. No further payment is required.' : 'Joining reserves your seat. All players review the terms before the game starts.'+(funding ? ' You approve your transfer separately.' : '')}</p>
@@ -2633,6 +2641,7 @@ async function refreshModels(request) {
 }
 function showProfile(user) {
   profile = validAccount(user) ? user : ''
+  chatBlocks.scope(profile)
   document.documentElement.dataset.homeProfile = profile
   void setPlayerIcon(profile, homeFrame && !inOfflineFrame && navigator.onLine)
 }
@@ -2646,6 +2655,7 @@ chatGuard.subscribe(()=>{
 })
 onHomeAccountChange((user) => {
   chatGuard.configure(null)
+  chatBlocks.scope(user)
   if(page==='settings')closeDialog()
   if (homeFrame && !inOfflineFrame && user !== profile) showProfile(user)
   ++discovery

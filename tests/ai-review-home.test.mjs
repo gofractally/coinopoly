@@ -42,7 +42,7 @@ test('chat review rechecks the share silently and submits just the current line 
   assert.equal(await classify(),true)
   assert.deepEqual(fixture.calls,[
     {method:'ai_status',args:{}},
-    {method:'ai_review',args:{provider:shared.provider,model:shared.model,connection:shared.connection,text:line}},
+    {method:'ai_review',args:{provider:shared.provider,model:shared.model,connection:shared.connection,text:line,policy:''}},
     {method:'ai_poll',args:{id:'review-job'}},
   ])
   setup({ai_poll:()=>done(answer('BLOCK'))})

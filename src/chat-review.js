@@ -1,6 +1,6 @@
 // The client plugin supplies a fixed system policy. Pass only the current
 // message to its caller. An unavailable review is distinct from a rejection.
-export async function reviewChat(text, invoke, {timeoutMs=30000, signal}={}) {
+export async function reviewChat(text, invoke, {timeoutMs=30000, signal, onReason}={}) {
   if (typeof text !== 'string' || !text.trim() || text.length > 360)
     throw Error('Invalid chat message')
   if (typeof invoke !== 'function') throw Error('Chat review unavailable')
@@ -32,8 +32,13 @@ export async function reviewChat(text, invoke, {timeoutMs=30000, signal}={}) {
   }
 
   if (typeof reply === 'string' && reply.length <= 32) {
-    const verdict = /^[ \t\r\n]*(ALLOW|BLOCK)[ \t\r\n]*$/.exec(reply)
-    if (verdict) return verdict[1] === 'ALLOW'
+    const verdict = /^[ \t\r\n]*(ALLOW|BLOCK(?::(LINK|LANGUAGE|CONTACT|PRODUCT|BULLYING|SUGGESTIVE|POLICY))?)[ \t\r\n]*$/.exec(reply)
+    if(verdict) {
+      const categories={LINK:'a link',LANGUAGE:'language unsuitable for children',CONTACT:'personal contact or private details',
+        PRODUCT:'an ad or an unrelated product',BULLYING:'bullying or threats',SUGGESTIVE:'suggestive content',POLICY:'a custom policy violation'}
+      if(verdict[2])onReason?.('AI flagged '+categories[verdict[2]]+'.')
+      return verdict[1] === 'ALLOW'
+    }
   }
   throw Error('Invalid chat review verdict')
 }

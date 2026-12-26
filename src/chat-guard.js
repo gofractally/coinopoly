@@ -10,10 +10,13 @@ export const limited='Chat review limit reached. Unchecked messages stay hidden.
 // The cache and permission are held only for this Home session. Keep inbound
 // traffic from creating unbounded paid jobs or repeated approval prompts.
 export function createChatGuard(defaultInvoke) {
-  let selected=null, invoke=defaultInvoke, version=0, active=0, failed=false
+  let selected=null, policy='', invoke=defaultInvoke, version=0, active=0, failed=false
   const waiting=[], recent=[], inFlight=new Set(), cache=new Map(), listeners=new Set()
   const notify=()=>{ for(const listener of listeners) listener() }
-  function configure(model,review=defaultInvoke) {
+  function configure(model,review=defaultInvoke,rules='') {
+    if(typeof rules!=='string'||Array.from(rules).length>400 || new TextEncoder().encode(rules).length>1200 ||
+      /[\x00-\x08\x0b-\x1f\x7f]/.test(rules))throw Error('Enter up to 400 characters of extra rules.')
+    policy=model?rules.trim():''
     invoke=review
     version++
     selected=model || null
@@ -35,7 +38,10 @@ export function createChatGuard(defaultInvoke) {
       const controller=new AbortController(), model=selected
       inFlight.add(controller)
       active++
-      reviewChat(text,(line,signal)=>invoke(model,line,signal),{signal:controller.signal}).then(ok=>done(generation===version ? (ok?'':hiddenChat) : changed),()=>{
+      let denial=hiddenChat
+      reviewChat(text,(line,signal)=>invoke(model,line,signal,policy),{
+        signal:controller.signal,onReason:reason=>{denial=reason}
+      }).then(ok=>done(generation===version ? (ok?'':denial) : changed),()=>{
         if(generation===version){
           failed=true
           done(unavailable)
@@ -72,7 +78,7 @@ export function createChatGuard(defaultInvoke) {
     pump()
     return result
   }
-  return {check,configure,get model(){return selected}, get failed(){return failed}, get version(){return version},
+  return {check,configure,get model(){return selected}, get policy(){return policy}, get failed(){return failed}, get version(){return version},
     get status(){return failed?'AI review paused · Unchecked messages hidden': selected?'AI + local chat checks':'Local chat checks'},
     subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener)}}
 }

@@ -12,7 +12,7 @@ let offset=0
 Date.now=()=>actualNow()+offset*1000
 const lab=sdk&&release ? await createSandbox(sdk,release) : null
 const server=http.createServer(async(req,res)=>{
-  const allowed=['/protocol.js','/chat-guard.js','/chat-safety.js','/chat-review.js','/receipts.js','/engine.js','/bot-history.js','/share-prices.js','/events.js','/network.js','/market.js']
+  const allowed=['/protocol.js','/chat-guard.js','/chat-safety.js','/chat-review.js','/chat-blocks.js','/chat-moderation.js','/invitations.js','/invitation-codec.js','/receipts.js','/engine.js','/bot-history.js','/share-prices.js','/events.js','/network.js','/market.js']
   const fixture=req.url.match(/^\/other-(board|exchange|pool)\//)?.[1]
   const file=fixture ? req.url.slice(('/other-'+fixture).length) : req.url
   if (!allowed.includes(file)) return res.end('<!doctype html><title>WebRTC test</title>')
