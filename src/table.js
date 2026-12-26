@@ -4,10 +4,10 @@ import { copyPrices } from './share-prices.js'
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 import {
   check, sha, random, newSeat, validPiece, hex32, canonical, termsId, importKeys,
-  initial, advance, signPing, checkPing, checkReveal, signProof, checkSignature,
+  initial, advance, signMarket, checkMarket, signPing, checkPing, checkReveal, signProof, checkSignature,
   replay, calculatePayouts
 } from './receipts.js'
-import { assignPieces, certificate, rewardSession, tableControls, tableRules } from './protocol.js'
+import { assignPieces, certificate, rewardSession, tableControls, tableRules, marketMove } from './protocol.js'
 import { validTerms } from './invitations.js'
 
 const copy=x=>structuredClone(x)
@@ -41,7 +41,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     status:'Checking group connections',error:'',backupError:'',...(lan ? {lan:true} : {introduction:copy(intro)}),
     state:null,terms:null,room:null,evidence:null,stateHash:null,lastAction:null,
     payouts:[],settlementBalances:null,deadline:null,
-    checkIn,accept,fund,play,exit,declineExit,dispute,confirmClaim,submit,finalize,claim,cancel,refresh,settle,
+    checkIn,accept,fund,play:input=>play(input),exit,declineExit,dispute,confirmClaim,submit,finalize,claim,cancel,refresh,settle,
     export:exportBundle,close
   }
   let closed=false, queue=Promise.resolve(), work=null, current=null, meta=null, genesis=null
@@ -49,6 +49,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   const challenges=Array(n), confirmed=empty(), seatsByIndex=Array(n).fill(null)
   const stages=new Map(), pings=new Map()
   const clocks=tableControls(s,{emit,send:all,direct:send,fail,connected:live,state:()=>current,closed:()=>closed,
+    propose:play,signIntent:(proof,a)=>signMarket(secret.sign,proof,a),
+    verifyIntent:(i,proof,a,sig)=>checkMarket(keys[i],proof,a,sig),
     blocked:()=>!!playing || !!s.exitVotes[me]})
   const secret=await newSeat()
   const hello={type:'seat',piece,raw:secret.raw,key:secret.key,commitment:secret.commitment}
@@ -123,6 +125,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,
       token:cfg.token,ante:cfg.ante}
     if (intro) meta.introduction=intro
+    if (cfg.openingRoll || cfg.earn) meta.liveMarket=true
     if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
     // Never sign or disclose a local wallet balance with the token metadata.
     if (asset) meta.asset=copy(asset)
@@ -273,9 +276,9 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         check(!s.paused,'Resume play first')
         check(proposal.parent===parent && typeof proposal.action?.type==='string' &&
           proposal.action.type!=='exit' && !Object.hasOwn(proposal.action,'dice'),'Invalid group proposal')
-        if (actor!==me && ['raise','closeAuction','settleTrade'].includes(proposal.action.type)) {
+        if (actor!==me && (marketMove(proposal.action) || ['raise','closeAuction','settleTrade','accept'].includes(proposal.action.type))) {
           s.busy=true
-          try { await clocks.checkProposal(proposal.action) }
+          try { await clocks.checkProposal(proposal.action,proposal.consent) }
           catch(e) { s.busy=false; throw e }
         }
         s.busy=true
@@ -366,7 +369,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (m.type==='power') { work?.receive(i,m.item); return }
     if (m.type==='ledger' && ledger) { await refresh(); return }
     if (s.finished) return
-    if (clocks.receive(i,m)) return
+    if (await clocks.receive(i,m)) return
     if (m.type==='ready' && !current) {
       s.checkedIn[i]=true
       emit()
@@ -392,7 +395,11 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     live()
     check(current && !s.finished && !s.busy && !s.deadline && !playing,'Wait for all move signatures')
   }
-  async function play(action) {
+  async function play(action,consent) {
+    if(consent===undefined){
+      if(marketMove(action))return clocks.orders.legacy(action)
+      if(clocks.orders.pendingMove())await clocks.orders.wait()
+    }
     movable()
     check(!s.paused,'Resume play first')
     check(current.data.state.actor===me && !s.exitVotes[me],'Wait for your turn')
@@ -402,12 +409,12 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (input.type==='roll') check(['order','roll'].includes(current.data.state.phase) &&
       Object.keys(input).length===1,'Cannot roll now')
     // Reserve this stage synchronously for bids and accepted private trades.
-    else if (!['raise','closeAuction','settleTrade'].includes(input.type)) await advance(current,input)
+    else if (!marketMove(input) && !['raise','closeAuction','settleTrade'].includes(input.type)) await advance(current,input)
     movable()
     check(!s.paused,'Resume play first')
     clocks.checkAction(input)
     const x=stage()
-    const proposal=packet(x,'proposal',{action:input})
+    const proposal=packet(x,'proposal',{action:input,...(consent?{consent}:{})})
     s.busy=true
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>done(Error('Missing a group signature. Preserve the latest signed state.')),20000)

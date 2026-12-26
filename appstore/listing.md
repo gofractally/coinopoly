@@ -4,7 +4,7 @@ Collect rent across 22 networks, four exchanges and two mining pools. Follow the
 
 ## Buy the network or invest in a rival
 
-Win a network’s IPO at list price or auction and take 80 shares. The other 20 go into a trading pool. Buy into a rival’s network to collect part of its rent, or sell shares to raise cash. Tap Buy or Sell once per share. Review the full quote and press Send. Each order moves the price.
+Win a network’s IPO at list price or auction and take 80 shares. The other 20 go into a trading pool. Buy into a rival’s network to collect part of its rent, or sell shares to raise cash. Tap Buy or Sell once per share. Review the full quote and press Send. Each order moves the price. Trade on any turn, even while another player rolls. Every player, including each computer, can make one trade every five seconds across all networks.
 
 Hold at least 80 shares in every active network of a color to build. A fifth stake creates a **Validator hub**. Each stake adds 20% of its cost to the trading pool. Unstaking returns the other 80%. Need cash before you complete a set? Run an **ICO** to auction some or all of your shares in a single lot once per turn.
 

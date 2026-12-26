@@ -77,6 +77,7 @@ import {
   rent,
   rentSchedule,
   applyAction, buildThreshold, marketShares, marketCost, marketUnit, marketProceeds, poolCash,
+  marketActions, marketQuote, marketSeats, MARKET_INTERVAL,
   sharesOf,
   splitShares,
   canIPO,
@@ -94,6 +95,8 @@ import { createBoard } from './board.js'
 import { icon as I } from './icons.js'
 import { sound, enableAudio } from './audio.js'
 import { selectBot } from './strategy.js'
+import { marketBots } from './market-bots.js'
+const tradeForBots = marketBots()
 const $ = (s) => document.querySelector(s)
 const html = (v) =>
   String(v ?? '').replace(
@@ -279,7 +282,9 @@ function chooseHolding(kind) {
 function modal(name, title, body, activity = activities[name] || '') {
   if (page==='hall') hall?.dispose()
   clearInvite()
-  clearTimeout(botTimer)
+  const liveReview=!watch && (name==='profile' || name==='tile' || (name==='lot' && body.includes('id="poolSide"')))
+  const restartBots=liveReview && page && !marketOpen()
+  if (!liveReview) clearTimeout(botTimer)
   pauseWatch()
   page = name
   panelActivity = activity
@@ -287,6 +292,7 @@ function modal(name, title, body, activity = activities[name] || '') {
   syncTurnClock()
   dialog.classList.toggle('room-panel', name === 'lobby' && body.includes('room-grid'))
   dialog.innerHTML = `<div class="modal-head"><h2 id="heading">${title}</h2>${ctrl('close', 'Close', 'x')}</div><div class="modal-body">${body}</div>`
+  if (name==='lot') marketReviews.set($('#heading'),{s:session,state:view})
   if (!dialog.open && name === 'invite' && window !== window.top) {
     $('main').inert = true
     $('header').inert = true
@@ -295,6 +301,7 @@ function modal(name, title, body, activity = activities[name] || '') {
   } else if (!dialog.open) dialog.showModal()
   else dialog.scrollTop = 0
   dialog.append(toastNode)
+  if (restartBots) schedule()
 }
 function closeDialog() {
   if (oplyPending() || (page === 'lobby' && lobby?.busy) || (page==='hall' && hall?.stakeBusy?.())) {
@@ -583,6 +590,15 @@ function tick() {
   syncTurnClock()
   const s=session
   if (!s || !view) return
+  tickMarket()
+  // The signed game can advance while the dice are still animating.
+  // Pool orders never consume an AI turn or pause the dice timer.
+  if ((!page || marketOpen() || ['card','chat','turnMarket'].includes(page)) &&
+      (!watch || !document.hidden)) {
+    tradeForBots(s,watch)?.catch(e=>{
+      if (s === session && !s.finished && !s.paused) console.warn('Computer share order declined', e.message)
+    })
+  }
   const quoteClocks = document.querySelectorAll('[data-quote-clock]')
   if (quoteClocks.length) {
     const pending = offers.list(s)
@@ -920,10 +936,10 @@ function equityPanel(t, d, can) {
     ${can('buyMarket') ? btn('marketLot','Buy from pool','','',`data-id="${id}"`) : ''}
     ${can('sellMarket') ? btn('cashoutLot','Sell to pool','','',`data-id="${id}"`) : ''}
    </div>`+
-   (!mine() ? '<small>Trade during your turn.</small>' :
-    awaitingRoll(view) ? '<small>Roll the dice before trading or building.</small>' :
+   (can('buyMarket') || can('sellMarket') ? '<small data-pool-clock></small>' : '')+
+   (watch || marketUnavailable(session) ? '' :
     pooled===1 ? '<small>The last share stays in the pool.</small>' :
-    !can('buyMarket') && marketCost(view,id,1)>view.players[me].balance ? '<small>Not enough credits for one share.</small>' : '')}` : ''
+    !can('buyMarket') ? '<small>Not enough unreserved credits for one share.</small>' : '')}` : ''
   return `<section class="equity"><div class="eq-title">${I('chart-pie', 17)}<b>100 shares issued</b><small>1% per share</small></div>
  ${pooled ? row('IPO · 80 shares','◈ '+num(d.ipoPrice)+' · ◈ '+num(d.ipoPrice/80)+'/sh') :
    lastPrice(view,id) != null ? row('Last trade per share', '◈ ' + priceText(lastPrice(view,id))) : ''}
@@ -941,25 +957,89 @@ function equityPanel(t, d, can) {
  </section>`
 }
 
-// The confirmation belongs to the exact state and quantity the player saw.
-// Simulate the same transition used in play to include integer rounding.
-const marketQuotes=new WeakMap()
+// A live draft follows the latest signed position, even if the board is
+// still showing an earlier roll. Only an explicit Send can sign its price.
+const marketTickets=new WeakMap(), marketReviews=new WeakMap()
+function marketOpen() {
+  return !watch && dialog.open && (page==='tile' || page==='profile' || (page==='lot' && !!$('#poolSide')))
+}
+function marketUnavailable(s) {
+  return s!==session || watch || s.paused || s.finished || s.recovery || s.deadline ||
+    s.exitVotes?.some(Boolean) || (!s.local && s.connected===false) ||
+    s.state?.phase==='over' || s.state?.players[s.me]?.out || oplyPending()
+}
+function tradeWait(s,q) {
+  if (!s?.state?.route || !s.marketRemaining) return 0
+  const action=q && !q.signed ? {...q.terms,type:'settleTrade'} : {type:'accept'}
+  return Math.ceil(Math.max(0,...marketSeats(s.state,action).map(seat=>s.marketRemaining(seat)))/1000)
+}
+// The protocol rechecks both seats. Keep accept buttons in sync even
+// when the other party traded after this offer arrived.
+const waitingButtons=new WeakMap()
+function tickDeals(s) {
+  if (!s?.state?.route || !s.marketRemaining) return
+  const controls=document.querySelectorAll('#decision [data-do=accept],.chat-quote [data-do=deal-yes]')
+  if (!controls.length) return
+  const current=offers.list(s)
+  for (const el of controls) {
+    const q=current.find(o=>o.number===Number(el.dataset.id))
+    const wait=tradeWait(s,q), saved=waitingButtons.get(el)
+    if (wait && (saved || !el.disabled)) {
+      if (!saved) waitingButtons.set(el,Array.from(el.childNodes))
+      el.disabled=true
+      const text=(el.dataset.do==='accept'?'Accept ':'Yes ')+wait+'s'
+      if (el.textContent!==text) el.textContent=text
+    } else if (!wait && saved) {
+      el.replaceChildren(...saved)
+      el.disabled=false
+      waitingButtons.delete(el)
+    }
+  }
+}
+function tickMarket() {
+  tickDeals(session)
+  if (!marketOpen()) return
+  const draft=marketTickets.get($('#poolSide'))
+  if (draft) draft.tick()
+  const note=$('[data-pool-clock]')
+  if (note) {
+    const wait=Math.ceil((session.marketRemaining?.()??0)/1000)
+    const text=wait ? 'Next trade in '+wait+'s · You can edit a quote now.' : 'Trade on any turn · Five seconds between trades.'
+    if (note.textContent!==text) note.textContent=text
+  }
+}
+function refreshMarketDialog(s=session) {
+  if (s!==session || !marketOpen()) return false
+  const draft=marketTickets.get($('#poolSide'))
+  if (draft) { draft.tick(); return true }
+  const info=marketReviews.get($('#heading'))
+  if (!info || info.s!==s) return false
+  if (view!==s.state || view===info.state) return true
+  const scroll=dialog.scrollTop, inside=$('dialog .modal-body').scrollTop
+  const buyer=$('#buyer')?.value, ask=$('#ask')?.value
+  const focus=document.activeElement
+  const action=focus?.dataset.do, key=focus?.id, id=focus?.dataset.id
+  if (page==='tile') tilePage(info.id,info.activity)
+  else if (page==='profile') void command('profile',info.id)
+  if (buyer && $('#buyer') && Array.from($('#buyer').options).some(o=>o.value===buyer)) {
+    $('#buyer').value=buyer
+    if (ask!=null && $('#ask')) $('#ask').value=ask
+  }
+  const next=Array.from(dialog.querySelectorAll('button,input,select')).find(el=>
+    (key && key===el.id) || (action && action===el.dataset.do && id===el.dataset.id))
+  next?.focus({preventScroll:true})
+  dialog.scrollTop=scroll
+  $('dialog .modal-body').scrollTop=inside
+  return true
+}
 function buyMarketForm(id,initialShares) { marketForm(id,'buyMarket',initialShares) }
 function marketForm(id,type,initialShares) {
-  const s=session, p=view, me=s.me
-  checkMove(s)
-  if (mine() && awaitingRoll(p)) throw Error('Roll the dice before trading.')
-  const moves=legalActions(p).filter(a=>a.id===id)
-  const allowed=side=>moves.some(a=>a.type===side)
-  if (!mine() || !allowed(type)) throw Error('This pool trade is unavailable. Check your turn, balance and holdings.')
-  const t=boardFor(p)[id], held=sharesOf(p,id,me), reserve=marketShares(p,id)
-  const buyMax=allowed('buyMarket') ? reserve-1 : 0
-  const sellMax=allowed('sellMarket') ? Math.min(held,99-reserve) : 0
-  let affordable=buyMax
-  while (affordable>1 && marketCost(p,id,affordable)>p.players[me].balance) affordable--
-  const spot=marketUnit(p,id)
+  const s=session, me=s.me
+  if (marketUnavailable(s) || !marketActions(s.state,me).some(a=>a.id===id && a.type===type))
+    throw Error('This pool trade is unavailable. Check your unreserved balance and shares.')
+  const t=boardFor(s.state)[id]
   modal('lot','Trade shares',
-    `<div class="feature">${glyph(id,48)}<div><h3>${html(t.name)}</h3><span>${held}% held · ${reserve} shares and ◈ ${num(poolCash(p,id))} in the pool</span></div></div>
+    `<div class="feature">${glyph(id,48)}<div><h3>${html(t.name)}</h3><span id="poolPosition"></span></div></div>
     <div class="pool-stepper">
       ${btn('orderSell','<b aria-hidden="true">−</b> Sell','','pool-sell','type="button" aria-label="Sell" title="Subtract one share"')}
       <label><span id="poolSide"></span><input id="quantity" type="number" inputmode="numeric" min="0" step="1" required></label>
@@ -967,56 +1047,76 @@ function marketForm(id,type,initialShares) {
     </div>
     <div class="market-size"><input type="range" aria-label="Share quantity" id="lotSlider" min="0" step="1">
       <button type="button" id="marketMax"></button></div>
-    <small class="pool-explain">Buy adds one share. Sell subtracts one. Send confirms the trade.</small>
+    <small class="pool-explain">Buy adds one share. Sell subtracts one. Send confirms the trade. Wait five seconds between fills.</small>
     <div class="lot-output market-output" aria-live="polite" id="lotOutput"></div>
+    <div id="poolUpdate" role="status" hidden></div>
     ${btn(type,'Send','','primary wide',`data-id="${id}" disabled`)}
     <small class="pool-explain" id="poolRule"></small>
     ${btn('tile','Back to '+html(t.name),'chevron-left','wide quiet',`data-id="${id}"`)}`, 'market')
   const qty=$('#quantity'), slider=$('#lotSlider'), output=$('#lotOutput')
-  const submit=dialog.querySelector('[data-do="'+type+'"]')
+  const submit=dialog.querySelector('[data-do="'+type+'"]'), side=$('#poolSide')
   const add=$('[data-do=orderBuy]'), subtract=$('[data-do=orderSell]'), maxButton=$('#marketMax')
-  // The input and slider keep a positive lot size, including /cashout
-  // prefills. The buttons edit the net order through zero in either direction.
-  function quote() {
-    const buy=type==='buyMarket', verb=buy?'Buy':'Sell'
+  const message=$('#poolUpdate')
+  let latest, buyMax, sellMax, limit, shown, reviewed, sending=false
+  function tick() {
+    if (!submit.isConnected || session!==s) return
+    if (latest!==s.state) return quote()
+    const seconds=Math.ceil((s.marketRemaining?.()??0)/1000)
+    const unavailable=marketUnavailable(s)
+    const pending=sending || s.marketPending
+    const changed=shown && shown.amount!==reviewed
+    const label=pending ? 'Confirming trade…' : unavailable ? 'Trading unavailable' :
+      seconds>0 ? 'Trade in '+seconds+'s' : !shown ? 'Send' :
+      changed ? 'Review new total · ◈ '+num(shown.amount) :
+      'Send · '+(type==='buyMarket'?'Buy':'Sell')+' '+shown.shares+' · ◈ '+num(shown.amount)
+    submit.disabled=!!(unavailable || pending || !shown || seconds>0)
+    if (label!==submit.textContent) submit.textContent=label
+  }
+  // Direction follows the sign of the net draft. The numeric field and
+  // slider keep a whole positive lot size for keyboard and command entry.
+  function quote(edited=false) {
+    if (!submit.isConnected || session!==s) return
+    const p=latest=s.state, buy=type==='buyMarket'
+    const held=sharesOf(p,id,me), reserve=marketShares(p,id), spot=marketUnit(p,id)
+    const moves=marketActions(p,me).filter(a=>a.id===id)
+    buyMax=moves.some(a=>a.type==='buyMarket') ? reserve-1 : 0
+    sellMax=moves.some(a=>a.type==='sellMarket') ? Math.min(held,99-reserve) : 0
     const max=buy ? buyMax : sellMax
-    const shares=qty.valueAsNumber
-    const net=buy ? shares : -shares
-    marketQuotes.delete(submit)
-    submit.disabled=true
+    limit=max
+    while (limit>0 && !marketQuote(p,me,type,id,limit)) limit--
+    const shares=qty.valueAsNumber, net=buy ? shares : -shares
+    if (edited) reviewed=undefined
+    shown=null
     submit.dataset.do=type
-    submit.textContent='Send'
+    message.hidden=true
     qty.max=slider.max=max
-    maxButton.textContent='Max '+(buy ? affordable : sellMax)
-    $('#poolSide').textContent=verb+' · '+(shares===1?'share':'shares')
+    maxButton.textContent='Max '+limit
+    maxButton.disabled=!limit
+    $('#poolPosition').textContent=held+'% held · '+reserve+' shares and ◈ '+num(poolCash(p,id))+' in the pool'
+    side.textContent=(buy?'Buy':'Sell')+' · '+(shares===1?'share':'shares')
     $('#poolRule').textContent=buy
       ? 'Buying raises the price. The pool keeps at least one share. Total cost rounds up.'
       : 'Selling lowers the price. At least one share must stay with a player. Proceeds round down.'
-    const valid=qty.validity.valid && Number.isSafeInteger(shares)
+    const valid=Number.isSafeInteger(shares) && shares>=0
     add.disabled=!valid || net>=buyMax
     subtract.disabled=!valid || net<=-sellMax
-    if (!valid) {
-      output.textContent='Choose 1–'+max+' whole shares.'
-      return
-    }
-    slider.value=shares
-    if (!shares) {
-      output.textContent='No shares selected. Choose Buy or Sell.'
-      return
-    }
+    if (valid) slider.value=shares
+    function invalid(text) { output.textContent=text; tick() }
+    if (!max && shares) return invalid('This side is unavailable. Cash or shares may be reserved.')
+    if (!qty.validity.valid || !valid) return invalid('Choose 1–'+max+' whole shares.')
+    if (!shares) return invalid('No shares selected. Choose Buy or Sell.')
+    const action=marketQuote(p,me,type,id,shares)
     const cost=buy ? marketCost(p,id,shares) : marketProceeds(p,id,shares)
-    if (!cost) {
-      output.textContent=buy?'This quantity is unavailable.':'Try a larger lot to receive at least one credit.'
-      return
-    }
+    if (!cost) return invalid(buy?'This quantity is unavailable.':'Try a larger lot to receive at least one credit.')
     if (buy && cost>p.players[me].balance) {
       output.innerHTML=row('Total cost',money(cost))+row('Short by',money(cost-p.players[me].balance))
-      return
+      return tick()
     }
-    const action={type,id,shares}
+    if (!action) return invalid('Your bid or an open offer reserves some cash or shares. Try a smaller lot.')
+    // Preview the earliest legal fill, even when the local timer is running.
     let projected
-    try { projected=applyAction(p,action) }
-    catch { output.textContent='This quantity is unavailable. Choose another amount.'; return }
+    try { projected=applyAction(p,{...action,seat:me,at:(p.marketClock?.[me]||0)+MARKET_INTERVAL}) }
+    catch { return invalid('This quantity is unavailable. Choose another amount.') }
     const next=marketUnit(projected,id), impact=(next/spot-1)*100
     const after=sharesOf(projected,id,me), threshold=buildThreshold(p)
     const warning=held>=threshold && after<threshold
@@ -1029,26 +1129,51 @@ function marketForm(id,type,initialShares) {
       row(buy?'You pay':'You receive',money(cost))+
       row('Your cash after trade',money(projected.players[me].balance))+
       row('Your rent per visit',money(splitShares(projected,id,rent(projected,id))[me]))+warning
-    submit.textContent='Send · '+verb+' '+shares+' · ◈ '+num(cost)
-    marketQuotes.set(submit,{s,p,action})
-    submit.disabled=false
+    if (reviewed===undefined) reviewed=cost
+    if (reviewed!==cost) {
+      message.textContent='Total changed from ◈ '+num(reviewed)+' to ◈ '+num(cost)+'. Review before sending.'
+      message.hidden=false
+    }
+    shown=action
+    tick()
   }
-  slider.oninput=()=>{qty.value=slider.value;quote()}
-  qty.oninput=quote
   function step(event,delta) {
-    // Do not forward a draft edit to the game's action dispatcher.
     event.stopPropagation()
-    if (!qty.validity.valid || !Number.isSafeInteger(qty.valueAsNumber)) return
+    if (!Number.isSafeInteger(qty.valueAsNumber) || qty.valueAsNumber<0) return
     const next=(type==='buyMarket'?1:-1)*qty.valueAsNumber+delta
-    if (next>buyMax || next< -sellMax) return
+    if (delta>0 ? next>buyMax : next< -sellMax) return
     if (next) type=next>0?'buyMarket':'sellMarket'
     qty.value=Math.abs(next)
-    quote()
+    quote(true)
+  }
+  async function send() {
+    if (sending || submit.disabled || !shown || !submit.isConnected || session!==s) return
+    const accepted=shown
+    const pendingReview=accepted.amount!==reviewed
+    if (latest!==s.state || accepted.shares!==qty.valueAsNumber) { quote(); return }
+    if (pendingReview) { reviewed=accepted.amount; quote(); return }
+    tick()
+    if (submit.disabled) return
+    sending=true
+    tick()
+    try {
+      await s.tradeMarket(accepted)
+      if (s===session && submit.isConnected) {
+        tab='holdings'
+        closeDialog()
+      }
+    } finally {
+      sending=false
+      if (submit.isConnected && s===session) quote()
+    }
   }
   add.onclick=e=>step(e,1)
   subtract.onclick=e=>step(e,-1)
-  maxButton.onclick=()=>{qty.value=type==='buyMarket'?affordable:sellMax;quote()}
+  maxButton.onclick=()=>{qty.value=limit;quote(true)}
+  slider.oninput=()=>{qty.value=slider.value;quote(true)}
+  qty.oninput=()=>quote(true)
   qty.value=initialShares??1
+  marketTickets.set(side,{send,tick})
   quote()
 }
 // Modern auctions transfer existing shares directly. The original wire
@@ -1446,7 +1571,7 @@ document.addEventListener('visibilitychange', () => {
 
 function mayRun() {
   return session?.local && !session.paused && !session.finished && !session.deadline && !session.busy &&
-    !page && !moving && !working && view.phase !== 'over' && !mine() &&
+    (!page || marketOpen()) && !moving && !working && view === session.state && view.phase !== 'over' && !mine() &&
     (!watch || (watch.moves > 0 && !document.hidden))
 }
 function schedule() {
@@ -1468,16 +1593,38 @@ function schedule() {
       // in auctions and trades. A paused move retains its answer so
       // resuming never issues a second paid request for that choice.
       if (!botTask) {
-        const task = botTask = {}
+        const task = botTask = { state:move }
         const bot = opponents[move.actor]
         const action = bot
           ? await selectBot(move, botAction, bot, 45000)
           : await selectBot(move, botAction, opponents.length ? null : undefined)
         if (task !== botTask) return
         task.action = action
+        // A live fill may have advanced the signed head while a shared
+        // model was thinking. Never strand a turn waiting on the old head.
+        if (view !== move || s.state !== move) {
+          schedule()
+          return
+        }
       }
       if (s !== session || view !== move || !mayRun()) return
-      const action = botTask.action
+      let action = botTask.action
+      if (botTask.state !== move) {
+        // Use a pending response only if its original choice is still
+        // offered. Never send the same turn to a paid model twice.
+        const prior = botTask.state
+        if (prior.actor !== move.actor || prior.phase !== move.phase ||
+            prior.turn !== move.turn || prior.round !== move.round ||
+            !legalActions(move).some(m=>JSON.stringify(m)===JSON.stringify(action)))
+          action = botAction(move)
+      }
+      if (action?.type === 'accept') {
+        const wait = Math.max(0,...marketSeats(move,action).map(seat=>s.marketRemaining(seat)))
+        if (wait) {
+          botTimer = setTimeout(schedule, wait)
+          return
+        }
+      }
       botTask = undefined
       if (watch && (watch.moves===1 || move.phase!=='order')) watch.moves--
       if (action) await play(action)
@@ -1601,12 +1748,14 @@ function changed(s, event) {
   const state = s.state,
     action = s.lastAction,
     moveHash = s.stateHash
+  const fill = event === 'move' && ['buyMarket','sellMarket'].includes(action?.type)
+  if (event === 'move' && marketOpen()) refreshMarketDialog(s,state,action)
   queued = queued
     .then(async () => {
       if (s !== session) return
       if (event === 'move') {
-        if (['trade','resign','ipo'].includes(page)) closeDialog()
-        if(state.phase==='offer' && state.actor===s.me && !watch && !['chat','exit','dispute','new'].includes(page) && dialog.open) closeDialog()
+        if (!fill && ['trade','resign','ipo'].includes(page)) closeDialog()
+        if(!fill && !marketOpen() && state.phase==='offer' && state.actor===s.me && !watch && !['chat','exit','dispute','new'].includes(page) && dialog.open) closeDialog()
         previous = view
         if (action.type === 'roll') {
           moving = true
@@ -1621,9 +1770,11 @@ function changed(s, event) {
           moving = false
         } else if (['buy', 'buyMarket', 'sellMarket', 'accept', 'settleTrade', 'stake', 'unstake', 'bid', 'raise', 'ipo'].includes(action.type))
           sound('buy')
+        // A fill changes the portfolio, never the turn or its deadline.
+        if (fill && turnClock?.state === previous) turnClock.state = state
         view = state
-        if(previous.auction?.live && watch?.moves)watch.moves--
-        if(state.auction?.live && !previous.auction && dialog.open && ['trade','tile','lot','profile','chat','bank','card'].includes(page)) closeDialog()
+        if(!fill && previous.auction?.live && watch?.moves)watch.moves--
+        if(!marketOpen() && state.auction?.live && !previous.auction && dialog.open && ['trade','tile','lot','profile','chat','bank','card'].includes(page)) closeDialog()
         if (watch && previous.round!==state.round) watch.moves=0
         if (action.type === 'roll' && previous.phase!=='order' && state.card?.title!=='Double Spend Attack') {
           const mined = state.log
@@ -1649,7 +1800,7 @@ function changed(s, event) {
           tab = 'holdings'
         }
         draw()
-        if (['buyMarket','sellMarket'].includes(action.type) && previous.actor===s.me) {
+        if (fill && (action.seat ?? previous.actor)===s.me && !watch) {
           const paid=Math.abs(previous.players[s.me].balance-state.players[s.me].balance)
           toast((action.type==='buyMarket'?'Bought ':'Sold ')+action.shares+' '+boardFor(state)[action.id].name+' share'+(action.shares===1?'':'s')+' · ◈ '+num(paid))
         }
@@ -1658,9 +1809,11 @@ function changed(s, event) {
         if (view.phase === 'over') {
           if (s.local) await s.exit()
           else settlement()
-        } else if (view.card && action.type === 'roll' && mine()) showCard()
+        } else if (view.card && action.type === 'roll' && mine() && !marketOpen()) showCard()
         else if (view.actor !== previous.actor && mine()) sound('turn')
-        if (['profile','tile','lot','listings','turnMarket','turnStake'].includes(page))
+        if (marketOpen()) {
+          if (state === s.state) refreshMarketDialog(s,state,action)
+        } else if (!fill && ['profile','tile','lot','listings','turnMarket','turnStake'].includes(page))
           closeDialog()
       } else {
         if (state && !moving) view = state
@@ -1885,8 +2038,9 @@ function tilePage(id, activity = 'review') {
     d = p.tiles[id],
     group = GROUPS[t.group],
     owned = d.owner >= 0
-  const moves = mine() && !s.paused ? legalActions(p).filter((a) => a.id === id) : []
-  const can = (x) => moves.some((a) => a.type === x)
+  const moves = mine() && !s.paused && p===s.state ? legalActions(p).filter((a) => a.id === id) : []
+  const pools = !marketUnavailable(s) ? marketActions(s.state,s.me).filter(a=>a.id===id) : []
+  const can = (x) => (x==='buyMarket' || x==='sellMarket' ? pools : moves).some(a=>a.type===x)
   let content = `<div class="feature">${glyph(id, 65)}<div><h3>${t.name}</h3><span style="color:${group?.color || '#ad9cff'}">${group ? group.name + ' · ' + t.symbol : t.kind === 'exchange' ? 'Exchange' : t.kind === 'pool' ? 'Mining pool' : 'Special space'}</span></div></div>`
   if (isAsset(t)) {
     const terms=assetTerms(p,id,owned?undefined:watch?p.actor:s.me)
@@ -1956,7 +2110,7 @@ function tilePage(id, activity = 'review') {
           btn('offer', 'Send offer', 'arrow-left-right', 'wide', `data-id="${id}"`)
       } else if (!moves.length && s.me === d.owner)
         content +=
-          '<p>Manage this property during your turn, outside auctions and offers. Limit of eight changes per turn.</p>'
+          '<p>Build, mortgage or sell to the bank on your turn after rolling. Pool trades are separate.</p>'
     } else if (mine() && p.phase === 'buy' && p.players[s.me].position === id)
       content += btn('close', 'Review purchase', 'shopping-cart', 'wide primary')
     else
@@ -1974,6 +2128,8 @@ function tilePage(id, activity = 'review') {
   }
   if (t.cards) content += deckButton(t, 'See all ' + t.cards.length + ' ' + t.name + ' cards')
   modal('tile', 'Board space', content, activity)
+  marketReviews.set($('#heading'),{s,state:p,id,activity})
+  tickMarket()
 }
 function cardLibrary() {
   // Several spaces draw from the same deck. Use the current match edition
@@ -2078,7 +2234,7 @@ function help() {
  <p>Send a private offer with /offer @name Hive:5 20 for EOS:4 BTC:3. This offers five Hive shares and 20 credits for four EOS shares and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
  ${btn('commands','See table commands',null,'wide')}
  <h4>On your turn</h4>
- <p>Roll both dice and move clockwise. ${view.route?'Roll before buying, trading or staking. The dice roll automatically after seven idle seconds. ':''}End turn shows the actions available now. Open Trade, Buy / sell or Stake to review your options. Other players can see which activity you’re considering, while draft terms stay private. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
+ <p>Roll both dice and move clockwise. ${view.route?'Roll before managing properties or negotiating a turn offer. You may trade pool shares before rolling. The dice roll automatically after seven idle seconds. ':''}End turn shows the actions available now. Open Trade, Buy / sell or Stake to review your options. Other players can see which activity you’re considering, while draft terms stay private. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
  <p>${view.route?'Eight color sets run clockwise. Copper and Cobalt each have two networks. The other six colors have three each.':'Every color has three adjacent networks.'} Small numbers show market cap rank among the ${networks.length} networks as of ${SNAPSHOT}. Prices are in game credits.</p>
  ${btn('markets', 'See ranked networks', 'chart-no-axes-column-increasing', 'wide')}
@@ -2090,7 +2246,7 @@ function help() {
  ${view.order ? `<h4>Live auctions</h4><p>Tap Raise hand to bid the asking price${view.route?'':' for a property or an IPO lot'}. Anyone eligible can bid at once. Each accepted bid raises the asking price and restarts the seven-second timer. The high bidder wins when time runs out or nobody can bid higher. ${view.fallingAsk?'When a bank property gets no bid, the bank halves the price every seven seconds, rounding down to one credit. If the final price gets no bid, the lot closes unsold.':'With no bid, the asset stays put.'}</p>` : "<h4>Scheduled auctions</h4><p>Bid or pass in turn. Passing ends your participation in this auction.</p>"}
  ${view.route ? `<h4>Network IPOs and trading pools</h4>
  <p>The first purchase or winning auction is the IPO. The buyer gets 80 shares and controls the network. The pool opens with 20 shares and one quarter of the price paid. A sale for ◈ 80 opens with 20 shares and ◈ 20, or ◈ 1 per share.</p>
- <p>Open Portfolio, choose a network and buy from or sell to its pool. Each Buy adds one share and each Sell subtracts one. Press Send to confirm the quoted trade. Try /market ETH 3 or /cashout ETH 3 to review a quote. Spot price is pool credits divided by pool shares. Buying pushes the price up. Selling pushes it down. Each trade preserves the product of the two reserves before rounding. Total cost rounds up and proceeds round down to whole credits. At least one share stays in the pool and one with a player.</p>
+ <p>Select a network on the board or in Portfolio. Trade with its pool on anyone’s turn, even during a roll or auction. A bid or offer can reserve credits and shares. Each Buy adds one share and each Sell subtracts one. Press Send to confirm the quote. If the total changes, review it first. After a share purchase or sale, wait five seconds before trading again on any network. You can prepare the next order during the countdown. Try /market ETH 3 or /cashout ETH 3 to review a quote. Spot price is pool credits divided by pool shares. Buying pushes the price up. Selling pushes it down. Each trade preserves the product of the two reserves before rounding. Total cost rounds up and proceeds round down to whole credits. At least one share stays in the pool and one with a player.</p>
  <h4>ICO · Auction your shares</h4>
  <p>As operator you can sell some shares to the pool, then offer any of your remaining shares to players in an ICO. Choose ICO from the network card after rolling. Compare the opening bid with what the pool would pay for that lot. You can earn more from bidders without moving the pool price.</p>
  <p>One ICO per turn. The highest bidder pays you directly for existing shares. No new shares are issued. If nobody meets your opening bid, you keep them. Selling below 80% blocks new construction across the set.</p>
@@ -3481,6 +3637,7 @@ async function respond(kind,id) {
   const s=session
   checkMove(s)
   const q=offers.pick(s,id,kind!=='no')
+  if (kind==='yes' && tradeWait(s,q)) throw Error('Wait '+tradeWait(s,q)+'s before accepting this share trade.')
   if (kind==='counter') {
     if (!q.incoming) throw Error('Wait for a reply.')
     return openDeal(true,undefined,q.terms.from,q.signed?undefined:q)
@@ -3621,11 +3778,7 @@ async function command(type, id) {
       'offline',
       'proof',
       'camera',
-      'markets',
       'historyCards',
-      'tiles',
-      'tile',
-      'profile',
       'bank',
     ].includes(type)
   ) {
@@ -3642,6 +3795,12 @@ async function command(type, id) {
   if (moves.has(type)) {
     const privateDeal=page==='lot' && ['buyShares','sellShares'].includes(type) && $('dialog [data-deal]')
     if ((!mine() && !privateDeal) || moving || session.busy) return
+    if (type==='accept' && tradeWait(session)) throw Error('Wait '+tradeWait(session)+'s before accepting this share trade.')
+    if (page==='lot' || page==='tile') {
+      const review=marketReviews.get($('#heading'))
+      if (!review || review.s!==session || review.state!==session.state)
+        throw Error('The position changed. Reopen the property to review the latest terms.')
+    }
     const a = { type }
     if (id != null) a.id = id
     if (type === 'bid') a.amount = Number($('#bid').value)
@@ -3860,6 +4019,7 @@ async function command(type, id) {
           (id !== session.me ? contactButton(session) : '') +
           holdings(id),
       )
+      marketReviews.set($('#heading'),{s:session,state:view,id})
       return
     case 'readyIPOs':
       if (view.route) {
@@ -4108,20 +4268,18 @@ document.addEventListener('click', async (e) => {
   enableAudio(!mute)
   if (!['sound', 'roll'].includes(type)) sound('click')
   if (type === 'connect' && $('#connection')) $('#connection').textContent = 'Checking WebRTC…'
+  if (type==='buyMarket'||type==='sellMarket') {
+    const draft=marketTickets.get($('#poolSide'))
+    if (page==='lot' && draft) {
+      try { await draft.send() }
+      catch (e) { toast(e.message || String(e)) }
+    }
+    return
+  }
   const was = el.disabled
   el.disabled = true
   try {
-    if (type==='buyMarket'||type==='sellMarket') {
-      const quote=marketQuotes.get(el)
-      if (!quote || quote.p!==view || page!=='lot' || !mine() ||
-          quote.action.type!==type || quote.action.shares!==$('#quantity').valueAsNumber)
-        throw Error('This quote changed. Review the pool again.')
-      checkMove(quote.s)
-      tab='holdings'
-      await play(quote.action)
-      await queued
-      if(page==='lot' && el.isConnected) closeDialog()
-    } else if(type==='confirmClaim'){
+    if(type==='confirmClaim'){
       const selected=session
       // Bind the request to the claim on the clicked button, never to a
       // fresh snapshot that may have changed in transit.
@@ -4195,7 +4353,7 @@ async function boot() {
     ),
   )
   board = createBoard($('#board'), (i) => {
-    if (!moving && view) tilePage(i)
+    if (view) tilePage(i)
   })
   if (homeFrame) {
     const user = await homePlayer()

@@ -218,3 +218,15 @@
 .pool-stepper + .market-size { align-items: center; }
 .pool-stepper + .market-size #lotSlider { min-width: 0; flex: 1; }
 .pool-stepper + .market-size #marketMax { margin: 0; min-height: 36px; }
+[data-pool-clock] { color: #a6ead9; font-variant-numeric: tabular-nums; }
+#poolUpdate {
+  color: #ffda98;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  background: #3b2c32;
+}
+#poolUpdate + button:disabled { color: #e1dcff; background: #39335a; opacity: 1; }

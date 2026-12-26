@@ -6,6 +6,8 @@ Coinopoly plays offline by default. In **New game → Solo**, choose one of the 
 - **Tournament · offline** runs the bundled learned policy trained on public practice decisions. Both offline strategies run in the browser and work without model credentials.
 - **AI via Home** is available when Home exposes its model bridge. Choose **Share models** to approve access, then select the model for each computer seat. A seat can use the offline strategy while another uses a shared model. **Watch AI vs AI** lets you assign computer seats, step through decisions, or run part of a round.
 
+**Share trading runs independently of turns.** Every computer seat checks public holdings and prices while others play, including during dice animations and auctions. A local strategy compares the total cost of each lot with its expected rent and closing value. It can hold, buy up to five shares or sell up to six, while protecting building rights and reserving cash. A successful fill starts that seat’s five-second cooldown for all networks and both directions. There is no per-round limit and no obligation to trade. The local strategy runs for all seats, including Home-advised seats, without additional model calls. You can see who traded in Activity.
+
 Solo live bidders use the local `botAuctionBid(state, seat)` policy even when the seat uses a Home model for other decisions. A seven-second auction does not wait on a provider query. The player or protocol still initiates and signs every actual move. See [RULES.md](RULES.md) for the strategy hook.
 
 ## Fictional table banter

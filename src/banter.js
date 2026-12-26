@@ -199,6 +199,8 @@ function marketLines(state, place, human, text) {
   if (isAsset(place) && place.kind !== 'property') return [`${place.name} is sold as a whole. Only colored networks have shares.`]
   const opening='The first purchase or winning bid is the IPO. The buyer gets 80 shares and the other 20 start a trading pool.'
   if (/\b(amm|liquidity pool)\b/.test(text)) return ['Each network has a pool of shares and credits. Buying pushes the price up and selling lowers it. The pool keeps 20% of every stake, even after unstaking.']
+  if (state.marketClock && /\b(off.turn|before|when|often|time|cooldown|seconds|wait|while)\b/.test(text))
+    return ['You can buy or sell pool shares on any turn, even while someone rolls. Each player can trade once every five seconds across all networks.']
   if (place?.kind !== 'property') return [opening]
   if (state.tiles[place.id].owner < 0)
     return [`${place.name} lists for ${place.price} credits. ${opening}`]
@@ -317,6 +319,8 @@ function linesFor(topic, state, seat, voice, text, place, human) {
       return ['To list a network, run all three active networks in its color, with at least one node on each. Then auction a share lot.',
         'An IPO auctions part of an eligible network. Its investors get a cut of future rent, and the issuer receives the winning bid.']
     case 'trade': {
+      if (state.marketClock && /\b(shares?|pools?|before|often|cooldown|while|off.turn)\b/.test(text))
+        return ['Trade pool shares on any turn, even before you roll. You can send one order every five seconds across all networks.']
       if (state.route && (state.phase==='roll' || state.phase==='order')) return ['Roll first. Trades and all other financial decisions open after the turn’s roll.']
       const offer = state.offer
       if (offer?.type === 'request') return ['The table is asking for offers. The invited player can send one back or pass.',

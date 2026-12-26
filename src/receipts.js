@@ -145,6 +145,14 @@ const ping = (table,nonce) => encoder.encode(['cryptopoly/ping/v1',table,nonce].
 export const signPing = (key,table,nonce) => signBytes(key,ping(table,nonce))
 export const checkPing = (key,table,nonce,sig) => checkBytes(key,ping(table,nonce),sig)
 
+// A trader may authorize a quote while another seat is coordinating the
+// next move. This consent is parent-bound and never a signature over a
+// successor. Only the all-seat signatures on the committed move survive.
+const marketIntent = (proof,action) => encoder.encode(
+  ['coinopoly/market-intent/v1',proof.session,proof.sequence,proof.hash,canonical(action)].join('|'))
+export const signMarket = (key,proof,action) => signBytes(key,marketIntent(proof,action))
+export const checkMarket = (key,proof,action,sig) => checkBytes(key,marketIntent(proof,action),sig)
+
 export const RANKED_BITS=13
 function completedBytes(c, rounds, archived=false) {
   const count=c.balances.length*rounds
@@ -221,11 +229,14 @@ export async function initial(meta) {
   const ranked=Object.hasOwn(meta,'allSeatBits')
   if(ranked) check(meta.allSeatBits===RANKED_BITS && meta.earn===true && token==='OPLY',
     'Invalid ranked proof schedule')
-  const state = (preset ? createIpoGame : createGame)(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true,ranked})
+  const liveMarket=Object.hasOwn(meta,'liveMarket')
+  if (liveMarket) check(meta.liveMarket===true && (meta.openingRoll===true || ranked),'Invalid live market rules')
+  const state = (preset ? createIpoGame : createGame)(names,maxRounds,{history:false,openingRoll:meta.openingRoll===true,ranked,liveMarket})
   const boardHash = meta.openingRoll || ranked
     ? await boardDigest(BOARD_VERSION,boardFor(state),setsFor(state))
     : await boardDigest(originalVersion,HISTORICAL_BOARD,GROUPS)
   const data = { boardHash, pieces:[...pieces], state, heads:terms.commitments, rolls:0, diceHash:session, token, ante }
+  if (liveMarket) data.liveMarket=true
   if (meta.openingRoll!==undefined) data.openingRoll=meta.openingRoll
   if (meta.idleSeconds!==undefined || maxRounds===0) {
     const idle=meta.idleSeconds===undefined ? 120 : meta.idleSeconds
@@ -293,7 +304,7 @@ export async function advance(current, input, reveals=[]) {
 // Reconstruct only released openings. No order, prices or rule switches
 // proposed by a peer or stored in unsigned metadata are used here.
 async function priorOpenings(data) {
-  if (data.allSeatBits) return []
+  if (data.allSeatBits || data.liveMarket) return []
   if (data.openingRoll) {
     const boardHash=await boardDigest(originalVersion,BOARD,GROUPS)
     // Rebuild the old game, including the IPO preset's original prices,

@@ -417,7 +417,7 @@ export function canvasBoard(host, onPick) {
   surface.addEventListener('pointerleave', () => hover(-1))
   surface.addEventListener('click', (e) => {
     const id = pick(e)
-    if (!busy && id >= 0) onPick(id)
+    if (id >= 0) onPick(id)
   })
   async function roll(prev, s, speed = 1, hash) {
     hover(-1)

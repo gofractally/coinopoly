@@ -15,7 +15,7 @@ window.inspectAuction = async function(dice, ipo, spectator, live=false, pair) {
   const e = await import('./engine.js')
   const names = ['Rhea','Orion','Skye']
   // Retain the old IPO-auction fixture for existing signed games.
-  let state = e.createGame(names,12,{openingRoll:live,historical:ipo})
+  let state = e.createGame(names,12,{openingRoll:live,historical:ipo,liveMarket:live&&!ipo})
   let target
   if(live)for(const dice of [[5,6],[3,5],[1,2]])state=e.applyAction(state,{type:'roll',dice})
   if(ipo) for (const id of [1,2,3]) {
@@ -178,8 +178,12 @@ try {
     const close=()=>dialog.locator('[data-do=close]').first().click()
     await close()
     await page.evaluate(()=>window.inspectAuction(null,false,false,true,'pre-roll'))
-    assert.equal(await dialog.locator('[data-do=marketLot],[data-do=cashoutLot],[data-do=trade],[data-do=stake],[data-do=sell],[data-do=offerLot],[data-do=prepareIPO]').count(),0)
-    assert.match(await dialog.innerText(),/Roll the dice before trading/)
+    assert.equal(await dialog.locator('[data-do=trade],[data-do=stake],[data-do=sell],[data-do=offerLot],[data-do=prepareIPO]').count(),0)
+    assert.equal(await dialog.locator('[data-do=marketLot],[data-do=cashoutLot]').count(),2)
+    await dialog.locator('[data-do=marketLot]').click()
+    await dialog.locator('#quantity').fill('2')
+    assert.ok(await dialog.locator('[data-do=buyMarket]').isEnabled())
+    assert.match(await dialog.locator('#lotOutput').innerText(),/80 → 82/)
     await close()
     await page.evaluate(()=>window.inspectAuction(null,false,false,true,'low'))
     await dialog.locator('[data-do=marketLot]').click()

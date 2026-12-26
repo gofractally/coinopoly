@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createIpoGame, applyAction, stakeCost, rent } from '../src/engine.js'
+import { createIpoGame, applyAction, stakeCost, rent, marketQuote, MARKET_INTERVAL } from '../src/engine.js'
 import { turnOptions, turnActivity } from '../src/turn-options.js'
 
 function turn() {
-  let game=createIpoGame(['Rhea','Orion'],0,{openingRoll:true})
+  let game=createIpoGame(['Rhea','Orion'],0,{openingRoll:true,liveMarket:true})
   for (const dice of [[6,5],[2,1],[1,3]]) game=applyAction(game,{type:'roll',dice})
   assert.equal(game.phase,'end')
   return game
@@ -26,7 +26,8 @@ test('end-of-turn shortcuts respect active options and the management limit',()=
   p.managed=8
   const capped=turnOptions(p)
   assert.equal(capped.trade || capped.ipo,false)
-  assert.deepEqual(capped.market,[])
+  assert.deepEqual(capped.market,[1,2,3].flatMap(id=>
+    [{id,type:'buyMarket'},{id,type:'sellMarket'}]))
   assert.deepEqual(capped.building,[])
 })
 
@@ -36,9 +37,9 @@ test('market shortcuts for an operator warn before selling control',()=>{
   assert.ok(options.market.some(a=>a.id===2 && a.type==='buyMarket'))
   assert.ok(options.market.some(a=>a.id===2 && a.type==='sellMarket'))
   assert.equal(stakeCost(p,2),45)
-  const state=applyAction(p,{type:'sellMarket',id:2,shares:3})
+  const state=applyAction(p,{...marketQuote(p,0,'sellMarket',2,3),seat:0,at:100})
   assert.equal(turnOptions(state).building.some(a=>a.stake),false)
-  const bought=applyAction(state,{type:'buyMarket',id:2,shares:3})
+  const bought=applyAction(state,{...marketQuote(state,0,'buyMarket',2,3),seat:0,at:100+MARKET_INTERVAL})
   assert.equal(turnOptions(bought).building.filter(a=>a.stake).length,3)
   assert.equal(rent(applyAction(bought,{type:'stake',id:2}),2)-rent(bought,2),27)
 })
