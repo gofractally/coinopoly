@@ -275,7 +275,7 @@ export async function invitations(
     if (active?.step === 'connecting' && (active.table.ready || active.table.connectionLost))
       wipe(active)
   }
-  async function send(to, table) {
+  async function send(to, table, stakeId) {
     releaseConnected()
     check(!active, 'Close the current invitation first.')
     check(validAccount(to) && account !== to, 'Choose a different Home account.')
@@ -284,7 +284,7 @@ export async function invitations(
     const local = await here()
     const kp = await exchange()
     check(!active && !closed, 'Another invitation is active.')
-    const invite = { id: random(), to, key: kp.pub, expires: Date.now() + lifetime, cfg }
+    const invite = { id: random(), to, key: kp.pub, expires: Date.now() + lifetime, cfg, ...(stakeId ? {stakeId} : {}) }
     const slot = { host: true, local, remote: to, table, invite, exchange: kp, step: 'waiting' }
     arm(slot, lifetime)
     try {
@@ -469,7 +469,8 @@ export async function invitations(
       releaseConnected()
       if (
         active ||
-        !exact(msg, 'id', 'to', 'key', 'expires', 'cfg') ||
+        !exact(msg, 'id', 'to', 'key', 'expires', 'cfg', ...(msg.stakeId !== undefined ? ['stakeId'] : [])) ||
+        (msg.stakeId !== undefined && (!hex32(msg.stakeId) || !msg.cfg?.funded)) ||
         msg.to !== account ||
         !Number.isSafeInteger(msg.expires) ||
         msg.expires <= Date.now() ||
@@ -479,7 +480,7 @@ export async function invitations(
         !remember(id)
       )
         return
-      const offer = Object.freeze({ from, instance, expires: msg.expires, ...msg.cfg })
+      const offer = Object.freeze({ from, instance, expires: msg.expires, ...msg.cfg, ...(msg.stakeId ? {stakeId:msg.stakeId} : {}) })
       const slot = { offer, host: false, remote: from, target: instance, invite: msg, step: 'pending' }
       arm(slot, msg.expires - Date.now())
       if (!onInvite || onInvite(offer) === false) wipe(slot)

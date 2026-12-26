@@ -6,8 +6,16 @@ interface! {
         fn login(user: String, service: String, chain: String);
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
-        /// Read the public practice lobby. Reads never post presence.
+        /// Read public games and the selected account's funded seats. Reads never post presence.
         fn lobby() -> String;
+        /// Read one funded listing, including closed listings missing from the public feed.
+        fn stake(id: String) -> String;
+        /// Approve exactly one Wallet deposit and reserve one seat atomically.
+        fn stake_seat(id: String, seats: u8, token: u32, ante: u64, create: bool) -> String;
+        /// Confirm the full game roster and keys against an already paid seat.
+        fn activate(id:String, network:String, accounts:Vec<String>, token:u32, ante:u64, keys:Vec<String>, commitments:Vec<String>, nonce:String) -> String;
+        /// Return this account's refundable deposit.
+        fn refund_seat(id: String) -> String;
         /// Publish one line as the signed-in account.
         fn post_lobby(text: String) -> String;
         /// List a practice game for up to one hour, or withdraw with ("", 0).
@@ -62,9 +70,25 @@ pub mod live {
         pub id: String,
     }
     #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    pub struct Stake {
+        pub id: String,
+        pub seats: u32,
+        pub token: u32,
+        pub ante: String,
+        pub accounts: Vec<String>,
+        pub remaining: u32,
+        pub status: String,
+        pub session: String,
+        pub confirmed: u32,
+        pub claimed: u32,
+    }
+    #[allow(non_snake_case)]
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
     pub struct Lobby {
         pub games: Vec<Game>,
         pub messages: Vec<Message>,
+        pub stakes: Vec<Stake>,
+        pub myStakes: Vec<Stake>,
     }
     pub struct Root(pub String, pub Lobby);
     #[psio::graphql_object(name = "Query")]
@@ -73,7 +97,7 @@ pub mod live {
         fn user(&self) -> String {
             self.0.clone()
         }
-        /// Open practice games and recent public messages in posting order.
+        /// Practice games, recent public messages, open stakes and the user's own deposits.
         fn lobby(&self) -> Lobby {
             self.1.clone()
         }

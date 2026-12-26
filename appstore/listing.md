@@ -20,6 +20,7 @@ Pick Lambo, Anon, Doge, Rocket, Whale, Bull or Bear. Satoshi deals 19 Chance and
 
 - **Solo.** Choose up to three rivals from seventeen illustrated crypto pioneers, including Bytemaster, Brendan Blumer, Charles Hoskinson and Brock Pierce. Pick a built-in or trained offline strategy, or share models through Home. Model chat replies are optional. Start **IPO practice** with BitShares, Hive and EOS ready to list.
 - **Play offline.** Install Home and open Cryptopoly once while connected. Resume a signed solo game or connect two to four players over the same local network. LAN games use practice credits and text chat.
+- **Funded games.** Choose **Lobby → Host game** to deposit an ante and list a game. Anyone paying the same token and amount can take an open seat. The lobby shows the pot and payout rules before each Wallet approval. A 2 PSI pot split by final cash balances of 1,200 and 800 pays 1.2 and 0.8 PSI.
 - **Game lobby.** Discover open practice games, ask for a seat or send a short room code. Public listings last up to one hour. Posting and listing are public on-chain actions.
 - **Private game.** Invite up to three friends by Home account or choose from Contacts. Chat by text or voice while everyone gets ready. Every player signs each move.
 

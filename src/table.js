@@ -35,7 +35,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     'Free CPL rewards are unavailable on this network')
   const network=ledger ? CHAIN_ID : '0'.repeat(64)
   const s={
-    ...cfg,me,names:[...names],pieces:[piece],local:false,recovery:false,group:true,
+    ...cfg,stakeId:escrow?.stakeId,me,names:[...names],pieces:[piece],local:false,recovery:false,group:true,
     accepted:empty(),checkedIn:empty(),exitVotes:empty(),responded:empty(),
     connected:false,ready:false,connectionLost:false,busy:false,finished:false,
     status:'Checking group connections',error:'',backupError:'',...(lan ? {lan:true} : {introduction:copy(intro)}),
@@ -93,6 +93,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     emit('status',message)
   }
   function close() {
+    clearInterval(pendingPoll)
     if (closed) return
     closed=true
     clocks.clearBid()
@@ -492,10 +493,26 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     for (const k of ['keys','commitments','nonce']) if (k in room)
       check(canonical(room[k])===canonical(t[k]),'Ledger identities differ from this match')
   }
+  let pendingPoll=null
   async function refresh(quiet=false) {
     check(ledger && session,'No ledger selected')
-    const {room,now}=await info()
-    if (!room || closed) return null
+    const {room,now,stakeConfirmations}=await info()
+    if (closed) return null
+    if (!room && s.stakeId && Number.isInteger(stakeConfirmations)) {
+      // A public deposit can only start play after every seat has
+      // confirmed these exact terms and the service creates the room.
+      if (s.room) return s.room
+      s.accepted=s.names.map((_,i)=>!!(stakeConfirmations & (1<<i)))
+      if (!pendingPoll && typeof window!=='undefined') pendingPoll=setInterval(async()=>{
+        if (polling || closed || s.busy) return
+        polling=true
+        try { await refresh(true) } catch(e) { clearInterval(pendingPoll);pendingPoll=null;fail(e) } finally { polling=false }
+      },3000)
+      if (!quiet) emit('status')
+      return null
+    }
+    if (!room) return null
+    clearInterval(pendingPoll)
     checkRoom(room)
     if (quiet===true && canonical(room)===canonical(s.room)) return room
     if (cfg.earn && finished(room)) check(room.status==='settled' && current?.proof.final &&

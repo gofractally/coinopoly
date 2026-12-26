@@ -36,6 +36,10 @@ type Share = {
 type Request<T> = { args: T; result: string }
 type Methods = {
   lobby: Request<Record<string, never>>
+  stake: Request<{ id: string }>
+  stake_seat: Request<{ id: string; seats: number; token: number; ante: string; create: boolean }>
+  activate: Request<Terms & { id: string }>
+  refund_seat: Request<{ id: string }>
   post_lobby: Request<{ text: string }>
   list_game: Request<{ code: string; seats: number }>
   ai_status: Request<Record<string, never>>
@@ -72,6 +76,13 @@ const bridge = {
   async lobby() {
     return JSON.parse(await plugin.call('lobby', {}))
   },
+  async stake(id: string) {
+    return JSON.parse(await plugin.call('stake', { id }))
+  },
+  stakeSeat: (id: string, seats: number, token: number, ante: string, create: boolean) =>
+    plugin.call('stake_seat', { id, seats, token: tokenId(token), ante, create }),
+  activate: (id: string, terms: Terms) => plugin.call('activate', { ...terms, id }),
+  refundSeat: (id: string) => plugin.call('refund_seat', { id }),
   postLobby: (text: string) => plugin.call('post_lobby', { text }),
   listGame: (code: string, seats: number) => plugin.call('list_game', { code, seats }),
   watchLobby(onUpdate: (snapshot: unknown, followed: boolean) => void, onEnd: (error?: string) => void) {

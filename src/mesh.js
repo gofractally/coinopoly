@@ -83,7 +83,7 @@ export async function groupInvites(
     here(g)
     return g
   }
-  async function send(accounts,config) {
+  async function send(accounts,config,stakeId) {
     const names=[account,...accounts]
     check(!active && !closed,'Close the current invitation first.')
     check(names.length>=3 && names.length<=4 && names.every(validAccount) &&
@@ -92,7 +92,7 @@ export async function groupInvites(
     check(validTerms(cfg),'Invalid group table terms.')
     const local=await port.instance(), pair=await exchange()
     check(!closed && !active && validInstance(local) && dock.account===account,'Home connection changed.')
-    const invite={group:true,id:random(),accounts:names,cfg,key:pair.pub,expires:Date.now()+lifetime}
+    const invite={group:true,id:random(),accounts:names,cfg,key:pair.pub,expires:Date.now()+lifetime,...(stakeId?{stakeId}:{})}
     const g=create(invite,0)
     g.instances[0]=local
     g.exchange=pair
@@ -123,7 +123,8 @@ export async function groupInvites(
     const now=Date.now()
     for (const [id,until] of seen) if (until<=now) seen.delete(id)
     if (active || seen.size>=256 || seen.has(msg.id) ||
-      !exact(msg,'group','id','accounts','cfg','key','expires') ||
+      !exact(msg,'group','id','accounts','cfg','key','expires',...(msg.stakeId!==undefined?['stakeId']:[])) ||
+      (msg.stakeId!==undefined && (!hex32(msg.stakeId) || !msg.cfg?.funded)) ||
       !validTerms(msg.cfg) || !validKey(msg.key) || !Number.isSafeInteger(msg.expires) ||
       msg.expires<=now || msg.expires>now+lifetime+5000 || !Array.isArray(msg.accounts) ||
       ![3,4].includes(msg.accounts.length) || msg.accounts[0]!==from ||
@@ -133,7 +134,7 @@ export async function groupInvites(
     const g=create(msg,msg.accounts.indexOf(account))
     g.instances[0]=instance
     g.offer=Object.freeze({group:true,from,instance,expires:msg.expires,
-      accounts:Object.freeze([...g.names]),...msg.cfg})
+      accounts:Object.freeze([...g.names]),...msg.cfg,...(msg.stakeId?{stakeId:msg.stakeId}:{})})
     if (!callbacks.onInvite || callbacks.onInvite(g.offer)===false) finish(g,null,false)
   }
 

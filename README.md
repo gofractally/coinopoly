@@ -8,6 +8,8 @@ Build a network, take it public and collect your share of the rent. Cryptopoly i
 
 [Play inside Home](https://home.tix31.localhost:9657/@cryptopoly/) on the local development chain. Open the standalone HTML file for wallet-free solo practice. The source release includes both compiled Rust services and the test client for the disposable PsiDE ledger. A site-only App Store installation does not enable settlement.
 
+**Open a paid table.** Select **Lobby → Funded games → Host game**. Choose 2–4 seats, the token and an ante. Review the full pot and approve the first deposit in Wallet. Other players choose **Review** and pay the same ante to join in order. When full, select **Connect players**. Everyone reviews the roster, chooses **Ready up** and confirms the paid seat. Confirming uses the deposit already held. See [refunds and settlement](ESCROW.md#open-funded-games).
+
 **Offline play.** Install Home, open Cryptopoly once while connected, and check **Offline ready**. Home remembers successful logins and confirmed roles. Resume solo practice or start a local WebRTC game for two to four people. See [offline setup, storage and LAN games](OFFLINE.md).
 
 Select **Roll dice** to decide who plays first. The default table has three computer opponents. Play to the last player standing or opt into a fixed length of 1–32 rounds. Under **New game → Solo**, pick opponents, an idle limit and a piece. Choose Lambo, Anon, Doge, Rocket, Whale, Bull or Bear.

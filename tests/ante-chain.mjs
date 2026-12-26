@@ -1,0 +1,301 @@
+// node tests/ante-chain.mjs PSIDE_SDK_PATH BUILT_RELEASE_PATH
+// All activity runs on one disposable PsiDE VM with compiled Wallet, client,
+// service and query modules. No online account or network endpoint is used.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+import { createSandbox, fixture, sdkImport } from '../tools/lab.mjs'
+import { newSeat, termsId, random, signProof } from '../src/receipts.js'
+import { duel } from './cpl-vectors.mjs'
+
+const [sdk, release] = process.argv.slice(2)
+assert(sdk && release, 'Pass a local PsiDE SDK and a disposable Cryptopoly build')
+const { loadSchema, compileQuery, readAnswer } = await sdkImport(sdk, 'sdk/pql/pql.js')
+const schema = loadSchema(await readFile(join(release, 'client-plugin/api/schema.bin')))
+const liveQuery = compileQuery(schema, await readFile(join(release, 'source/ui/queries/lobby.graphql'), 'utf8'))
+const clock = Date.now
+let now = duel.now
+Date.now = () => now * 1000
+const lab = await createSandbox(sdk, release)
+const { call } = lab
+const balance = () => lab.snapshot().balances
+const ledger = async (who, session = '') => {
+  const [user, account, data] = await call(who, 'inspect', { session })
+  assert.equal(user, who)
+  const info = JSON.parse(data)
+  assert.equal(info.network, fixture)
+  assert.equal(info.sandbox, true)
+  return { ...info, account }
+}
+const page = async who => JSON.parse(await call(who, 'lobby'))
+const lookup = async (id, who = 'alice') => JSON.parse(await call(who, 'stake', { id }))
+const refund = (who, id, approve) => call(who, 'refund_seat', { id }, approve)
+const reserve = (who, order, allow = true) =>
+  call(who, 'stake_seat', order, row => {
+    assert.equal(row.user, who)
+    assert.equal(row.from.beneficiary, who)
+    assert.equal(row.from.trustee, who)
+    assert.equal(row.to.beneficiary, 'cryptopoly')
+    assert.equal(row.to.trustee, 'cryptopoly')
+    assert.equal(row.token, order.token)
+    assert.equal(row.units, order.ante)
+    assert.equal(row.memo, 'Cryptopoly seat ' + order.id)
+    assert.equal(row.standing, null)
+    if (order.token === 1 && order.ante === '10000') assert.equal(row.amount, '1.0000')
+    return allow
+  })
+const table = (overrides = {}) =>
+  ({ id: random(), create: true, seats: 2, token: 1, ante: '10000', ...overrides })
+const take = (who, order, overrides = {}) => reserve(who, { ...order, create: false, ...overrides })
+
+try {
+  const first = table()
+  const { id } = first
+  const original = balance()
+  await assert.rejects(reserve('', first), /sign|Home account/i)
+  assert.equal(await lookup(id), null)
+  for (const invalid of [{ id: 'A'.repeat(64) }, { seats: 1 }, { seats: 5 }, { token: 0 }, { ante: '0' }, { ante: '2251799813685248' }])
+    await assert.rejects(reserve('alice', { ...first, ...invalid }), /invalid/i)
+  await assert.rejects(reserve('alice', first, false), /declin|refus/i)
+  assert.equal(await lookup(id), null)
+  assert.deepEqual(balance(), original)
+
+  // CPL payouts use an inbox. The withdrawal and collect must both roll
+  // back on decline. Seed it through a real completed free-game certificate.
+  await call('alice', 'accept_cpl', {}, () => true)
+  const cplBalance = async () => (await call('alice', 'cpl'))[6]
+  for (const who of duel.users) await call(who, 'enroll', duel.args)
+  await call('alice', 'attest', duel.cert)
+  await call('alice', 'claim', { session: duel.cert.session }, () => true)
+  await call('alice', 'read_wallet', {}, () => true)
+  assert.equal(await cplBalance(), '1200.00')
+  const cpl = table({ token: Number((await call('alice', 'cpl'))[0]), ante: '500' })
+  await reserve('alice', cpl)
+  const collect = allow => refund('alice', cpl.id, row => {
+    assert.equal(row.memo, 'Cryptopoly seat ' + cpl.id)
+    assert.equal(row.units, cpl.ante)
+    assert.equal(row.token, cpl.token)
+    assert.equal(row.from.kind, 16)
+    assert.equal(row.from.trustee, 'cryptopoly')
+    assert.equal(row.from.beneficiary, 'alice')
+    assert.equal(row.to.trustee, 'alice')
+    return allow
+  })
+  await assert.rejects(collect(false), /declin/i)
+  assert.equal((await lookup(cpl.id)).claimed, 0)
+  assert.equal(await cplBalance(), '1195.00')
+  await collect(true)
+  assert.equal((await lookup(cpl.id)).claimed, 1)
+  assert.equal(await cplBalance(), '1200.00')
+  assert.equal(await call('alice', 'cpl_inbox'), '0.00')
+  console.log('Declined and successful CPL refund through the holder’s Wallet passed.')
+
+  await call('bob', 'accept_cpl', {}, () => true)
+  await call('bob', 'claim', { session: duel.cert.session }, () => true)
+
+  // Check the generated selection and the real subscription, including identity
+  // scoping. A listing is visible only once the corresponding payment lands.
+  await page('alice')
+  const frames = []
+  const stop = await lab.watch(liveQuery.request, frame => frames.push(frame))
+  const live = async block => {
+    const deadline = performance.now() + 15000
+    while (performance.now() < deadline) {
+      while (frames.length) {
+        const frame = frames.shift()
+        assert.equal(frame.type, 'live')
+        if (frame.block < block) continue
+        const result = JSON.parse(readAnswer(schema, liveQuery, frame.answer))
+        assert(!result.errors?.length, JSON.stringify(result.errors))
+        return result.data.lobby
+      }
+      await wait(5)
+    }
+    assert.fail('No paid lobby update at block ' + block)
+  }
+  assert.deepEqual((await live(0)).stakes, [])
+  assert(await reserve('alice', first))
+  assert.deepEqual(lab.receipts.at(-1).methods,
+    ['cryptopoly.prepare', 'tokens.transfer', 'cryptopoly.stakeSeat'])
+  const listed = {
+    id, seats: 2, token: 1, ante: '10000', accounts: ['alice'], remaining: 3600,
+    status: 'open', session: '', confirmed: 0, claimed: 0,
+  }
+  const update = await live(lab.snapshot().block)
+  assert.deepEqual(update.stakes, [listed])
+  assert.deepEqual(update.myStakes, [listed])
+  await stop()
+  assert.deepEqual(await lookup(id), listed)
+  assert.deepEqual((await page('bob')).stakes, [listed])
+  assert.deepEqual((await page('bob')).myStakes, [])
+  const afterFirst = balance()
+  assert.equal(afterFirst.alice, original.alice - 10000)
+  await assert.rejects(reserve('bob', first), /already used/i)
+  await assert.rejects(take('alice', first), /already funded/i)
+  await assert.rejects(refund('bob', id), /no paid seat/i)
+  for (const change of [{ seats: 3 }, { token: cpl.token }, { ante: '10001' }])
+    await assert.rejects(take('bob', first, change), /terms changed/i)
+  assert.deepEqual(await lookup(id), listed)
+  assert.deepEqual(balance(), afterFirst)
+  await take('bob', first)
+  const paid = balance()
+  assert.equal(paid.bob, original.bob - 10000)
+  assert.deepEqual(await lookup(id), { ...listed, status: 'full', remaining: 300, accounts: ['alice', 'bob'] })
+  await assert.rejects(take('carol', first), /closed|full/i)
+  await assert.rejects(refund('alice', id), /awaiting/i)
+  assert.deepEqual(balance(), paid)
+  console.log('Wallet approval, live PQL, exact deposit, duplicate/mismatched seats and full-table rollback passed.')
+
+  const seats = await Promise.all([newSeat(), newSeat()])
+  const accounts = [(await ledger('alice')).account, (await ledger('bob')).account]
+  const terms = {
+    network: fixture, accounts, token: first.token, ante: first.ante,
+    keys: seats.map(s => s.key), commitments: seats.map(s => s.commitment), nonce: random(),
+  }
+  const session = await termsId(terms)
+  const activate = (who, change = {}) => call(who, 'activate', { id, ...terms, ...change })
+  await assert.rejects(activate('carol'), /identity/i)
+  await assert.rejects(activate('alice', { accounts: [...accounts].reverse() }), /roster/i)
+  await assert.rejects(activate('alice', { ante: '9999' }), /ante/i)
+  await activate('bob')
+  assert.deepEqual(lab.receipts.at(-1).methods, ['cryptopoly.activate'])
+  assert.equal((await lookup(id)).confirmed, 2)
+  assert.equal((await lookup(id)).session, session)
+  assert.equal((await ledger('alice', session)).room, null)
+  await assert.rejects(activate('bob'), /already confirmed/i)
+  await assert.rejects(activate('alice', { nonce: random() }), /disagree/i)
+  await assert.rejects(call('alice', 'join', terms, () => true), /reserv|public/i)
+  await activate('alice')
+  assert.deepEqual(lab.receipts.at(-1).methods, ['cryptopoly.activate'])
+  assert.deepEqual(balance(), paid)
+  assert.equal((await lookup(id)).confirmed, 3)
+  assert.equal((await lookup(id)).status, 'active')
+  assert.deepEqual((await page('alice')).stakes, [])
+  assert.equal((await page('bob')).myStakes[0].session, session)
+  assert.equal((await ledger('alice', session)).room.status, 'active')
+  await assert.rejects(refund('bob', id), /active/i)
+  const proof = { session, sequence: 2, hash: random(), balances: [1200, 800], final: true }
+  const signatures = await Promise.all(seats.map(s => signProof(s.sign, proof)))
+  const { final, ...signed } = proof
+  await call('bob', 'submit', { ...signed, signatures, closing: final })
+  assert.deepEqual((await ledger('alice', session)).room.payouts, ['12000', '8000'])
+  await call('alice', 'claim', { session })
+  await assert.rejects(call('alice', 'claim', { session }), /nothing/i)
+  await call('bob', 'claim', { session })
+  assert.equal(balance().alice, original.alice + 2000)
+  assert.equal(balance().bob, original.bob - 2000)
+  for (const who of ['alice', 'bob']) assert.deepEqual((await page(who)).myStakes, [])
+  const settled = balance()
+  console.log('Two confirmed deposits activated with no second charge, signed close and exact one-time payouts passed.')
+
+  const early = table({ seats: 4 })
+  await reserve('alice', early)
+  await take('carol', early)
+  await take('bob', early)
+  assert.deepEqual((await lookup(early.id)).accounts, ['alice', 'carol', 'bob'])
+  await refund('carol', early.id)
+  assert.equal((await lookup(early.id)).status, 'cancelled')
+  assert.equal((await page('bob')).myStakes[0].claimed, 2)
+  assert.deepEqual((await page('carol')).myStakes, [])
+  await assert.rejects(refund('carol', early.id), /already refunded/i)
+  await assert.rejects(take('door', early), /closed/i)
+  await refund('alice', early.id)
+  await refund('bob', early.id)
+  assert.equal((await lookup(early.id)).claimed, 7)
+  await assert.rejects(reserve('alice', early), /already used/i)
+  assert.deepEqual(balance(), settled)
+
+  const timeout = table()
+  await reserve('alice', timeout)
+  await take('bob', timeout)
+  const pending = { id: timeout.id, nonce: random() }
+  now += 299
+  await activate('alice', pending)
+  assert.equal((await lookup(timeout.id)).remaining, 1)
+  await assert.rejects(refund('bob', timeout.id), /awaiting/i)
+  now++
+  // A successful action advances the disposable ledger clock for PQL.
+  await call('alice', 'post_lobby', { text: 'Activation deadline' })
+  await assert.rejects(activate('bob', pending), /not awaiting/i)
+  assert.equal((await lookup(timeout.id)).status, 'expired')
+  assert.deepEqual((await page('alice')).stakes, [])
+  assert.equal((await page('alice')).myStakes[0].confirmed, 1)
+  await refund('bob', timeout.id)
+  await refund('alice', timeout.id)
+
+  const stale = table()
+  await reserve('alice', stale)
+  now += 3599
+  await call('alice', 'post_lobby', { text: 'One second left' })
+  assert.equal((await lookup(stale.id)).remaining, 1)
+  now++
+  await call('bob', 'post_lobby', { text: 'Listing deadline' })
+  await assert.rejects(take('bob', stale), /expired/i)
+  assert.deepEqual((await page('alice')).stakes, [])
+  assert.equal((await page('alice')).myStakes[0].status, 'expired')
+  await refund('alice', stale.id)
+  assert.deepEqual((await page('alice')).myStakes, [])
+  assert.deepEqual(balance(), settled)
+  console.log('Early cancellation, independent refunds, 300-second confirmation window and one-hour listing expiry passed.')
+} finally {
+  lab.close()
+  Date.now = clock
+}
+
+// A second VM bypasses the UI and plugin. The ledger must enforce payment
+// even if a caller constructs the action bytes directly.
+async function directTransfers() {
+  const { createRuntime } = await sdkImport(sdk, 'chain-runtime.mjs')
+  const { createHash } = await import('node:crypto')
+  const run = await createRuntime()
+  const modules = await Promise.all(['cryptopoly', 'cryptopoly+1'].map(name =>
+    readFile(join(release, 'server', name + '.wasm'))))
+  run.stageServices(modules, 'cryptopoly')
+  const rpc = data => run('chain_live', JSON.stringify({ now, ...data }))
+  const boot = rpc({ op: 'boot', app: 'cryptopoly',
+    services: modules.map(m => createHash('sha256').update(m).digest('hex')) })
+  assert.equal(boot.chainId, fixture)
+  const tx = (...actions) => {
+    const result = rpc({ op: 'submit', user: 'alice', actions })
+    if (!result.ok) throw Error(result.error)
+  }
+  const funds = () => rpc({ op: 'balances' }).balances.alice
+  const start = funds()
+  const id = random()
+  const memo = 'Cryptopoly seat ' + id
+  const own = user => ({ trustee: user, beneficiary: user, kind: 0, tag: '0' })
+  const pay = (amount = 1, note = memo) => ({
+    service: 'tokens', method: 'transfer', args: {
+      token_id: 1, from: own('alice'), to: own('cryptopoly'), amount: { value: amount },
+      memo: note, data: '', flags: 0, terms: 0,
+    },
+  })
+  // Derive the 2-seat, 1-unit order from the release's generated PSSZ
+  // vectors. The table ID is the only variable-length field in each tuple.
+  const { actions } = JSON.parse(await readFile(join(release,
+    'interfaces/cryptopoly/vectors/pssz.json'), 'utf8'))
+  const action = (method, bytes) => ({ service: 'cryptopoly', method, bytes })
+  const prepare = action('prepare', actions.prepare.params.validHex)
+  const forTable = method => {
+    const bytes = Buffer.from(actions[method].params.validHex, 'hex')
+    const offset = 4 + bytes.readUInt32LE(4)
+    assert.equal(bytes.toString('utf8', offset), 'a')
+    return Buffer.concat([bytes.subarray(0, offset), Buffer.from(id)])
+  }
+  const bytes = forTable('stakeSeat')
+  assert.deepEqual(JSON.parse(actions.stakeSeat.params.ijson),
+    { id: 'a', seats: 1, token: 1, ante: 1, create: true })
+  bytes[8] = 2
+  const create = action('stakeSeat', bytes.toString('hex'))
+  for (const before of [[], [pay(2)], [pay(1, 'Cryptopoly seat ' + random())], [pay(), prepare]]) {
+    assert.throws(() => tx(prepare, ...before, create), /exact ante/i)
+    assert.equal(funds(), start)
+  }
+  tx(prepare, pay(), create)
+  assert.equal(funds(), start - 1)
+  tx(action('refundSeat', forTable('refundSeat').toString('hex')))
+  assert.equal(funds(), start)
+  console.log('Direct unpaid, wrong-amount, wrong-table and nonadjacent payment rejection passed.')
+}
+await directTransfers()

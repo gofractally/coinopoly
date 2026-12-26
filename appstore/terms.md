@@ -34,7 +34,8 @@ A direct connection can reveal network details to other players. Voice chat requ
 
 At the scheduled finish, the bank buys back holdings. **An early exit counts only cash on hand.** Submit the exit signed by all players to settle immediately.
 
-- **Unfilled table.** If a seat stays unpaid for five minutes after the first deposit, cancel the table and claim your deposit.
+- **Public table.** The first deposit opens a listing for up to one hour. Each player pays once. Seats fill in payment order. Any depositor can withdraw before the last seat fills, closing the listing. After the last payment every player has five minutes to confirm the roster and connection. If the game fails to start, each depositor claims their refund in Lobby. A host cannot spend another seat’s deposit.
+- **Private unfilled table.** If a seat stays unpaid for five minutes after the first deposit, cancel the table and claim your deposit.
 - **Dispute.** Submit the latest checkpoint signed by all players or respond on the test ledger before its five-minute deadline. **Missing the deadline forfeits your entire share.** Signing a turn alone does not register a response. A newer signed checkpoint restarts the five minutes. Prior responses still count. After the deadline, finalize the result.
 - **Payout.** Eligible players split the entire pot, including bank funds and forfeitures, in proportion to closing credit balances. If all eligible balances are zero, they split it equally. Each player claims their own allocation.
 
