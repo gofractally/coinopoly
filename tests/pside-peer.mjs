@@ -105,8 +105,8 @@ const alice = 'alice',
 const popup = () => p.locator('.sim-modal[open]')
 const read = (user, selector = 'body', scroll = false) =>
   p.evaluate(([user, s, b]) => window.measure.get(user)?.(s, b), [user, selector, scroll])
-async function wait(user, selector, pattern) {
-  const until = Date.now() + 20000
+async function wait(user, selector, pattern, timeout=20000) {
+  const until = Date.now() + timeout
   while (Date.now() < until) {
     if (await p.evaluate(() => window.missingPeer))
       throw Error('This PsiDE preview does not expose the Home peer transport required for account invitations.')
@@ -138,7 +138,7 @@ async function fill(user, selector, value) {
 async function next(selector, value) {
   if ((await read(alice, selector)).value === value) return
   await click(alice, selector)
-  await p.keyboard.type(value === 'limit' ? 'f' : value === 'earn' ? 'e' : value === 'sandbox' ? 'ps' : 'ch')
+  await p.keyboard.type(value === 'limit' ? 'f' : value === 'earn' ? 'r' : value === 'sandbox' ? 'ps' : 'ch')
   await p.waitForTimeout(140)
   assert.equal((await read(alice, selector)).value, value)
 }
@@ -209,12 +209,10 @@ try {
   for (const user of [alice, bob]) {
     await action(user, 'ante')
     if (earn) {
-      await wait(user, '#oply-agree')
-      await click(user, '#oply-agree')
-      await click(user, '[data-rules=continue]')
-      await popup().waitFor()
-      assert.match(await popup().innerText(), /accept.*oply|oply.*accept/is)
-      await popup().locator('button.primary').click()
+      // Enabling CPU work is the only opt-in at a free table. No Wallet
+      // asset acceptance or payment is needed to compete for inbox credits.
+      assert.equal((await read(user, '#oply-agree')).found, false)
+      assert.equal(await popup().count(), 0)
       continue
     }
     await popup().waitFor()
@@ -230,12 +228,40 @@ try {
   await action(alice, 'roll')
   await Promise.all([alice, bob].map((user) => wait(user, '#receipt code', /#001/)))
   if (!earn) await wait(bob, '#decision[data-phase=order] [data-do=roll]')
-  if (earn) await Promise.all([alice, bob].map((u) => wait(u, '#powerStatus', /1\/2 proofs/)))
   await screen('roll')
+  if (earn) {
+    const both = (fn) => Promise.all([alice,bob].map(fn))
+    // One fixed round is two rolls and two proofs per roll. Use only DOM
+    // controls, including the history card if either roll draws one.
+    const endTurn = async (user) => {
+      const control = '#decision button:is([data-do=buy],[data-do=end]):enabled'
+      await wait(user, control)
+      if ((await read(user, 'dialog[open] .modal-body [data-do=close]')).found)
+        await click(user, 'dialog[open] .modal-body [data-do=close]')
+      if ((await read(user, '#decision [data-do=buy]:enabled')).found)
+        await click(user, '#decision [data-do=buy]')
+      await click(user, '#decision [data-do=end]')
+    }
+    await endTurn(alice)
+    await click(bob, '#decision [data-do=roll]')
+    await endTurn(bob)
+    await both(user=>wait(user,'dialog[open] #heading',/Game over/i))
+    await action(alice,'agree')
+    await wait(bob,'[data-do=agree]',/Agree to exit/i)
+    await action(bob,'agree')
+    await both(user=>wait(user,'dialog[open] #heading',/Final payouts/i,120000))
+    await both(async user=>{
+      await wait(user,'#powerStatus',/4\/4 proofs/)
+      assert.equal((await read(user,'[data-do=claim],#oply-agree,.oply-award')).found,false)
+      assert.match((await read(user,'dialog[open]')).text,/Short game.*No OPLY or score/i)
+    })
+    assert.equal(await popup().count(),0)
+    await screen('ranked-result')
+  }
   assert.deepEqual(errors, [])
   console.log(
     earn
-      ? 'Verified an opted-in Wasm roll on both opaque previews.'
+      ? 'Verified four signed work proofs and no OPLY issued for a short game, without a Wallet prompt.'
       : 'Named invitation, acceptance, WebRTC, chat, contact, both approvals and opening roll passed.',
   )
 } catch (e) {

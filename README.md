@@ -1,8 +1,30 @@
 # Coinopoly
 
-[Play Coinopoly in Home](http://home.alice.localhost:4920/@oply/) on this Mac. For a wallet-free game, open **Coinopoly.html**. The local Home preview uses disposable users and test tokens. A separate build targets the local tix31 chain. Keep real assets and account credentials out of the preview.
+A free 3D property game for 1–4 players on Psibase. Buy blockchains, collect rent from a rival’s properties, raise cash with an ICO and negotiate over WebRTC. [Read the rules](RULES.md) or [see the App Store listing](appstore/listing.md).
 
-Coinopoly puts 22 networks in eight color sets around a 40-space circuit. Its four exchanges sit at the midpoints of the sides, connected by a cyan line. A network’s outer stripe identifies its set. The inner bar shows who owns its 100 shares. Gray marks the trading pool.
+## Build with PsiDE
+
+The repository root is a complete PsiDE project. Open the folder containing `pside.json` in PsiDE or use its GitHub importer with `gofractally/coinopoly`. Choose the matching SDK for this branch and build the project. The game, services, icons, sound code, interface definitions, tests and play rules live here. No parent Psibase source checkout, signing keys or external AI service is needed to build.
+
+For a command-line build, use a prepared service-v1 PsiDE SDK with its matching clpsi, Python 3.9+ and Node.js 22.13+. Set `PSIDE_SDK` to the extracted SDK folder. Check `pside.lock` in your checkout against the SDK’s `sdk/cargo.lock`. The SDK supplies the Cargo workspace used by the Rust components. Always build through PsiDE.
+
+```sh
+git clone https://github.com/gofractally/coinopoly.git
+cd coinopoly
+export PSIDE_SDK=/path/to/PsiDE
+python3 tools/build.py --clean --out ../coinopoly-build
+node --test tests/*.test.mjs
+node tests/cpl.mjs "$PSIDE_SDK" ../coinopoly-build/release
+node tests/token.mjs "$PSIDE_SDK" ../coinopoly-build/release
+node tests/ante-chain.mjs "$PSIDE_SDK" ../coinopoly-build/release
+node tools/sandbox.mjs "$PSIDE_SDK" ../coinopoly-build/release 4873
+```
+
+The script checks interfaces, compiles the app, exports `Coinopoly.zip` and verifies the release against its embedded source. Inspect `verification.json` alongside the ZIP. Choose a fresh output directory for every build. Open the [local store](http://127.0.0.1:4873/) while the sandbox is running. Use its player links for a multiplayer test or [play solo](http://127.0.0.1:4873/play/). Stopping the sandbox discards its test ledger. The Home shortcut is for the separate Home preview.
+
+The command-line tests use a disposable VM. For browser tests install Playwright Core separately, set `PLAYWRIGHT_MODULE` to its absolute `index.mjs` path and install Chrome. Run `node tests/protocol-mesh.mjs` for two to four browser peers. Keep dependencies, build outputs, local configurations and credentials outside the checkout.
+
+The default build targets the test ledger. See [deployment and escrow](ESCROW.md), [network work](MINING.md) and [offline builds](OFFLINE.md) before targeting another network. This development project is for play with valueless test tokens only.
 
 ## Start playing
 
@@ -14,31 +36,28 @@ Coinopoly puts 22 networks in eight color sets around a 40-space circuit. Its fo
 
 ## Play together
 
-Run **Open Coinopoly in Home.command** beside **Coinopoly-Home.zip** to start the local preview. Open a different window for each seat. Anyone who can use this Mac’s preview can act as a test user. Stopping the ledger discards its balances and results.
+For a game in PsiDE, launch its Home previews with separate test accounts. For a local browser game, open a separate window per player using the sandbox links printed above.
 
-| Local account | Open a seat |
-| --- | --- |
-| @alice | [Alice in Home](http://home.alice.localhost:4920/@oply/) |
-| @bob | [Bob in Home](http://home.bob.localhost:4920/@oply/) |
-| @carol | [Carol in Home](http://home.carol.localhost:4920/@oply/) |
-| @door | [Door in Home](http://home.door.localhost:4920/@oply/) |
-
-- **Private game.** Choose **New game → Invite** and enter one to three accounts. Each pair connects over WebRTC. Review the roster and terms in the [waiting room](WAITING-ROOM.md). Ready up, then approve practice, ranked work or the private table’s ante separately. Voice requires microphone permission.
+- **Private game.** Choose **New game → Invite** and enter one to three accounts. Each pair connects over WebRTC. Review the roster and terms in the [waiting room](WAITING-ROOM.md). Ready up, then choose practice, a free OPLY game, optional ranked work or a separate deposit for a funded table. Voice requires microphone permission.
 - **Public games.** Where Lobby is connected, request a seat using an [invitation or short code](INVITATIONS.md). Public listings and posts leave a ledger record. A publicly funded game takes deposits before pairing. If the roster fails to activate within five minutes of filling, each depositor can recover their own payment.
 - **Funded settlement.** A private table checks connections before requesting deposits. A cooperative exit splits the pot by signed cash balances. Early exit does not liquidate property. If a dispute starts, confirm the exact claim or submit newer unanimous evidence before its five-minute deadline. Each newer checkpoint clears every earlier confirmation. Missing the current deadline forfeits your share. See [Wallet, disputes and refunds](ESCROW.md).
 - **Offline play.** Open the installed Home game online once and wait for **Offline ready**. Resume solo or use [LAN practice](OFFLINE.md) for two to four nearby devices. Local URLs above work only on the preview computer.
 
 ## OPLY play rules
 
-Review [the OPLY rules](services/terms/oply.txt) before using the token. Open **OPLY ranks → Play rules** to read them again. Confirm the rules and approve acceptance in Wallet before requesting your first 1,000.00 OPLY. Receiving a pending gift does not count as acceptance. Practice is free and needs no tokens. Never sell tokens, trade them for anything, make side bets or offer prizes of value.
+Playing free games requires no Wallet acceptance or deposit. Review the [OPLY rules](services/terms/oply.txt) before withdrawing a gift or winnings. Never sell tokens, trade them for anything, make side bets or offer prizes of value.
 
 ## Ranked OPLY
 
+Choose **Free OPLY** to play without mining on any supported chain, including networks without PoWeR Play. Each player signs in through Home. Free OPLY uses the same rules and payout schedule as ranked play. It never changes standings.
+
 **Ranked OPLY · PoWeR Play** is free to enter. Two to four distinct accounts agree to a fixed number of rounds and opt in after WebRTC verification. Seat order is fixed. There are no opening rolls or bonus turns. Each seat independently searches for a proof on every signed roll, including the other players’ rolls. The game can continue while proofs are pending.
 
-Only complete games with a verified proof schedule and every signature count. The ledger divides 1,000.00 OPLY per seat in proportion to closing credits. Your score changes by your allocation minus 1,000.00. For example, a two-player finish of 1,200 and 800 adds +200 and −200 to the respective scores. The public leaderboard shows cumulative net and completed games. Claiming your allocation later does not change your score.
+Coinopoly funds a virtual pool of 1,000.00 OPLY per seat. Each participant must finish every scheduled turn and sign the completed game. A full game lasts at least 600 seconds by chain time and at least 10 rounds, each with a turn per player. The bank buys back assets at closing. The pool is divided in proportion to final net worth. Leftover hundredths go to the largest fractional remainders in seat order. The service places each share in that player’s Coinopoly inbox. An abandoned or shorter game releases its allocation without issuing tokens, debiting players or changing scores.
 
-Open **OPLY ranks**. Review **Play rules** and accept in Wallet before you mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
+Only a qualifying PoWeR Play finish adds your allocation minus 1,000.00 to your public score. At a two-player table, 1,200 and 800 in closing net worth earn 1,200 and 800 OPLY. With PoWeR Play their scores change by +200 and −200 respectively. Without PoWeR Play both scores stay unchanged.
+
+Open **OPLY ranks** to see your pending balance at `@oply/yourname`. To withdraw, review the [OPLY play rules](services/terms/oply.txt), confirm your agreement and approve the withdrawal in Wallet. You can leave winnings there and keep playing. Withdrawals, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
 
 A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. Read [how mining works](MINING.md) and [what the signatures establish](PROTOCOL.md).
 

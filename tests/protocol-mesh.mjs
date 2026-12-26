@@ -30,7 +30,7 @@ try {
     const {invitations}=await import('/invitations.js')
     const {decodeEnvelope}=await import('/invitation-codec.js')
     const {createPeerRouter,createPreviewPeer}=await import('/peer-preview.mjs')
-    const {tableOptions,peer,recover,verifyProof,calculatePayouts,termsId}=await import('/protocol.js')
+    const {tableOptions,peer,recover,verifyProof,calculatePayouts,rankedPayouts,termsId}=await import('/protocol.js')
     const {table}=await import('/table.js')
     const {legalActions}=await import('/engine.js')
     const {CHAIN_ID,TEST_NETWORK}=await import('/network.js')
@@ -115,17 +115,20 @@ try {
     // worker, live ledger, wallet or proof search runs in this test.
     async function game(n,mode) {
       const paid=['wallet','dispute'].includes(mode), earn=!paid && mode!=='practice'
-      const rounds=mode==='earn' && n===4?3:1, count=n*rounds
-      const cfg=tableOptions(earn ? {maxRounds:rounds,earn:true} :
+      const power=earn && !['sponsored','short'].includes(mode)
+      const rounds=mode==='earn' && n===4 ? 3 : ['earn','sponsored','short'].includes(mode)?10:1
+      const count=n*rounds, proofCount=power?count*n:0, short=mode==='short' || rounds<10
+      const cfg=tableOptions(earn ? {maxRounds:rounds,earn:true,power} :
         paid ? {maxRounds:1,escrow:{},token:'1',tokenId:1,ante:123} : {maxRounds:1})
       let room=null, enrolled=0, posted=0, confirmed=0, queued=0, delayed=[], now=860
       const players=[],jobs=[]
       for (let i=0;i<n;i++) {
         const wallet=wallets[i]
-        const enroll=async(terms,rounds)=>{
+        const enroll=async(terms,encoded)=>{
+          check(encoded===rounds+(earn&&!power?128:0),'incorrect authenticated rounds')
           const session=await termsId(terms)
           check(terms.accounts[i]===String(500+i) && terms.token===(paid?1:0),'wrong seat')
-          room??={...terms,session,rounds,status:'lobby',joined:0,claimed:0,responded:0,
+          room??={...terms,session,rounds,power,status:'lobby',joined:0,claimed:0,responded:0,
             started:840,deadline:1100,sequence:0,balances:Array(n).fill(1000)}
           check(room.session===session && room.rounds===rounds,'conflicting enrollments')
           room.joined|=1<<i
@@ -134,11 +137,14 @@ try {
         }
         const post=c=>{
           check(c.session===room.session && c.signatures.length===n,'invalid certificate')
-          if (earn) check(c.nonces.length===count*n && c.nonces.every((nonce,k)=>
+          if (earn) check(c.rolls.length===count && c.windows.length===proofCount && c.nonces.length===proofCount && c.nonces.every((nonce,k)=>
             jobs[k]?.hash===c.rolls[Math.floor(k/n)] && jobs[k].account===String(500+k%n) &&
             jobs[k].round.window===c.windows[k] && nonce===String(100+k)),'missing seat proof')
           posted++
-          Object.assign(room,{status:'settled',hash:c.hash,balances:c.balances,payouts:calculatePayouts(room.ante,c.balances)})
+          const payouts=earn ? rankedPayouts(c.balances) : calculatePayouts(room.ante,c.balances)
+          const claimed=earn ? payouts.reduce((m,v,i)=>v!=='0'?m|1<<i:m,0) : 0
+          if (earn) check(short===c.balances.every(b=>b===0),'wrong short-game certificate')
+          Object.assign(room,{status:'settled',eligible:!short,hash:c.hash,balances:c.balances,payouts,claimed})
         }
         Object.assign(wallet,{
           info:async id=>({...await wallet.resolve(accounts[i]),network:CHAIN_ID,sandbox:TEST_NETWORK,now,
@@ -164,13 +170,13 @@ try {
           },
           attest:async c=>{check(earn,'unexpected award');post(c)},
           acceptOply:async()=>{confirmed++},
-          claim:async()=>{room.claimed|=1<<i}
+          claim:async()=>{check(paid,'ranked payout tried Wallet claim');room.claimed|=1<<i}
         })
       }
       const options=i=>({piece:i<2?6:5,rewards:wallets[i],escrow:paid?wallets[i]:null,
         callbacks:{
           onChange(s,event){if(event==='error') faults.push(s.status)},
-          createPower:()=>({
+          createPower:!power ? ()=>{throw Error('unexpected proof worker')} : ()=>({
             queue(job) {
               check(job.round.target===13 && job.account===String(500+i) &&
                 job.round.window>=2 && job.round.window<=Math.floor(now/420),'wrong job')
@@ -215,6 +221,11 @@ try {
       check(enrolled===((earn||paid)?n:0),'incorrect enrollment count')
       const signed=()=>players.every(s=>s.stateHash===players[0].stateHash)
       check(signed(),'different initial states')
+      if (earn) {
+        check(players.every(s=>(s.power!==false)===power && s.rewardRemaining()>0),'wrong mode or missing duration')
+        await players[0].dispute().then(()=>{throw Error('free dispute allowed')},()=>{})
+        await players[0].finalize().then(()=>{throw Error('free timed settlement allowed')},()=>{})
+      }
       if (mode==='dispute') {
         await players[0].play({type:'roll'})
         await wait(signed)
@@ -244,15 +255,25 @@ try {
           await wait(()=>players.every(s=>!s.exitVotes.some(Boolean)))
         }
         let rolls=0
-        for (let step=0;players[0].state.phase!=='over' && step<60;step++) {
+        for (let step=0;players[0].state.phase!=='over' && step<count*8+40;step++) {
           const s=players[players[0].state.actor], actions=legalActions(s.state)
-          const action=['roll','buy','auction','pass','end'].map(type=>actions.find(m=>m.type===type)).find(Boolean)
-          check(action,'missing action')
+          // Liquidate purchases immediately to keep this signing test
+          // independent of auction time. Advance only the isolated browser
+          // test clock if a cash-poor player still needs the bank auction.
+          if (s.state.phase==='auction' && s.state.auction?.live) {
+            timeOffset+=12000
+            performance.now=()=>realClock()+timeOffset
+            await s.closeAuction()
+            await wait(signed)
+            continue
+          }
+          const action=['roll','buy','sell','auction','pass','end'].map(type=>actions.find(m=>m.type===type)).find(Boolean)
+          check(action,'missing action during '+s.state.phase)
           await s.play(action)
           await wait(signed)
           if (action.type==='roll') {
             ++rolls
-            if (mode==='earn') now+=420
+            if (mode==='earn' || mode==='sponsored') now+=420
             // Jobs queue asynchronously. Stop on the signed last roll
             // before issuing an end-turn action, even on a fast machine.
             if (mode==='last' && rolls===count) break
@@ -265,6 +286,10 @@ try {
           check(players.every(s=>s.state.phase!=='over'),'mistook rolls for a completed game')
         } else check(players.every(s=>s.state.phase==='over'),'match did not finish')
       }
+      if (mode==='short') {
+        await wait(()=>players.every(s=>s.shortGame))
+        now+=1000 // Leaving an early result open cannot turn it into a paid one.
+      }
       await Promise.all(players.map(s=>s.exit()))
       await wait(()=>players.every(s=>s.finished))
       check(signed(),'different final states')
@@ -272,21 +297,37 @@ try {
         check(queued===count*n && !posted && players.every(s=>s.work.status==='finishing'),'work blocked moves')
         delayed.reverse().forEach(fn=>fn())
       }
-      if (mode==='earn' || paid) {
+      if (['earn','sponsored','short'].includes(mode) || paid) {
         await wait(()=>players.every(s=>s.room.status==='settled'))
         check(posted===1,'posted more than once')
         if (earn) {
           await wait(()=>players.every(s=>s.export().completion))
-          check(players.every(s=>s.work.status==='settled' && s.work.verified===count*n && s.work.mine===count),'bad proof count')
+          check(players.every(s=>s.work.status==='settled' && s.work.verified===proofCount && s.work.mine===(power?count:0)),'bad proof count')
           const altered=players[0].export()
           altered.completion.nonces[0]='1234'
           await verifyProof(altered).then(()=>{throw Error('modified completion accepted')},()=>{})
-        }
-        for (const s of players) if (Number(s.payoutUnits[s.me])) await s.claim()
-        check(!earn || confirmed>0,'OPLY acceptance omitted')
+          const switched=players[0].export()
+          if (power) {switched.meta.power=false; switched.meta.allSeatBits=0}
+          else {delete switched.meta.power; switched.meta.allSeatBits=13}
+          await verifyProof(switched).then(()=>{throw Error('altered mode accepted')},()=>{})
+          check(queued===proofCount,'wrong worker count')
+          const winners=room.balances.map(v=>v>0)
+          for (const s of players) {
+            check(s.payoutUnits.join()===room.payouts.join() &&
+              s.payoutUnits.every((v,j)=>(Number(v)>0)===winners[j]) &&
+              s.payoutUnits.reduce((total,v)=>total+Number(v),0)===(short?0:n*100000),'wrong OPLY delivery')
+            await s.claim().then(()=>{throw Error('manual ranked claim allowed')},e=>check(/inbox/.test(e.message),'unexpected claim rejection'))
+          }
+          check(!confirmed,'unexpected Wallet acceptance')
+          const valid=room.claimed
+          room.claimed^=1
+          await players[0].refresh().then(()=>{throw Error('missing delivery accepted')},()=>{})
+          room.claimed=valid
+          check(players[0].room.claimed===valid,'invalid ledger reply replaced a confirmed delivery')
+        } else for (const s of players) if (Number(s.payoutUnits[s.me])) await s.claim()
       } else if (earn) {
         await wait(()=>players.every(s=>s.work.status==='ineligible'))
-        check(!posted,'ineligible match paid')
+        check(!posted && players.every(s=>s.payoutUnits.every(v=>v==='0')),'ineligible match paid')
       }
       for (const s of players) {
         await verifyProof(s.export(),s.sessionId)
@@ -294,7 +335,9 @@ try {
       }
       console.log(n+' seats signed '+mode+' table with '+queued+' mock tickets')
     }
-    for (const [n,mode] of [[2,'earn'],[3,'practice'],[4,'earn'],[3,'wallet'],[3,'dispute'],
+    const realClock=performance.now.bind(performance)
+    let timeOffset=0
+    for (const [n,mode] of [[2,'sponsored'],[3,'short'],[2,'earn'],[3,'practice'],[4,'earn'],[3,'wallet'],[3,'dispute'],
       [2,'early'],[3,'last'],[3,'stop'],[2,'fail'],[3,'invalid']])
       await game(n,mode)
     tamper=true

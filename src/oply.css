@@ -43,21 +43,29 @@
   flex: 1;
   min-width: 0;
 }
-.oply-faucet button {
+.oply-inbox {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  justify-content: space-between;
+  margin: 9px 0 5px;
+}
+.oply-inbox strong {
+  color: #95f6dd;
+  font: 700 22px Space, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.oply-card [data-oply="collect"] {
   background: #82eed6;
   color: #102a32;
   border-color: #abffeb;
-}
-.oply-faucet button:hover {
-  background: #a4ffe8;
-}
-.oply-card [data-oply="collect"] {
-  background: #483575;
-  border-color: #ae8bfa69;
-  overflow-wrap: anywhere;
+  padding: 8px 15px;
 }
 .oply-card [data-oply="collect"]:hover {
-  background: #59428d;
+  background: #a4ffe8;
 }
 .oply-card small,
 .oply-panel form small,
@@ -73,8 +81,14 @@
   margin-top: 9px;
   color: #76f2de;
 }
-.oply-result:empty {
+.oply-result:empty,
+.oply-card .oply-note:empty {
   display: none;
+}
+.oply-card .oply-note:not(:empty) {
+  font-weight: 700;
+  color: #e7dcff;
+  margin-top: 8px;
 }
 .oply-result.bad {
   color: #ffb7c4;
@@ -118,10 +132,10 @@
   color: #ffb9c4;
 }
 .oply-panel .oply-card {
-  margin: 0;
-  padding: 14px 1px;
-  background: none;
-  border: none;
+  margin: 12px 0;
+  padding: 14px 16px;
+  background: #1a2635;
+  border-color: #70ddc834;
 }
 .oply-panel .oply-line img {
   display: none;
@@ -390,9 +404,11 @@
   width: 21px;
   height: 21px;
 }
-.room-info .power-notice p:first-of-type {
-  display: none;
+.power-notice .oply-short, .modal-body p.oply-short {
+  color: #ffce91;
+  font-weight: 650;
 }
+.power-notice .oply-short[hidden] { display: none; }
 #powerStatus {
   justify-content: space-between;
   font-size: 12px;
@@ -548,3 +564,13 @@
 @media(max-height:440px){
  #oply-terms[open]{display:block;overflow:auto}
 }
+
+.modal-body .oply-award {
+  padding: 14px 16px;
+  border: 1px solid #68efcf55;
+  border-radius: 14px;
+  color: #c7ebe7;
+  background: #36cfa212;
+  line-height: 1.45;
+}
+.oply-award strong { display: block; color: #83f7d4; }

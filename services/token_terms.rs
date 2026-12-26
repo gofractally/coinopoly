@@ -369,7 +369,7 @@ pub fn terms_page(
         escape(&issuer)
     ));
 
-    main.push_str("<h2>OPLY play rules · Version 1</h2>");
+    main.push_str("<h2>OPLY play rules · Version 2</h2>");
     match text.map(paragraphs).filter(|shown| !shown.is_empty()) {
         Some(shown) => main.push_str(&format!("<div data-testid=\"terms-text\">{shown}</div>")),
         None => main.push_str(&format!(

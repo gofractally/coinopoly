@@ -60,7 +60,6 @@ type Methods = {
   add_contact: { args: { user: string; account: string }; result: boolean }
   pick_contact: { args: Record<string, never>; result: string }
   oply: { args: Record<string, never>; result: string[] }
-  faucet_oply: Request<Record<string, never>>
   oply_inbox: { args: Record<string, never>; result: string }
   accept_oply: Request<Record<string, never>>
   collect_oply: Request<Record<string, never>>
@@ -131,7 +130,6 @@ const bridge = {
     const row = await plugin.call('oply', {})
     return row.length ? walletToken(row) : null
   },
-  faucetOply: () => plugin.call('faucet_oply', {}),
   acceptOply: () => plugin.call('accept_oply', {}),
   oplyInbox: () => plugin.call('oply_inbox', {}),
   collectOply: () => plugin.call('collect_oply', {}),

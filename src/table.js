@@ -5,7 +5,7 @@ import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 import {
   check, sha, random, newSeat, validPiece, hex32, canonical, termsId, importKeys,
   initial, advance, signMarket, checkMarket, signPing, checkPing, checkReveal, signProof, checkSignature,
-  replay, calculatePayouts
+  replay, calculatePayouts, rankedPayouts, checkRankedDelivery
 } from './receipts.js'
 import { assignPieces, certificate, rewardSession, tableControls, tableRules, marketMove } from './protocol.js'
 import { validTerms } from './invitations.js'
@@ -30,8 +30,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     mesh.numbers.every((a,i)=>a===String(i+1)) && names.every(name=>typeof name==='string' && !/[@<>]/.test(name)),
     'Local tables use only practice credits and unverified nicknames')
   const intro=lan ? null : {id:mesh.id,accounts:[...mesh.names],instances:[...mesh.instances]}
-  check(!(cfg.earn || cfg.funded) || ledger?.info,'The named table requires a signed-in wallet')
-  check(!cfg.earn || ((TEST_NETWORK || NATIVE_POWER) && rewards.enroll && rewards.attest),
+  check(!(cfg.earn || cfg.funded) || ledger?.info,'The named table requires a signed-in Home account')
+  check(!cfg.earn || ((cfg.power===false || TEST_NETWORK || NATIVE_POWER) && rewards.enroll && rewards.attest),
     'Free OPLY rewards are unavailable on this network')
   const network=ledger ? CHAIN_ID : '0'.repeat(64)
   const s={
@@ -126,7 +126,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       token:cfg.token,ante:cfg.ante}
     if (intro) meta.introduction=intro
     if (cfg.openingRoll || cfg.earn) meta.liveMarket=true
-    if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
+    if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits,...(cfg.power===false?{power:false}:{})})
     // Never sign or disclose a local wallet balance with the token metadata.
     if (asset) meta.asset=copy(asset)
     keys=await importKeys(meta.publicKeys,terms)
@@ -207,7 +207,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         }
         live()
         if (!bit(room?.joined,me)) {
-          if (cfg.earn) await rewards.enroll(copy(meta.terms),cfg.maxRounds)
+          if (cfg.earn) await rewards.enroll(copy(meta.terms),cfg.maxRounds+(cfg.power===false?128:0))
           else {
             persist()
             await escrow.join(copy(meta.terms))
@@ -455,7 +455,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   }
   function payout(balances,units) {
     s.settlementBalances=[...balances]
-    s.payoutUnits=units ? [...units] : calculatePayouts(meta.terms.ante,balances)
+    s.payoutUnits=units ? [...units] : !cfg.earn ? calculatePayouts(meta.terms.ante,balances)
+      : s.shortGame || s.work?.status==='ineligible' ? balances.map(()=>'0') : rankedPayouts(balances)
     const scale=cfg.earn?100:asset?10**asset.precision:1
     s.payouts=s.payoutUnits.map(v=>Number(v)/scale)
   }
@@ -495,7 +496,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   function checkRoom(room) {
     const t=meta.terms
     check(room.session===session && String(room.ante)===t.ante && room.token===t.token &&
-      canonical(room.accounts)===canonical(t.accounts) && (!cfg.earn || room.rounds===cfg.maxRounds),
+      canonical(room.accounts)===canonical(t.accounts) && (!cfg.earn || (room.rounds===cfg.maxRounds && room.power===(cfg.power!==false))),
       'Ledger terms differ from this match')
     for (const k of ['keys','commitments','nonce']) if (k in room)
       check(canonical(room[k])===canonical(t[k]),'Ledger identities differ from this match')
@@ -521,10 +522,9 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (!room) return null
     clearInterval(pendingPoll)
     checkRoom(room)
+    work?.clock(room,now)
+    if (cfg.earn && !['lobby','active'].includes(room.status)) checkRankedDelivery(current,room,work.short())
     if (quiet===true && canonical(room)===canonical(s.room)) return room
-    if (cfg.earn && finished(room)) check(room.status==='settled' && current?.proof.final &&
-      current.proof.hash===room.hash && canonical(current.proof.balances)===canonical(room.balances),
-      'The completed match differs from this table')
     if (cfg.funded && (room.status!==s.room?.status || room.deadline!==s.room?.deadline))
       s.deadline=['disputed','lobby'].includes(room.status) ? Date.now()+1000*(room.deadline-now) : null
     s.room=room
@@ -654,9 +654,9 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     }
   }
   async function claim() {
+    check(!cfg.earn,'OPLY payouts are delivered directly to OPLY inboxes')
     const room=await refresh()
     check(finished(room) && !bit(room.claimed,me) && Number(room.payouts[me])>0,'No unclaimed payout')
-    if (cfg.earn) await rewards.acceptOply()
     await ledger.claim(session)
     await refresh()
   }

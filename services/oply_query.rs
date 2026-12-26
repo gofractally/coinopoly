@@ -164,7 +164,13 @@ mod service {
                 RoomTable::with_service(APP).get_index_pk().get(&session).map(|r|json!({
                     "shares":shares,
                     "winners":r.winners(),
-                    "rounds":reward.as_ref().map(|a|a.rounds),
+                    "rounds":reward.as_ref().map(|a|a.scheduled()),
+                    "power":reward.as_ref().map(|a|a.power()),
+                    "eligible":reward.as_ref().map(|a| if r.status == "settled" {
+                        r.payouts.iter().any(|v| *v > 0)
+                    } else {
+                        r.status == "active" && a.eligible_at(now)
+                    }),
                     "started":reward.as_ref().map(|a|a.started),
                     "session": r.session,"token":r.token,"ante":r.ante.to_string(),"accounts":r.accounts,
                     "keys":r.keys,"commitments":r.commitments,"nonce":r.nonce,"status":r.status,

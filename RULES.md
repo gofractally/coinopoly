@@ -141,11 +141,15 @@ Count only the active holdings of the player who owns the space. For example, la
 
 ## Ranked OPLY
 
+Choose **Free OPLY** to play without mining on any supported chain, including networks without PoWeR Play. Each player signs in through Home. Free OPLY uses the same rules and payout schedule as ranked play. It never changes standings.
+
 **Ranked OPLY · PoWeR Play** is free to enter. Two to four distinct accounts agree to a fixed number of rounds and opt in after WebRTC verification. Seat order is fixed. There are no opening rolls or bonus turns. Each seat independently searches for a proof on every signed roll, including the other players’ rolls. The game can continue while proofs are pending.
 
-Only complete games with a verified proof schedule and every signature count. The ledger divides 1,000.00 OPLY per seat in proportion to closing credits. Your score changes by your allocation minus 1,000.00. For example, a two-player finish of 1,200 and 800 adds +200 and −200 to the respective scores. The public leaderboard shows cumulative net and completed games. Claiming your allocation later does not change your score.
+Coinopoly funds a virtual pool of 1,000.00 OPLY per seat. Each participant must finish every scheduled turn and sign the completed game. A full game lasts at least 600 seconds by chain time and at least 10 rounds, each with a turn per player. The bank buys back assets at closing. The pool is divided in proportion to final net worth. Leftover hundredths go to the largest fractional remainders in seat order. The service places each share in that player’s Coinopoly inbox. An abandoned or shorter game releases its allocation without issuing tokens, debiting players or changing scores.
 
-Open **OPLY ranks** to mint 1,000.00 test OPLY into your own inbox whenever you like. Collect into Wallet or send from Wallet to another player. Transfers to @ex are blocked. Minting, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
+Only a qualifying PoWeR Play finish adds your allocation minus 1,000.00 to your public score. At a two-player table, 1,200 and 800 in closing net worth earn 1,200 and 800 OPLY. With PoWeR Play their scores change by +200 and −200 respectively. Without PoWeR Play both scores stay unchanged.
+
+Open **OPLY ranks** to see your pending balance at `@oply/yourname`. To withdraw, review the [OPLY play rules](services/terms/oply.txt), confirm your agreement and approve the withdrawal in Wallet. You can leave winnings there and keep playing. Withdrawals, gifts, practice, solo, funded tables and unfinished games have no effect on rank.
 
 A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. [Mining details](MINING.md) explain how the browser budgets CPU time.
 

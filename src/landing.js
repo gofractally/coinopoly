@@ -100,10 +100,10 @@ export function choice(action, symbol, label, note) {
     <span><strong>${label}</strong><small>${note}</small></span>${icon('chevron-right',18)}</button>`
 }
 
-export function gameModes({ connected, local, manual, ranked }) {
+export function gameModes({ connected, local, manual, ranked, oply }) {
   const modes=[]
   if (connected) {
-    modes.push(choice('playFriends','user-round-plus','Invite friends',ranked?'Practice, ranked OPLY or a wallet game':'Invite up to three accounts by name'))
+    modes.push(choice('playFriends','user-round-plus','Invite friends',oply?'Practice, free OPLY or a wallet game':ranked?'Practice, ranked OPLY or a wallet game':'Invite up to three accounts by name'))
     modes.push(choice('findGame','globe','Public lobby','Host a table or join with a room code'))
   }
   if (local) modes.push(choice('playLocal','radio','Local network','Host or join a game on the same Wi-Fi'))

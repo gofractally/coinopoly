@@ -165,7 +165,7 @@ root.innerHTML = `
   ${homeFrame ? '<button id="screenMode" class="square" data-do="screen" aria-label="Request full screen" title="Request full screen">' + I('maximize', 18) + '</button>' : ''}
   ${offlineApp || homeFrame ? '<button id="offlineButton"  data-do="offline" aria-live="polite">Preparing…</button>' : ''}
   ${btn('help', '<span>How to play</span>', 'circle-help', 'quiet help', 'aria-label="How to play"')}
-  ${window.cryptopolyEscrow?.oply ? btn('leaders', I('trophy', 18) + '<span>OPLY ranks</span>', '', 'oply-open', 'aria-label="OPLY leaderboard and transfers" title="Get, send or collect OPLY and view the leaderboard"') : ''}
+  ${window.cryptopolyEscrow?.oply ? btn('leaders', I('trophy', 18) + '<span>OPLY ranks</span>', '', 'oply-open', 'aria-label="OPLY leaderboard and transfers" title="View OPLY ranks, pending winnings and gifts"') : ''}
   <button id="hall-open" hidden data-do="hall" aria-label="Game lobby">${I('users-round',18)}<span>Lobby</span><em hidden></em></button>
   <span id="peerHome" hidden></span><span id="voiceLive" hidden></span><span id="volume">${ctrl('sound', 'Mute sound', 'volume-2')}</span>
   ${ctrl('settings', 'Game settings', 'settings-2')}
@@ -386,9 +386,7 @@ function statusLine(s) {
     : s.lan
       ? 'LAN practice'
       : s.earn
-        ? TEST_NETWORK
-          ? 'OPLY test game'
-          : 'PoWeR Play'
+        ? powered(s) ? 'PoWeR Play' : 'Free OPLY'
         : s.funded
           ? TEST_NETWORK
             ? 'PsiDE test'
@@ -601,6 +599,7 @@ function tick() {
   const s=session
   if (!s || !view) return
   tickMarket()
+  if (s.earn && !s.finished) updateOplyClocks(s)
   // The signed game can advance while the dice are still animating.
   // Pool orders never consume an AI turn or pause the dice timer.
   if ((!page || marketOpen() || ['card','chat','turnMarket'].includes(page)) &&
@@ -1991,6 +1990,7 @@ function paintWelcome() {
   modes.innerHTML = gameModes({
     connected:online && !!invites && !!hall,
     ranked:powerAvailable,
+    oply:oplyAvailable,
     local:homeFrame,
     manual:online && (!homeFrame || !invites),
   })
@@ -2279,7 +2279,7 @@ function help() {
     `
  ${satoshi('“I wrote the white paper. You roll the dice.”')}
  <p class="intro">${view.maxRounds?'Finish with the most credits. The bank buys back all assets after round '+view.maxRounds+'.':'Last player standing wins. Bankrupt players and players who resign leave the game.'} Each player starts with ◈ 1,000.</p>
- ${view.ranked ? '<h4>Ranked turns</h4><p>Play in seat order, one roll per seat each round. Doubles do not grant another turn. Every seat mines each signed roll.</p>' : view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
+ ${view.ranked ? '<h4>OPLY turns</h4><p>Play in seat order, one roll per seat each round. Doubles do not grant another turn.' + (powered(session) ? ' Every seat mines each signed roll.' : '') + '</p>' : view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
  ${session?.idleSeconds && !session.funded && !session.earn ? '<p>After a minute without a move, chat or proposal, the turn clock appears. Idle limit · '+idleLabel(session.idleSeconds)+'.</p>' : ''}
  <h4>Table commands</h4>
  <p>Press / or type /help in chat to see shortcuts. Your portfolio above chat shows cash and the value of your holdings at bank sale prices.</p>
@@ -2326,9 +2326,12 @@ function help() {
  ${btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide')}`
      : `<h4>Private tables</h4>
  <p>In Home, use Invite up to three other accounts by name or open Contacts. Practice is unlimited. For a wallet game, choose any eligible token and set the ante. The assigned pieces, round count and token terms lock when you enter the waiting room. To change them, leave and invite again.</p>
- ${window.cryptopolyEscrow?.oply ? '<h4>OPLY leaderboard</h4><p>Open OPLY ranks to mint 1,000 OPLY for free as often as you like. Collect from your inbox or send from your wallet. Transfers to @ex are blocked.</p><p>In a ranked game, 2–4 players opt in to mine every roll together, including other players’ turns. Each player signs the completed game. The table splits 1,000 OPLY per seat by final cash. Your score changes by your payout minus 1,000 OPLY, even before you claim. Scores and game counts are public. Minting, transfers, practice, solo, wallet games and early exits never affect your rank.</p>' : ''}
+ ${window.cryptopolyEscrow?.oply ? `<h4>OPLY ranks &amp; inbox</h4>
+ <p>In a free OPLY game, Coinopoly supplies 1,000 play credits per seat. Join without a deposit or Wallet approval. Everyone must finish and verify at least 10 fixed rounds, with one turn per player each round, lasting at least 10 minutes by chain time. Short games return all play credits and earn nothing.</p>
+ <p>The pool of 1,000 OPLY per seat is divided in proportion to final net worth. There is no winner bonus. Your share goes straight to your personal inbox at @oply. Open OPLY ranks to check the amount. You only need to agree to the play rules and approve a Wallet transfer if you want to withdraw OPLY, give it as a gift or use your own OPLY for a game. Transfers to and from @ex are blocked.</p>
+ <p>Only PoWeR Play games that meet these requirements count toward the leaderboard. Scores and game counts are public. Withdrawals, gifts, practice, solo, wallet games and early exits never affect your rank.</p>` : ''}
  <p>Everyone chooses Ready up before confirming the terms. Text chat stays on the table. Join voice shares your mic only when a peer joins. Use Mute to pause or Leave voice to release the mic. Connection codes are available for standalone practice.</p>
- <h4>Settlement</h4>
+ <h4>Wallet game settlement</h4>
  <p>Game credits are separate from the ante. In a normal finish, properties sell automatically. Early exits use cash on hand. Trade shares and sell any remaining holdings first to realize their value. All players sign the closing state to split the entire pot in proportion to final balances.</p>
  <p>In a dispute, confirm the submitted balances or submit a newer checkpoint. Every replacement resets confirmations and starts a new five-minute window. Unconfirmed seats at expiry are abandoned and lose their shares.</p>
  <p>Solo and WebRTC practice use simulated tokens. ${TEST_NETWORK ? 'The PsiDE sandbox uses disposable test tokens.' : 'A live wallet table uses real funds and spending requires wallet approval.'}</p>`
@@ -2347,7 +2350,7 @@ function settings() {
  <label class="check"><input type="checkbox" id="fast" ${fast ? 'checked' : ''}>Quick computer turns</label>
  <label class="check"><input type="checkbox" id="sounds" ${!mute ? 'checked' : ''}>Sound effects</label>
  <section id="chat-safety"></section>
- ${btn('mining', session?.earn ? 'Your mining details' : 'How mining works', 'cpu', 'wide')}
+ ${session?.earn && !powered(session) ? '' : btn('mining', powered(session) ? 'Your mining details' : 'How mining works', 'cpu', 'wide')}
  ${offline ? btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide') : globalThis.psiPreview && self === top && /^\/(alice|bob|carol|door)$/.test(location.pathname) ? '<p><a class="offline-link" target="_blank" rel="noopener" href="/play/">Open offline solo play</a> to install Coinopoly. This table stays here.</p>' : ''}
  <p>Space rolls the dice or ends your turn. Escape closes an open panel.</p>
  ${mine() && !session.paused && !view.maxRounds && !['over','order'].includes(view.phase) ? btn('resign','Resign game','flag','wide') : ''}
@@ -2356,6 +2359,7 @@ function settings() {
   saveChatPreferences=chatPreferences($('#chat-safety'))
 }
 let hall, groups,
+  oplyAvailable = false,
   powerAvailable = false,
   invites,
   incoming,
@@ -2412,15 +2416,14 @@ function rewardPending(s) {
   return (
     s?.earn &&
     s.work.status !== 'ineligible' &&
-    !(s.room?.claimed & (1 << s.me)) &&
-    !(s.room?.status === 'settled' && Number(s.payoutUnits?.[s.me]) === 0)
+    !['settled','cancelled'].includes(s.room?.status)
   )
 }
 async function startDock() {
   const wallet = window.cryptopolyEscrow
+  oplyAvailable = !!(wallet?.enroll && wallet.attest)
   powerAvailable = !!(
-    wallet?.enroll &&
-    wallet.attest &&
+    oplyAvailable &&
     (TEST_NETWORK || (NATIVE_POWER && wallet.prove && wallet.workRound && (await wallet.workRound().catch(() => null))))
   )
   const callbacks = {
@@ -2436,7 +2439,7 @@ async function startDock() {
         lobby ||
         incoming ||
         (!offer.earn && !offer.openingRoll) ||
-        (offer.earn && !powerAvailable) ||
+        (offer.earn && (!oplyAvailable || (powered(offer) && !powerAvailable))) ||
         connecting ||
         resuming ||
         moving ||
@@ -2547,24 +2550,41 @@ async function startDock() {
 function piecesMarkup() {
   return `<div class="piece-picker"><strong>Choose your piece</strong><div class="piece-row" role="group" aria-label="Game piece">${pieces.map((name, i) => btn('piece', `<img src="${pawnPictures()[i]}" width="65" height="65" alt="">${name}`, '', 'piece-choice' + (i === piece ? ' selected' : ''), `data-id="${i}" aria-pressed="${i === piece}"`)).join('')}</div></div>`
 }
-function powerNotice() {
-  return `<section class="power-notice"><div>${oplyIcon}<strong>PoWeR Play · Ranked OPLY</strong></div>
-    <p>No ante. One roll per seat in fixed order each round. Finish every round with friends and sign the proofs to rank. Split 1,000 OPLY per player by final cash. Your score changes by your payout minus 1,000 OPLY.</p>
-    <p>Everyone mines every roll in parallel. Up to 6 CPU workers per player can increase heat and battery use. Pause or stop anytime. ${TEST_NETWORK ? 'Test ledger only. No real PSI is mined.' : 'You keep your own PSI. Each roll submits a proof per account. Network costs may apply.'}</p></section>`
+function powered(s) { return !!s?.earn && s.power !== false && s.allSeatBits !== 0 }
+function oplyNotice(power, rounds) {
+  return `<section class="power-notice"><div>${oplyIcon}<strong>${power ? 'PoWeR Play · Ranked OPLY' : 'Free OPLY'}</strong></div>
+    <p>1,000 play credits per seat. No deposit or Wallet approval. Your share of the pool goes to your OPLY inbox in proportion to final net worth.</p>
+    <p>Play for at least 10 minutes by chain time. Complete at least 10 fixed rounds with a turn for each player, then sign the result. ${power ? 'Eligible games count toward the leaderboard.' : 'Leaderboard scores require a separate PoWeR Play game.'}</p>
+    <p class="oply-short" role="status" ${rounds >= 10 ? 'hidden' : ''}>Short game · No OPLY or score. Play credits return to the game.</p>
+    ${power ? `<p>Everyone mines every roll in parallel. Up to 6 CPU workers per player can increase heat and battery use. Pause or stop anytime. ${TEST_NETWORK ? 'Test ledger only. No real PSI is mined.' : 'You keep your own PSI. Each roll submits a proof per account. Network costs may apply.'}</p>` : ''}
+  </section>`
+}
+function oplyTime(s) {
+  if (s.shortGame || s.maxRounds < 10) return 'Short game · No OPLY'
+  const left = s.rewardRemaining?.()
+  if (left == null) return '10 min required'
+  const sec = Math.max(0, Math.ceil(left/1000))
+  return sec ? `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} to 10 min` : '10 min reached'
+}
+function updateOplyClocks(s) {
+  const clocks = document.querySelectorAll('[data-oply-clock]')
+  if (!clocks.length) return
+  const text = oplyTime(s)
+  for (const clock of clocks) if (clock.textContent !== text) clock.textContent = text
 }
 function updateMining() {
   const target = $('#minerReceipt')
   if (target && session && page === 'mining')
-    target.innerHTML = miningView({ ...session, paused: session.powerPaused }, TEST_NETWORK, { html, row, num, short })
+    target.innerHTML = miningView({ ...session, earn: powered(session), paused: session.powerPaused }, TEST_NETWORK, { html, row, num, short })
 }
 async function showMining() {
   const s = session
   modal('mining', 'Mining & game security',
     '<div id="minerReceipt"></div>' + miningGuide +
-    (s?.earn && !TEST_NETWORK ? btn('mining', 'Refresh credited work', 'refresh-cw', 'wide') : '') +
+    (powered(s) && !TEST_NETWORK ? btn('mining', 'Refresh credited work', 'refresh-cw', 'wide') : '') +
     btn('close', session ? 'Return to table' : 'Back to menu', 'arrow-right', 'wide'))
   updateMining()
-  if (s?.earn && !TEST_NETWORK && !s.finished) {
+  if (powered(s) && !TEST_NETWORK && !s.finished) {
     try {
       await s.refresh(true)
       if (session === s) updateMining()
@@ -2580,9 +2600,13 @@ function powerStatus() {
   if (el.hidden) return
   const w = s.work,
     ongoing = ['active', 'finishing'].includes(w.status)
-  const stamp = [s.sessionId, w.status, w.verified, w.total, s.powerPaused].join('/')
+  const stamp = [s.sessionId, w.status, w.verified, w.total, s.powerPaused, s.shortGame].join('/')
   if (stamp === el.dataset.stamp) return
   el.dataset.stamp = stamp
+  if (!powered(s)) {
+    el.innerHTML = `<button class="quiet miner-open" data-do="exit" title="View OPLY eligibility">${oplyIcon}<b>OPLY</b><span data-oply-clock>${oplyTime(s)}</span></button>`
+    return
+  }
   el.innerHTML = `<button class="quiet miner-open" data-do="mining" title="View mining and game security">${I('cpu',16)}<b>${w.status === 'ineligible' ? 'Stopped' : s.powerPaused && ongoing ? 'Paused' : 'PoWeR Play'}</b> · ${w.verified}/${w.total} proofs ${I('chevron-right',14)}</button>${ongoing ? btn('pauseWork', s.powerPaused ? 'Resume' : 'Pause', '', 'quiet') : btn('exit', 'Details', '', 'quiet')}`
 }
 function rewardSettlement() {
@@ -2590,16 +2614,18 @@ function rewardSettlement() {
     w = s.work,
     room = s.room
   const settled = room?.status === 'settled'
-  const claimed = !!(room?.claimed & (1 << s.me)),
-    closed = s.evidence?.final
+  const closed = s.evidence?.final
   const complete = view.phase === 'over',
     vote = s.exitVotes[s.me],
     other = s.exitVotes.some((v, i) => v && i !== s.me)
-  const amount = (i) => (s.payoutUnits?.[i] !== undefined ? formatUnits(s.payoutUnits[i], 2) : '—')
+  const power = powered(s)
+  const amounts = settled ? room.payouts ?? s.payoutUnits : s.payoutUnits
+  const shortGame = s.shortGame || s.maxRounds < 10 || (settled && amounts?.every(n => BigInt(n) === 0n))
+  const amount = i => shortGame ? '0.00' : amounts?.[i] !== undefined ? formatUnits(amounts[i], 2) : '—'
   const current = w.status
   const labels = {
     waiting: 'Waiting for players',
-    active: 'Collecting roll proofs',
+    active: power ? 'Collecting roll proofs' : complete ? 'Waiting for signatures' : 'In play',
     finishing: 'Verifying completion',
     ready: 'All players signed',
     settling: 'Submitting proofs',
@@ -2607,12 +2633,17 @@ function rewardSettlement() {
     ineligible: 'No OPLY issued',
     error: 'Submission failed',
   }
-  let content = `<div class="connected">${oplyIcon} PoWeR Play · ${html(anteText(s, s.names.length))} pool</div>`
+  const heading = settled ? 'Final payouts' : complete ? 'Game over' : power ? 'PoWeR Play' : 'Free OPLY'
+  let content = `<div class="connected">${oplyIcon} ${power ? 'Ranked OPLY' : 'OPLY'} · Free entry</div>`
   if (complete)
     content += `<h3>${view.winner === null ? 'Tie game' : view.winner === s.me ? 'You win!' : name(view.winner) + ' wins!'}</h3>`
+  if (shortGame)
+    content += '<p class="oply-short">Short game · No OPLY or score. A full game takes at least 10 fixed rounds and 10 minutes by chain time. All play credits return to the game.</p>'
+  else if (!complete && !settled)
+    content += `<p>Finish every round together. The chain confirms game length. <strong data-oply-clock>${oplyTime(s)}</strong></p>`
   content +=
-    row(labels[current] || 'Roll proofs', w.verified + ' / ' + w.total) +
-    `<div class="pay-header"><span>Player</span><span>Cash</span><span>${settled ? 'Payout' : 'Estimate'} · OPLY</span></div>` +
+    (power ? row(labels[current] || 'Roll proofs', w.verified + ' / ' + w.total) : row('Game status', labels[current] || 'Checking result')) +
+    `<div class="pay-header"><span>Player</span><span>${complete ? 'Net worth' : 'Cash'}</span><span>${settled ? 'Inbox' : 'Estimate'} · OPLY</span></div>` +
     view.players
       .map(
         (p, i) =>
@@ -2621,25 +2652,22 @@ function rewardSettlement() {
       .join('')
   if (w.error) content += warn(html(w.error))
   if (settled) {
-    if (s.payoutUnits?.[s.me] !== undefined) {
-      const net = BigInt(s.payoutUnits[s.me]) - BigInt(s.anteUnits)
-      const sign = net > 0n ? '+' : net < 0n ? '−' : ''
-      content += row('Your match net', sign + formatUnits(net < 0n ? -net : net, 2) + ' OPLY')
+    if (!shortGame && amounts?.[s.me] !== undefined) {
+      if (power) {
+        const net = BigInt(amounts[s.me]) - BigInt(s.anteUnits)
+        const sign = net > 0n ? '+' : net < 0n ? '−' : ''
+        content += row('Your match net', sign + formatUnits(net < 0n ? -net : net, 2) + ' OPLY')
+      }
+      content += Number(amounts[s.me]) > 0
+        ? `<p class="oply-award"><strong>${amount(s.me)} OPLY added to your inbox.</strong> Withdraw any time from OPLY ranks.</p>`
+        : '<p>No OPLY earned this match.</p>'
     }
-    if (current === 'error')
-      content += btn('settle', 'Retry OPLY settlement', 'refresh-cw', 'wide')
-    content += claimed
-      ? warn('Your ' + testLabel + 'OPLY payout has been claimed.')
-      : Number(s.payoutUnits?.[s.me]) > 0
-        ? btn('claim', 'Claim ' + amount(s.me) + ' ' + testLabel + 'OPLY', 'wallet', 'primary wide')
-        : warn('No payout due.')
-    content += `<p>${TEST_NETWORK ? 'Test OPLY can be transferred on this ledger. No real PSI is mined.' : 'Your mining credit follows your own work. Collect any PSI due in PoWeR Play after the round closes.'}</p>`
-    if (claimed || Number(s.payoutUnits?.[s.me]) === 0)
-      content += btn('new', 'New game', 'plus', 'primary wide')
+    if (power) content += `<p>${TEST_NETWORK ? 'This test ledger uses disposable OPLY. No real PSI is mined.' : 'Your mining credit follows your own work. Collect any PSI due in PoWeR Play after the round closes.'}</p>`
+    content += btn('new', 'New game', 'plus', 'primary wide') + btn('leaders', 'OPLY ranks', 'trophy', 'wide')
   } else {
     if (!closed) {
       if (!complete && current !== 'ineligible')
-        content += warn('Ending early cancels ranked scoring and the game payout. There is no ante to lose.')
+        content += warn('Ending early cancels the game payout. There is no ante to lose.')
       if (vote) content += warn('Waiting for all players to sign.')
       else if (s.connected) {
         content += btn(
@@ -2651,8 +2679,8 @@ function rewardSettlement() {
         if (other && !complete) content += btn('declineExit', 'Keep playing', 'play', 'wide')
       }
     } else if (current === 'ready' || current === 'error')
-      content += btn('settle', 'Submit roll proofs', 'file-check-2', 'primary wide')
-    if (['active', 'finishing'].includes(current)) {
+      content += btn('settle', power ? 'Submit roll proofs' : 'Submit result', 'file-check-2', 'primary wide')
+    if (power && ['active', 'finishing'].includes(current)) {
       content +=
         `<p>${s.powerPaused ? 'Your mining is paused.' : closed ? 'Keep this tab open while everyone finishes mining and signs the proofs.' : 'Everyone mines each roll while play continues.'} Stopping cancels the table’s OPLY reward. You keep any native work already credited.</p>` +
         btn('pauseWork', s.powerPaused ? 'Resume CPU work' : 'Pause CPU work', '', 'wide') +
@@ -2663,18 +2691,18 @@ function rewardSettlement() {
     else if (current !== 'ineligible')
       content += btn('refresh', 'Refresh result', 'refresh-cw', 'wide')
   }
-  content += btn('mining', 'Your mining details', 'cpu', 'wide')
+  if (power) content += btn('mining', 'Your mining details', 'cpu', 'wide')
   content += btn('download', 'Export proof', 'download', 'wide')
   if (page === 'exit' && dialog.open) {
     const el = $('.modal-body'),
       pos = el.scrollTop
-    const key = `${current}-${w.verified}-${vote}-${other}-${settled}-${claimed}-${s.powerPaused}-${closed}-${complete}-${s.connected}-${s.payoutUnits}`
+    const key = `${current}-${w.verified}-${vote}-${other}-${settled}-${s.powerPaused}-${closed}-${complete}-${s.connected}-${shortGame}-${amounts}`
     if (el.dataset.key === key) return
     el.dataset.key = key
-    $('#heading').textContent = settled ? 'Final payouts' : complete ? 'Game over' : 'PoWeR Play'
+    $('#heading').textContent = heading
     el.innerHTML = content
     el.scrollTop = pos
-  } else modal('exit', settled ? 'Final payouts' : complete ? 'Game over' : 'PoWeR Play', content)
+  } else modal('exit', heading, content)
 }
 
 function showInvitation() {
@@ -2688,7 +2716,7 @@ function showInvitation() {
     `
     <div class="invited"><i>${I('mail', 25)}</i><div><strong>@${html(offer.from)}</strong><small>${offer.stakeId ? 'Paid table' : 'Private table'} · ${lengthText(offer.maxRounds)} · ${offer.accounts?.length || 2} seats</small></div></div>
     ${offer.group ? row('Invited', offer.accounts.map((n) => '@' + html(n)).join(' · ')) : ''}
-    ${offer.earn ? powerNotice() : row(funding ? (TEST_NETWORK ? 'Test ante' : 'Ante') : 'Practice ante', `<span id="offerCost">${funding ? 'Checking token #' + offer.tokenId : html(anteText(offer))}</span>`)}
+    ${offer.earn ? oplyNotice(powered(offer),offer.maxRounds) : row(funding ? (TEST_NETWORK ? 'Test ante' : 'Ante') : 'Practice ante', `<span id="offerCost">${funding ? 'Checking token #' + offer.tokenId : html(anteText(offer))}</span>`)}
     ${muted.length?warn('Chat and voice blocked for '+html(muted.join(', '))+'. You can still play together.'):''}
     <p id="offerDetails">Only join if you recognize the host. Joining starts a direct connection and may share network details.</p>
     ${piecesMarkup()}
@@ -2734,7 +2762,7 @@ function connectingPage(s, account, guest) {
     guest ? 'Joining room' : 'Private invitation',
     `
     <div class="invited"><i>${I('radio', 26)}</i><div><strong>@${html(account)}</strong><small id="introWait" role="status">${guest ? 'Accepting invitation…' : 'Sending invitation…'}</small></div></div>
-    ${row('Seats', (s.accounts?.length || 2) + ' · invite only')}${row('Game length', lengthText(s.maxRounds))}${row(s.earn ? 'PoWeR Play' : s.funded ? 'Ante' : 'Practice ante', html(anteText(s)))}
+    ${row('Seats', (s.accounts?.length || 2) + ' · invite only')}${row('Game length', lengthText(s.maxRounds))}${row(s.earn ? (powered(s) ? 'PoWeR Play' : 'OPLY') : s.funded ? 'Ante' : 'Practice ante', html(anteText(s)))}
     <p>${guest ? 'Checking the account, game keys and WebRTC connection.' : 'Ask each player to open Coinopoly in Home. The invitation expires after 90 seconds.'} ${s.stakeId ? 'Your ante is already in escrow.' : 'No funds have moved.'}</p>
     ${btn('close', guest ? 'Leave room' : 'Cancel invite', 'x', 'wide')}`,
   )
@@ -2777,6 +2805,7 @@ async function joinInvite() {
       token: offer.token,
       tokenId: offer.tokenId,
       earn: offer.earn,
+      ...(offer.earn ? { power: powered(offer) } : {}),
       rewards: offer.earn ? window.cryptopolyEscrow : undefined,
       escrow: offer.funded ? paidWallet || window.cryptopolyEscrow : undefined,
     },
@@ -2980,11 +3009,7 @@ function newTable(mode = 'solo') {
   }
   if (rewardPending(session)) {
     settlement()
-    toast(
-      session.room?.status === 'settled'
-        ? 'Claim your OPLY before starting another game.'
-        : 'Complete your OPLY game or stop work first.',
-    )
+    toast('Finish or exit your OPLY game first.')
     return
   }
   if (
@@ -3010,7 +3035,7 @@ function newTable(mode = 'solo') {
   if ($('input#opponent')) selectedUser = $('#opponent').value
   const old = { rounds: $('#rounds')?.value, name: $('#name')?.value }
   if (page !== 'new' || (setupMode === 'solo' && mode !== 'solo')) payment = 'practice'
-  if (mode !== 'account' && payment === 'earn') payment = 'practice'
+  if (mode !== 'account' && ['oply','earn'].includes(payment)) payment = 'practice'
   closeLocalSetup()
   setupMode = mode
   if (localSetup(mode)) {
@@ -3019,7 +3044,7 @@ function newTable(mode = 'solo') {
   }
   const online = mode !== 'solo',
     named = mode === 'account',
-    earn = named && payment === 'earn',
+    earn = named && ['oply','earn'].includes(payment),
     guest = mode === 'join',
     funded = online && payment === 'sandbox',
     escrow = practiceOnly() ? null : window.cryptopolyEscrow
@@ -3048,7 +3073,7 @@ function newTable(mode = 'solo') {
     ${
       online
         ? `${named ? '' : `<p>Share your WebRTC codes privately. A display name is unverified.</p><label>Display name<input id="name" maxlength="24" value="${html(old.name ?? (keyname === 'You' ? '' : keyname))}" placeholder="${guest ? 'Player 2' : 'Player 1'}"></label>`}
-      <div class="fields"><label>Table type<select id="payment"><option value="practice">Free practice</option>${named && powerAvailable ? `<option value="earn" ${earn ? 'selected' : ''}>Ranked OPLY · PoWeR Play</option>` : ''}<option value="sandbox" ${funded ? 'selected' : ''} ${escrow ? '' : 'disabled'}>${TEST_NETWORK ? 'PsiDE test wallet' : 'Wallet'}${escrow ? '' : ' · Home only'}</option></select></label>${guest ? '' : finishOptions(old,earn)}</div>`
+      <div class="fields"><label>Table type<select id="payment"><option value="practice">Free practice</option>${named && oplyAvailable ? `<option value="oply" ${payment === 'oply' ? 'selected' : ''}>Free OPLY</option>` : ''}${named && powerAvailable ? `<option value="earn" ${payment === 'earn' ? 'selected' : ''}>Ranked OPLY · PoWeR Play</option>` : ''}<option value="sandbox" ${funded ? 'selected' : ''} ${escrow ? '' : 'disabled'}>${TEST_NETWORK ? 'PsiDE test wallet' : 'Wallet'}${escrow ? '' : ' · Home only'}</option></select></label>${guest ? '' : finishOptions(old,earn)}</div>`
         : `<label>Starting position<select id="preset"><option value="">Standard game</option><option value="ipo">Shares practice · BitShares, Hive and EOS</option></select></label><div class="fields"><label>Computer players<select id="count"><option value="2">1 opponent</option><option value="3">2 opponents</option><option value="4" selected>3 opponents</option></select></label>${finishOptions(old)}</div>
  <label>Strategy<select id="opponent"><option value="offline">Built-in · offline</option><option value="learned">${learnedBot.label}</option>${hasHomeAI() ? '<option value="ai">AI via Home</option><option value="watch">Watch AI vs AI</option>' : ''}</select></label>
  <p id="learned-note" hidden>Trained on 1,412 games played by three AI strategies. Runs entirely on this device.</p>
@@ -3071,7 +3096,7 @@ function newTable(mode = 'solo') {
       guest
         ? `<label>Invite from host<textarea id="invite" placeholder="Paste a manual invitation" spellcheck="false"></textarea></label>`
         : earn
-          ? powerNotice()
+          ? oplyNotice(payment === 'earn', Number(old.rounds || 12))
           : `<div class="fields stakes-fields"><label>${funded ? 'Settlement token' : 'Practice token'}${funded ? '<select id="token" disabled><option>Reading Wallet…</option></select>' : '<input maxlength="16" id="token" value="OPLY" placeholder="Token ticker">'} </label><label>${funded ? 'Ante per player' : 'Practice ante'}<input id="ante" inputmode="decimal" value="${funded ? '1' : '1000'}" maxlength="24"></label></div>
       ${funded ? `<label id="idField" hidden>Wallet token ID<input id="assetId" type="number" min="1" max="4294967295" step="1" placeholder="Token number"></label><div class="asset-details"><small id="assetHint"></small>${btn('balances', 'Show balances', 'wallet', 'quiet')}</div>` : ''}`
     }
@@ -3083,6 +3108,9 @@ function newTable(mode = 'solo') {
   )
   if (funded && !guest) {
     void assetOptions($('#token')).catch(error)
+  }
+  if (earn) $('#rounds').oninput = e => {
+    $('.oply-short').hidden = Number(e.target.value) >= 10
   }
   if (named && !old.rounds) $('#opponent').focus()
   bindLength()
@@ -3246,14 +3274,16 @@ async function setup() {
     guest = setupMode === 'join',
     online = setupMode !== 'solo',
     funded = online && payment === 'sandbox',
-    earn = named && payment === 'earn' && powerAvailable
+    earn = named && ['oply','earn'].includes(payment)
+  if (earn && (!oplyAvailable || (payment === 'earn' && !powerAvailable)))
+    throw Error('This OPLY table is unavailable on the current network.')
   const idleSeconds = $('#idleSeconds') ? rememberIdle(Number($('#idleSeconds').value)) : 0
   const rules = earn ? {} : {openingRoll:true, idleSeconds}
   const first = $('#token')
   const stake = guest
     ? {}
     : earn
-      ? protocol.tableOptions({ earn: true, maxRounds })
+      ? protocol.tableOptions({ earn: true, power:payment === 'earn', maxRounds })
       : await selectedStake(dialog, funded)
   if (first !== $('#token') || page !== 'new') return
   if (
@@ -3263,7 +3293,7 @@ async function setup() {
     stake.asset.balance !== null &&
     BigInt(stake.asset.balance.replace('.', '')) < BigInt(stake.anteUnits)
   )
-    throw Error('Your wallet needs more OPLY for this ante. Mint free OPLY in OPLY ranks and collect it from your inbox.')
+    throw Error('Your Wallet needs more OPLY for this ante. Withdraw pending OPLY from OPLY ranks or choose a free game.')
   if (!online) {
     const strategy=$('select#opponent').value
     const models=['ai','watch'].includes(strategy)?chosenModels():null
@@ -3353,10 +3383,10 @@ function drawRoom(l) {
       `<div class="room-grid">
       <div class="room-info"><div class="room-banner">${I('shield-check', 17)}<span>WebRTC verified</span><small>${l.stakeId ? 'Paid seats' : l.lan ? 'Local' : named ? 'Private' : 'Invite codes'} · ${l.names.length} / ${l.names.length}</small></div>
       <div id="roster"></div>
-      <div class="room-terms"><div><small>Each ante</small><b>${html(anteText(l))}</b></div><div><small>Pot</small><b>${html(anteText(l, l.names.length))}</b></div><div><small>Game length</small><b>${lengthText(l.maxRounds)}</b></div></div>
-      <div class="smallprint">${l.earn ? 'PoWeR Play · No deposit' : l.funded ? (TEST_NETWORK ? 'Test ledger · token #' : 'Wallet · token #') + l.tokenId + (l.asset ? ' · issuer @' + html(l.asset.issuer) : '') : l.lan ? 'LAN practice · Unverified names · No earnings' : 'Practice · simulated funds'}</div>
+      <div class="room-terms"><div><small>${l.earn ? 'Entry' : 'Each ante'}</small><b>${html(anteText(l))}</b></div><div><small>Pot</small><b>${html(anteText(l, l.names.length))}</b></div><div><small>Game length</small><b>${lengthText(l.maxRounds)}</b></div></div>
+      <div class="smallprint">${l.earn ? (powered(l) ? 'PoWeR Play · No deposit' : 'Free OPLY · No deposit') : l.funded ? (TEST_NETWORK ? 'Test ledger · token #' : 'Wallet · token #') + l.tokenId + (l.asset ? ' · issuer @' + html(l.asset.issuer) : '') : l.lan ? 'LAN practice · Unverified names · No earnings' : 'Practice · simulated funds'}</div>
       ${l.funded ? '<p class="smallprint">The pot is split by final cash. A sole survivor gets the full pot. If all eligible players have zero cash, they split it equally. Respond to disputes within five minutes to remain eligible.</p>' : ''}
-      ${l.earn ? powerNotice() : isOply(l.asset) && !l.stakeId ? oplyCard() : ''}
+      ${l.earn ? oplyNotice(powered(l),l.maxRounds) : isOply(l.asset) && !l.stakeId ? oplyCard() : ''}
       <details class="terms-detail"><summary>Table ID and verification</summary>
         ${row('Players', l.names.map(html).join(' · '))}${l.funded ? row('Account IDs', l.terms.accounts.map(html).join(' · ')) + row('Network', short(CHAIN_ID)) + row('Minimum units', html(l.terms.ante)) : ''}
         <code class="hash">${[l.sessionId, ...l.terms.commitments].map(html).join('<br>')}</code>
@@ -3389,7 +3419,7 @@ function drawRoom(l) {
       : btn(
           'ante',
           l.earn
-            ? 'Enable PoWeR Play'
+            ? powered(l) ? 'Enable PoWeR Play' : 'Join free game'
             : l.funded
               ? l.stakeId ? 'Confirm paid seat' : 'Approve ' + testLabel + 'ante'
               : 'Accept practice ante',
@@ -3400,7 +3430,7 @@ function drawRoom(l) {
   if ($('.room-info [data-free]')) $('.room-info [data-free]').hidden = agreed
   $('#roomControls').innerHTML =
     (named && !agreed
-      ? `<small>${l.stakeId ? 'Deposit received. Confirming uses that deposit without a second transfer.' : !all ? 'Ready locks your choice. No payment yet.' : l.earn ? 'Ready. Enable CPU work to start.' : 'All players are ready. Confirm your own ante.'}</small>`
+      ? `<small>${l.stakeId ? 'Deposit received. Confirming uses that deposit without a second transfer.' : !all ? 'Ready locks your choice. No payment yet.' : l.earn ? (powered(l) ? 'Ready. Enable CPU work to start.' : 'Ready. No deposit or Wallet approval.') : 'All players are ready. Confirm your own ante.'}</small>`
       : '') +
     action +
     (l.funded
@@ -3635,7 +3665,7 @@ async function verify(bundle) {
   modal(
     'verified',
     'Proof verified',
-    `<div class="connected">${I('badge-check')}All signatures and moves verified</div>${row('Table', short(p.session))}${row('State', '#' + p.sequence)}${row('Type', p.final ? 'Final' : 'Checkpoint')}<p>Replay matched the signed balances. ${bundle.meta.earn ? (bundle.completion ? 'Every seat signed the work record for all scheduled rolls. The ledger checks each work proof before issuing rewards.' : 'This export has no signed completion certificate. It cannot establish reward eligibility.') : 'Check the escrow for settlement and response status.'}</p>${btn('close', 'Done', 'check', 'primary wide')}`,
+    `<div class="connected">${I('badge-check')}All signatures and moves verified</div>${row('Table', short(p.session))}${row('State', '#' + p.sequence)}${row('Type', p.final ? 'Final' : 'Checkpoint')}<p>Replay matched the signed balances. ${bundle.meta.earn ? (bundle.completion ? (powered(bundle.meta) ? 'Every seat signed the work record for all scheduled rolls. The ledger verifies proofs and game duration.' : 'Every seat signed the completed game. The ledger verifies eligibility and game duration.') : 'This export has no signed completion certificate. It cannot establish reward eligibility.') : 'Check the escrow for settlement and response status.'}</p>${btn('close', 'Done', 'check', 'primary wide')}`,
   )
 }
 function fromFile(consume) {
@@ -4061,8 +4091,8 @@ async function command(type, id) {
       return lobby.connect(await expandManual($('#answer').value))
     case 'ante': {
       const room = lobby
-      if (room.earn || (room.funded && !room.stakeId && isOply(room.asset))) {
-        await agreeOply(room.earn ? 'Continue to join this ranked game.' : 'Continue to review your game deposit.')
+      if (room.funded && !room.earn && !room.stakeId && isOply(room.asset)) {
+        await agreeOply('Continue to review your game deposit.')
         if (lobby !== room || page !== 'lobby') return
       }
       return room.funded ? room.fund() : room.accept()
@@ -4330,6 +4360,7 @@ async function command(type, id) {
     case 'settle':
     case 'cancel':
     case 'finalize':
+      if (type === 'claim' && session.earn) return rewardSettlement()
       await session[type]()
       settlement()
       return

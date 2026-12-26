@@ -49,7 +49,6 @@ const methods = new Set([
   'tokens',
   'oply',
   'accept_oply',
-  'faucet_oply',
   'enroll',
   'attest',
   'work_round',
