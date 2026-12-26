@@ -1,11 +1,11 @@
-import { boardFor, boardSlot, canOpenTrade, legalActions } from './engine.js'
+import { boardFor, boardSlot, canOpenTrade, legalActions, marketActions } from './engine.js'
 
 // Group legal intents for the current actor, without committing a move or
 // interpreting an unowned property as an invitation to buy it from the bank.
 export function turnOptions(state) {
   const trade = canOpenTrade(state)
   const board = boardFor(state)
-  const actions = legalActions(state)
+  const actions = [...legalActions(state), ...marketActions(state,state.actor)]
   const available = type => new Set(actions.filter(a=>a.type===type).map(a=>a.id))
   const stake=available('stake'), unstake=available('unstake')
   const buyMarket=available('buyMarket'), sellMarket=available('sellMarket')

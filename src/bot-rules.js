@@ -36,7 +36,7 @@ export function circuitRules(state) {
   const groups=sets.map((set,g)=>set.name+' '+spaces.filter(t=>t.group===g)
     .map(t=>[t.id,t.price,t.rent].join(':')).join('/'))
   const threshold=buildThreshold(state)
-  return `Roll first (automatic after 7s idle). No economic decisions until rolled. route maps clockwise slots to IDs. Move 2d6 from ID's slot mod ${spaces.length}. Use IDs for positions and moves. ${decks} ${taxes}
+  return `Roll first (automatic after 7s idle). ${state.marketClock?'Anyone may buy or sell pool shares at any time, one order per seat every 5s across all networks. A separate local strategy handles these orders. Other management waits for the roll.':'No economic decisions until rolled.'} route maps clockwise slots to IDs. Move 2d6 from ID's slot mod ${spaces.length}. Use IDs for positions and moves. ${decks} ${taxes}
 Network groups in featured order from group 0 (ID:price:baseRent, slash separates members): ${groups.join(', ')}. Add 50% of base rent if featured ((round-1)%${sets.length}). Operating a complete pair or trio adds 100% of base rent. Two of a trio add 25% instead.
 Colored networks only: buying or winning is the IPO for 80 shares of 100. The other 20 seed a constant-product pool. pools maps IDs to [inventory,cash]. Spot=cash/inventory. buyMarket raises spot (leave one), sellMarket lowers it. quotes=[move index,total credits] pairs, buys ceil, sales floor. Bank gets pool rent. Each stake adds 20% to pool cash permanently, unstaking refunds 80%.
 ICO (action ipo): once per turn after rolling, an operator can auction 1..all held shares of an active network. No stake needed. No issuer bids. Winning bid pays issuer, no bids means no transfer. Pool unchanged.

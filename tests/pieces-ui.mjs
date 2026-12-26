@@ -81,6 +81,10 @@ try {
       await view('button[data-do="piece"][data-id="4"]').click()
       assert.equal(await view('#lineup .player-piece').first().getAttribute('alt'), 'Lambo')
       await view('#preset').selectOption('ipo')
+      // A short horizon keeps automated valuation from accumulating a
+      // position before we can inspect the precise opening pool quotes.
+      await view('#finish').selectOption('limit')
+      await view('#rounds').fill('1')
       await view('#count').selectOption('2')
       assert.equal(await view('#lineup .portrait').count(), 1)
       assert.equal(await view('#cast-1 option').count(), 17)
@@ -120,7 +124,8 @@ try {
       assert.equal(await balance(), 595)
       await click('holdings', '.tabs')
       await view('#feed [data-do="tile"][data-id="2"]').click()
-      assert.equal(await view('dialog [data-do=stake],dialog [data-do=trade],dialog [data-do=marketLot],dialog [data-do=cashoutLot]').count(),0)
+      assert.equal(await view('dialog [data-do=stake],dialog [data-do=trade]').count(),0)
+      assert.equal(await view('dialog [data-do=marketLot],dialog [data-do=cashoutLot]').count(),2)
       await close()
       await opening()
       const initial = await balance()
@@ -160,7 +165,7 @@ try {
       assert(await view('button[data-do="sellMarket"]').isDisabled())
       await view('#quantity').fill('5')
       assert.match(await view('#lotOutput').innerText(), /80 → 75.*Price impact.*Below 80 shares/s)
-      assert.match(await view('[data-do=sellMarket]').innerText(), /Confirm sell.*13/)
+      assert.match(await view('[data-do=sellMarket]').innerText(), /Send · Sell 5.*13/)
       await snap('lot')
       await click('sellMarket', 'dialog')
       const ready = () => view('dialog').waitFor({state:'hidden'})
@@ -168,8 +173,23 @@ try {
       const after = await balance()
       assert.equal(after, initial - 4 * 45 + 13)
       await tile()
-      assert.deepEqual(await shares(), ['75','25'])
-      assert.equal(await reserve(),54.5)
+      // Bytemaster may buy the discounted shares while we edit the next
+      // order. Check the exact reserve movement, including that fill.
+      const checkPool=async (human,units,cash)=>{
+        // Read both entries in the same render, even if another fill is due.
+        const {split,total}=await view('dialog[open]').evaluate(el=>({
+          split:[...el.querySelectorAll('.dividend > b')].map(t=>Number(t.textContent)),
+          total:Number(el.querySelector('[data-market-reserve]').textContent.replace(/[^0-9.]/g,'')),
+        }))
+        assert.equal(split[0],human)
+        assert.equal(split.reduce((a,b)=>a+b),100)
+        const pool=split.at(-1)
+        const delta=units-pool
+        const next=delta>=0 ? cash+Math.ceil(cash*delta/pool) : cash-Math.floor(cash*(-delta)/pool)
+        assert.equal(total,next)
+        return {pool,cash:next}
+      }
+      await checkPool(75,25,54.5)
       assert.equal(await view('dialog [data-do=unstake],dialog [data-do=sell],dialog [data-do=mortgage]').count(),0)
       assert.equal(await view('dialog').evaluate((d) => d.scrollWidth - d.clientWidth), 0)
       await view('dialog .pool-info').scrollIntoViewIfNeeded()
@@ -187,22 +207,32 @@ try {
       assert(await view('[data-do=buyMarket]').isDisabled())
       await view('#quantity').fill('5')
       assert.match(await view('#lotOutput').innerText(), /75 → 80.*Price impact.*You pay/s)
-      assert.match(await view('[data-do=buyMarket]').innerText(), /Confirm buy.*14/)
+      await view('dialog [data-do=buyMarket]:enabled').waitFor()
+      const buyback=view('dialog [data-do=buyMarket]')
+      if ((await buyback.innerText()).startsWith('Review new total')) {
+        assert.match(await view('#poolUpdate').innerText(),/Total changed from/)
+        await buyback.click()
+        assert.equal(await balance(),after)
+      }
+      const position=(await view('#poolPosition').innerText()).match(/75% held · (\d+) shares and ◈ ([\d.]+)/)
+      assert(position)
+      const units=Number(position[1]), cash=Number(position[2])
+      const cost=Math.ceil(cash*5/(units-5))
+      assert.equal(await buyback.innerText(),'Send · Buy 5 · ◈ '+cost)
       await snap('buyback')
       await click('buyMarket', 'dialog')
       await ready()
-      assert.equal(await balance(), after - 14)
+      assert.equal(await balance(),after-cost)
       await tile()
-      assert.deepEqual(await shares(), ['80','20'])
-      assert.equal(await reserve(),68.5)
+      const held=await checkPool(80,units-5,cash+cost)
       await view('dialog .related [data-id="1"]').click()
       assert.equal(await view('.stake-lock').count(), 0)
       assert.equal(await view('dialog [data-do="stake"]').count(), 1)
       await view('dialog .related [data-id="2"]').click()
       await click('unstake', 'dialog')
       await level(4)
-      assert.equal(await balance(), after - 14 + 36)
-      assert.equal(await reserve(),68.5)
+      assert.equal(await balance(),after-cost+36)
+      await checkPool(80,held.pool,held.cash)
       await close()
       await click('proof', '#receipt')
       await click('verify', 'dialog')
@@ -212,6 +242,10 @@ try {
       await view('#loading').waitFor({ state: 'detached' })
       await click('new', 'header')
       await view('#preset').selectOption('ipo')
+      // A short horizon keeps automated valuation from accumulating a
+      // position before we can inspect the precise opening pool quotes.
+      await view('#finish').selectOption('limit')
+      await view('#rounds').fill('1')
       await view('#count').selectOption('2')
       await click('start', 'dialog')
       await opening()

@@ -512,7 +512,8 @@ export function createBoard(host, onPick) {
     )
     ray.setFromCamera(cursor, camera)
     const hits = ray.intersectObjects(
-      [...tiles, ...scenery.filter((o) => o.visible), ...pawns.filter((p) => p.visible)],
+      // A passing pawn isn't at its signed destination yet. Pick the space beneath it.
+      rolling ? tiles : [...tiles, ...scenery.filter((o) => o.visible), ...pawns.filter((p) => p.visible)],
       true,
     )
     if (!hits.length) return -1
@@ -545,7 +546,7 @@ export function createBoard(host, onPick) {
   let drag = false
   const span = ([a, b]) => Math.max(2, Math.hypot(a.x - b.x, a.y - b.y))
   surface.addEventListener('pointerdown', (e) => {
-    if (rolling || e.button > 1) return
+    if (e.button > 1) return
     surface.setPointerCapture(e.pointerId)
     if (!touch.size) drag = false
     touch.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -561,6 +562,7 @@ export function createBoard(host, onPick) {
       dy = e.clientY - prev.y
     if (!drag && Math.hypot(dx, dy) < 5) return
     drag = true
+    if (rolling) return
     hover(-1)
     surface.style.cursor = 'grabbing'
     const old = Array.from(touch.values())
@@ -598,7 +600,7 @@ export function createBoard(host, onPick) {
   surface.addEventListener('pointerup', (e) => {
     if (!touch.has(e.pointerId)) return
     release(e)
-    if (!drag && !rolling) {
+    if (!drag) {
       const id = pick(e)
       if (id >= 0) onPick(id)
     }

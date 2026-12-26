@@ -49,11 +49,15 @@ The encoding uses UTF-8, lowercase hex, unsigned decimal integers and comma-sepa
 
 On a signed eight-set `route`, a network purchase from the bank or a successful bank auction of a network issues 80 shares to the buyer and leaves 20 in a constant-product pool. `ipoPrice` is the actual winning price. `pool` records quarter-credits, initially equal to that price, so the reserve in credits is `Q = pool / 4`. The bank balance includes these earmarked credits. Pool inventory is `M = 100 − sum(shares)`. The bank receives dividends on this inventory separately.
 
-The wire actions `buyMarket` and `sellMarket` carry only `id` and a whole `shares` quantity. Every signer derives the cost `ceil(Q × n / (M − n))` or proceeds `floor(Q × n / (M + n))`. Both sides must retain a share and the transfer must be worth at least one credit. The pool receives 20% of each stake permanently. Unstaking returns the remaining 80%.
+New games sign `liveMarket: true` at setup. A `buyMarket` or `sellMarket` action names its `seat`, network `id`, whole `shares`, exact total `amount` and millisecond timestamp `at`. The seat clock applies across all networks and both sides of the pool. The older, turn-based form remains readable in historical receipts.
+
+For an off-turn order the trader signs their quoted intent against the current parent. The current actor orders the next action. Peers verify authority, the quote and the resulting balances before signing a single successor. If another move commits first, the browser may retry the same terms against the new parent. It cannot accept a different amount. Each participant enforces a local five-second interval between completed trades per seat. Replay checks signed pool timestamps relative to the previous fill for that seat. The timestamp does not determine priority across players or prove the passage of real time.
+
+ Every signer derives the cost `ceil(Q × n / (M − n))` or proceeds `floor(Q × n / (M + n))`. Both sides must retain a share and the transfer must be worth at least one credit. The pool receives 20% of each stake permanently. Unstaking returns the remaining 80%.
 
 The operator’s **ICO** uses the existing `ipo` wire action with `id`, `shares` and the minimum total `price`. The operator may auction one lot of an unmortgaged network per turn, from one to all shares held, independently of set completion or stakes. The winner pays the seller and receives existing units. Peers recompute control and construction eligibility from the signed holdings.
 
-Before movement, the acting browser proposes a normal signed roll after seven idle seconds, including for opening rolls and ties. Local input restarts that timer. No economic move can commit before the roll. During the purchase and end phases, signers validate each action against the resulting state.
+Before movement, the acting browser proposes a normal signed roll after seven idle seconds, including for opening rolls and ties. Local input restarts that timer. Orders against a pool can commit independently of the roll. They preserve the actor, the turn’s management allowance and the clock for an open auction. During the purchase and end phases, signers validate each action against the resulting state.
 
 ## Live bids, offers and pause
 

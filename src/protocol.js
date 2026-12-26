@@ -2,14 +2,14 @@ import { chatBlocks } from './chat-blocks.js'
 import { peerKey, moderatedIncoming, warningText } from './chat-moderation.js'
 import { chatGuard, orderedDelivery } from './chat-guard.js'
 import { copyPrices } from './share-prices.js'
-import { legalActions, auctionCanBid, auctionAsk, validateDeal, PIECES, RETIRED_PIECE } from './engine.js'
+import { marketQuote, marketSeats, MARKET_INTERVAL, legalActions, auctionCanBid, auctionAsk, validateDeal, PIECES, RETIRED_PIECE } from './engine.js'
 import { startBotHistory, copyBotHistory } from './bot-history.js'
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 // One authoritative rules engine, whether all seats are local or held by
 // independent WebRTC peers. The UI only sees states signed by every seat.
 import {
   check, random, newSeat, soloSeat, termsId, importKeys, canonical, sha, hex, hex32, checkReveal, validPiece,
-  initial, advance, signProof, checkSignature, signPing, checkPing, replay, calculatePayouts,
+  initial, advance, signProof, checkSignature, signMarket, checkMarket, signPing, checkPing, replay, calculatePayouts,
   RANKED_BITS, signCompletion, checkCompletion, LEGACY_BOARD_HASH
 } from './receipts.js'
 export { verifyProof, calculatePayouts, termsId } from './receipts.js'
@@ -215,7 +215,7 @@ export async function restorePractice(callbacks={}) {
       seats.length===names.length && terms.accounts.every((a,i)=>a===String(i+1)),
       'Invalid solo practice save')
     const s=makeSession({names,piece:visiblePieces(pieces)[0],maxRounds,token,ante,tokenId:terms.token,preset,autoSave:true,tournament:saved.tournament===true,...tableRules(bundle.meta)},callbacks,true)
-    await s.startLocal({store,bundle,seats})
+    await s.startLocal({store,bundle,seats,marketUntil:saved.marketUntil})
     return s
   } catch (e) {
     store.close()
@@ -557,6 +557,8 @@ function privateDeals(s,{emit,direct,connected,state,blocked,open,fail}) {
     }
     check(a.to===me(),'Only the recipient can accept an offer.')
     checkTerms(a)
+    if(game().route) check(marketSeats(game(),a).every(i=>!s.marketRemaining(i)),
+      'Wait five seconds between share trades.')
     direct(i,{type:'deal-yes',action:a})
     q.accepted=true
     publish()
@@ -624,12 +626,211 @@ function privateDeals(s,{emit,direct,connected,state,blocked,open,fail}) {
   return {clear,commit,receive,checkConsent}
 }
 
+export const marketMove=a=>a?.type==='buyMarket' || a?.type==='sellMarket'
+
+// The actor sequences one successor at a time. An off-turn trader signs
+// only an intent at first, never a competing successor. Each peer checks
+// that intent separately, then signs the same state via the normal path.
+// A concurrent roll, bid, or unrelated trade wins normally. The originating
+// browser alone may re-issue the unchanged quote against the new parent.
+function liveOrders(s,{state,blocked,open,direct,propose,signIntent,verifyIntent}) {
+  const pending=new Map(), deadlines=[]
+  const snapshot=()=>state()?.data.state
+  const active=()=>open() && !s.paused && (s.local || (s.ready && s.connected)) && !s.exitVotes.some(Boolean)
+  const busy=()=>s.busy || blocked() || executing
+  const same=(a,b)=>canonical(a)===canonical(b)
+  const remaining=(seat=s.me)=>Math.max(0,Math.ceil((deadlines[seat]??0)-performance.now()))
+  let executing=null, retry, previous
+  Object.assign(s,{marketRemaining:remaining,marketPending:false,tradeMarket})
+  function checkSeat(seat) {
+    check(Number.isInteger(seat) && !!snapshot()?.players[seat] && (s.local || seat===s.me),
+      'Trade only from your own seat.')
+  }
+  function checkQuote(seat,quote) {
+    const {type,id,shares}=quote
+    check(marketMove(quote) && snapshot()?.route && same(marketQuote(snapshot(),seat,type,id,shares),quote),
+      'Market quote changed or unavailable. Review the current price.')
+  }
+  function checkClock(a) {
+    if (!snapshot()?.route) return
+    for (const seat of marketSeats(snapshot(),a))
+      check(!remaining(seat),'Wait five seconds between share trades.')
+  }
+  function finish(q,error,action) {
+    if (pending.get(q.seat)!==q) return
+    pending.delete(q.seat)
+    s.marketPending=pending.has(s.me)
+    if (error) q.reject(error)
+    else q.resolve(copy(action))
+    if (!pending.size) clearTimeout(retry)
+  }
+  function clear() {
+    for(const q of pending.values()) finish(q,Error('The market request stopped. Check the signed state.'))
+  }
+  function schedule(delay=0) {
+    clearTimeout(retry)
+    if(pending.size) retry=setTimeout(pump,delay)
+  }
+  function issue(action,sig,q) {
+    // play reserves the proposal before returning control. Never wait for
+    // the replies from inside the ordered data-channel message queue.
+    const task=propose(action,sig)
+    executing=task
+    task.catch(e=>{ if(q)finish(q,e) }).finally(()=>{
+      if(executing===task) executing=null
+      schedule()
+    })
+  }
+  function pump() {
+    clearTimeout(retry)
+    if(!active()) return clear()
+    const head=state(),actor=snapshot().actor,now=performance.now()
+    for(const q of pending.values()) {
+      if(now>=q.until+(q.accepting?20000:0)) {
+        finish(q,Error('No market confirmation. Check the signed state before trying again.'))
+        continue
+      }
+      if(busy() || q.accepting) continue
+      try {
+        checkQuote(q.seat,q.quote)
+        if(q.parent!==head.proof.hash){
+          const at=Math.max(Date.now(),(snapshot().marketClock?.[q.seat]||0)+MARKET_INTERVAL)
+          q.action={...q.quote,seat:q.seat,at}
+          checkClock(q.action)
+          q.parent=head.proof.hash
+          q.auth=null
+          if(!s.local && actor!==s.me){
+            const action=q.action
+            signIntent(head.proof,action).then(sig=>{
+              if(pending.get(q.seat)===q && q.action===action){
+                q.auth=sig
+                schedule()
+              }
+            }).catch(err=>finish(q,err))
+          }
+        }
+        if(s.local || actor===s.me){
+          q.accepting=true
+          issue(q.action,'',q)
+        } else if(q.auth && now>=(q.nextSend??0)) {
+          q.nextSend=now+300
+          direct(actor,{type:'market-intent',parent:q.parent,action:q.action,consent:q.auth})
+        }
+      } catch(e) {finish(q,e)}
+    }
+    schedule(50)
+  }
+  async function tradeMarket(input,seat=s.me){
+    check(active(),'Market trading is unavailable while paused, disconnected or exiting.')
+    checkSeat(seat)
+    check(!pending.has(seat),'Wait for the previous market trade.')
+    check(!remaining(seat),'Wait five seconds between share trades.')
+    const quote=copy(input)
+    checkQuote(seat,quote)
+    return new Promise((resolve,reject)=>{
+      pending.set(seat,{seat,quote,resolve,reject,until:performance.now()+18000})
+      s.marketPending=pending.has(s.me)
+      pump()
+    })
+  }
+  function legacy(a){
+    const seat=s.local?snapshot()?.actor:s.me
+    check(s.local || seat===snapshot()?.actor,'Wait for your turn or submit your own market trade.')
+    check(Object.keys(a).every(k=>['type','id','shares','amount'].includes(k)),'Invalid market fields.')
+    const quote=marketQuote(snapshot(),seat,a.type,a.id,a.shares)
+    return tradeMarket({...a,amount:Object.hasOwn(a,'amount')?a.amount:quote?.amount},seat)
+  }
+  async function receive(i,m) {
+    if(!active() || busy() || i===s.me || snapshot().actor!==s.me ||
+        m.parent!==state().proof.hash || !marketMove(m.action) || m.action.seat!==i ||
+        remaining(i) || !Number.isSafeInteger(m.action.at)) return
+    const {seat,at,...quote}=m.action
+    try {
+      checkQuote(seat,quote)
+      const head=state()
+      await verifyIntent(i,head.proof,m.action,m.consent)
+      if(head!==state() || !active() || busy() || remaining(i))return
+      // Validate the full signed form before broadcasting to the table.
+      await advance(head,m.action)
+      if(head===state() && active() && !busy())issue(m.action,m.consent)
+    } catch { /* Stale or forged side messages cannot become a proposal. */ }
+  }
+  async function approve(a,sig){
+    const head=state()
+    if(!snapshot().route && !marketMove(a))return
+    if(marketMove(a)){
+      check(Number.isInteger(a.seat) && !!snapshot().players[a.seat] && Number.isSafeInteger(a.at),
+        'Missing market authority.')
+      const {seat,at,...quote}=a
+      checkQuote(seat,quote)
+      if(a.seat!==snapshot().actor) await verifyIntent(seat,head.proof,a,sig)
+      if(a.seat===s.me){
+        const q=pending.get(s.me)
+        check(q && performance.now()<q.until && q.parent===head.proof.hash && same(q.action,a),'No matching market consent.')
+        q.accepting=true
+      }
+    }
+    // Each signer times the interval independently. The signed at field
+    // establishes deterministic replay ordering, never elapsed wall time.
+    for (const seat of marketSeats(snapshot(),a)) {
+      const ms=remaining(seat)
+      if(ms) await new Promise(resolve=>setTimeout(resolve,ms))
+      check(!remaining(seat) && state()===head && open() && !s.paused && s.connected,
+        'Share trade cooldown or table changed.')
+    }
+  }
+  function commit(){
+    const {action,proof,data}=state(),current=data.state
+    const now=performance.now()
+    if(previous?.route && action) {
+      for(const seat of marketSeats(previous,action))deadlines[seat]=now+MARKET_INTERVAL
+    } else if(current.marketClock) {
+      // Reloads have a new monotonic clock. Carry only the still unexpired
+      // part, and never let a system-clock change impose more than 5 s.
+      current.marketClock.forEach((at,i)=>{
+        deadlines[i]=now+Math.max(0,Math.min(MARKET_INTERVAL,at+MARKET_INTERVAL-Date.now()))
+      })
+    }
+    if(current.route && !s.state.marketClock)s.state.marketClock=current.players.map(()=>0)
+    previous=current
+    if(marketMove(action)){
+      const q=pending.get(action.seat)
+      if(q && q.action && same(q.action,action))finish(q,null,action)
+    }
+    if(proof.final || current.phase==='over')return clear()
+    for(const q of pending.values())q.nextSend=0
+    schedule()
+  }
+  // Wall-clock reminders are private to solo autosaves. They cannot alter a
+  // signed state or shorten an interval reconstructed from the receipt.
+  function save(next) {
+    const before=snapshot()
+    if(!before?.route || !next.action)return
+    const moved=marketSeats(before,next.action), now=Date.now()
+    return before.players.map((_,i)=>now+(moved.includes(i)?MARKET_INTERVAL:remaining(i)))
+  }
+  function restore(until) {
+    if(!Array.isArray(until) || !snapshot()?.route || until.length!==snapshot().players.length)return
+    const now=performance.now(), wall=Date.now()
+    until.forEach((end,i)=>{
+      if(Number.isSafeInteger(end) && end>wall)
+        deadlines[i]=Math.max(deadlines[i]||0,now+Math.min(MARKET_INTERVAL,end-wall))
+    })
+  }
+  return {clear,commit,legacy,receive,checkClock,approve,save,restore,
+    pendingMove:()=>executing,async wait(){
+      const before=snapshot()
+      if(executing)await executing.catch(()=>{})
+      check(snapshot()?.actor===before?.actor && snapshot()?.phase===before?.phase,'Turn changed during the trade.')
+    }}
+}
+
 const activityKinds=new Set(['','trade','market','stake','portfolio','ipo','review','bank'])
 const activityLifetime=12000
 
 // Peer and mesh timers are local UI state. Only the subsequent legal
 // action enters the transcript. A pause never stops a ledger deadline.
-export function tableControls(s,{emit,send,direct,connected,state,closed,blocked,fail}) {
+export function tableControls(s,{emit,send,direct,connected,state,closed,blocked,fail,propose,signIntent,verifyIntent}) {
   const local=s.local,me=()=>s.me
   let idleUntil=0, idleFrozen=0, offerUntil=0, offerFrozen=0
   let auctionUntil=0, auctionFrozen=0, intent=null
@@ -639,6 +840,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     bidPending:false,raise,auctionRemaining,closeAuction,
     idleRemaining,expireTurn,offerRemaining,expireOffer,requestPause,declinePause,resume,chat,chatActivity})
   const deals=privateDeals(s,{emit,direct,connected,state,blocked,open:sidebandOpen,fail})
+  const orders=liveOrders(s,{state,blocked,open:sidebandOpen,direct,propose,signIntent,verifyIntent})
   // A hint is only valid while its sender is the current actor on the
   // verified link. No hints enter the move history or affect any play clock.
   let activityTimer, sentActivity=''
@@ -673,10 +875,19 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (changed) emit('activity')
   }
   function clearDeals() {
+    orders.clear()
     clearActivity()
     deals.clear()
   }
   function commit() {
+    orders.commit()
+    // A share fill advances the signed parent but never sets or extends
+    // any turn, pause, offer, or auction deadline.
+    if(marketMove(state().action)){
+      clearBid()
+      deals.commit()
+      return
+    }
     clearActivity()
     clearPause()
     s.pauseVotes=s.state.players.map(()=>false)
@@ -745,7 +956,8 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     check(intent && intent.parent===state().proof.hash && intent.bidder===action.bidder &&
       intent.price===action.price,'A bid requires the bidder’s consent at this price')
   }
-  async function checkProposal(action) {
+  async function checkProposal(action,consent) {
+    await orders.approve(action,consent)
     if (action.type==='settleTrade') deals.checkConsent(action)
     if (action.type==='raise' && action.bidder===me()) checkBid(action)
     // Honest peers can complete a signature exchange a little later than
@@ -760,6 +972,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (sidebandOpen() && seat===state().data.state.actor) resetIdle()
   }
   function checkAction(action) {
+    orders.checkClock(action)
     if (action.type==='settleTrade') deals.checkConsent(action)
     if (action.type==='raise') checkBid(action)
     if (action.type==='closeAuction')
@@ -775,6 +988,11 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       if (item && typeof item==='object' && Object.hasOwn(item,'activity')) receiveActivity(i,item)
       else s.social?.receive(item,i)
       return true
+    }
+    if (m.type==='market-intent') {
+      // Validate consent in order; proposal signatures are handled by
+      // the usual message loop, outside this promise.
+      return orders.receive(i,m).then(()=>true)
     }
     if (deals.receive(i,m)) return true
     if (m.type==='bid-intent') {
@@ -968,7 +1186,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     return true
   }
 
-  return {commit,checkAction,checkProposal,receive,clearPause,clearBid,clearDeals}
+  return {commit,checkAction,checkProposal,receive,clearPause,clearBid,clearDeals,orders}
 }
 
 function makeSession(options,callbacks,local,recovery=false) {
@@ -984,7 +1202,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     ...cfg, stakeId:escrow?.stakeId, me:0, local, recovery, preset, tournament:local && options.tournament===true, backupError:'', state:null, names:[], pieces:[preferredPiece], lastAction:null, connected:false, ready:false, connectionLost:false, accepted:[],
     exitVotes:[], responded:[], evidence:null, terms:null, payouts:[], settlementBalances:null, stateHash:null, room:null, error:'',
     deadline:null, busy:false, finished:false, status:local?'Preparing practice':'Waiting for a peer',
-    checkedIn:[false,false],checkIn,invite,join,connect,accept,fund,play,exit,declineExit,dispute,confirmClaim,submit,finalize,claim,cancel,refresh,close,
+    checkedIn:[false,false],checkIn,invite,join,connect,accept,fund,play:input=>play(input),exit,declineExit,dispute,confirmClaim,submit,finalize,claim,cancel,refresh,close,
     export:exportBundle,settle
   }
   let privates=[], publicKeys=[], roster=[], network=ZERO, nonce=random(), meta=null, current=null
@@ -1098,6 +1316,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     // exact opening for the full roster and signature checks in startLocal.
     if (resume?.bundle.meta.pieces[0]===RETIRED_PIECE) pieces[0]=RETIRED_PIECE
     meta={terms,...tableRules(cfg),publicKeys:roster.map(p=>p.raw),names,pieces,maxRounds:cfg.maxRounds,token:cfg.token,ante:cfg.ante}
+    if (resume ? resume.bundle.meta.liveMarket===true : cfg.openingRoll || cfg.earn) meta.liveMarket=true
     if (cfg.earn) Object.assign(meta,{earn:true,allSeatBits:cfg.allSeatBits})
     if (s.asset) meta.asset=copy(s.asset)
     if (s.introduction) {
@@ -1169,6 +1388,7 @@ function makeSession(options,callbacks,local,recovery=false) {
         checkPing(publicKeys[i],sessionId,test,await signPing(p.sign,sessionId,test))))
       history=bundle.history.slice(0,-1).map(({action,reveals,signatures})=>({action,reveals,signatures}))
       commit(head,null)
+      clocks.orders.restore(resume.marketUntil)
       s.status='Practice'
     } else {
       startBotHistory(genesis.data.state)
@@ -1183,7 +1403,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     if (soloStore) {
       try {
         const bundle={format:'cryptopoly/v1',meta,history:[...history,entry(next)],proof:next.proof}
-        await soloStore.write(bundle,soloKeys,current?.proof.hash,s.tournament)
+        await soloStore.write(bundle,soloKeys,current?.proof.hash,s.tournament,clocks.orders.save(next))
         if (next.proof.final) closeSave()
       } catch { saveFailed() }
     }
@@ -1440,6 +1660,9 @@ function makeSession(options,callbacks,local,recovery=false) {
 
   let pending=null
   const clocks=tableControls(s,{emit,send,direct:(_,m)=>send(m),fail,connected:requireConnected,
+    propose:play,
+    signIntent:(proof,a)=>signMarket(privates[me()].sign,proof,a),
+    verifyIntent:(i,proof,a,sig)=>checkMarket(publicKeys[i],proof,a,sig),
     state:()=>current, closed:()=>closed,
     blocked:()=>!!(pending || awaitingRoll || election || signingExit)})
   function canMove() {
@@ -1448,7 +1671,11 @@ function makeSession(options,callbacks,local,recovery=false) {
     check(!recovery && current && !s.busy && !s.deadline && !pending && !awaitingRoll && !election && !signingExit,
       'Wait for the pending move or complete settlement')
   }
-  async function play(input) {
+  async function play(input,consent) {
+    if(consent===undefined){
+      if(marketMove(input))return clocks.orders.legacy(input)
+      if(clocks.orders.pendingMove())await clocks.orders.wait()
+    }
     canMove()
     const action=copy(input)
     check(action && action.type!=='exit' && !Object.hasOwn(action,'dice'),'The table generates its own dice')
@@ -1479,7 +1706,7 @@ function makeSession(options,callbacks,local,recovery=false) {
         pending=next
         const sig=await signProof(privates[me()].sign,next.proof)
         next.proof.signatures[me()]=sig
-        send({type:'propose',parent,action:next.action,sig})
+        send({type:'propose',parent,action:next.action,sig,...(consent?{consent}:{})})
         await waitFor(waits,'ack')
       }
       return s.lastAction
@@ -1517,7 +1744,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     if (s.finished) return
     const p=current.proof
-    if (clocks.receive(i,m)) return
+    if (await clocks.receive(i,m)) return
     if (['exit','continue'].includes(m.type) && m.parent!==p.hash) return // A move crossed an exit request.
     check(m.parent===p.hash,'Stale game state')
     if (m.type==='dispute') {
@@ -1584,7 +1811,7 @@ function makeSession(options,callbacks,local,recovery=false) {
       'Unexpected proposal')
     s.busy=true
     try {
-      await clocks.checkProposal(m.action)
+      await clocks.checkProposal(m.action,m.consent)
       const next=await advance(current,m.action,awaitingRoll||[])
       check(canonical(next.action)===canonical(m.action),'Incorrect roll')
       await checkSignature(publicKeys[i],next.proof,m.sig)

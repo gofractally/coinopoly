@@ -144,7 +144,7 @@ function validName(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 32 &&
     name.trim() === name && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(name)
 }
-export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {history=true, openingRoll=false, historical=false, ranked=false} = {}) {
+export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {history=true, openingRoll=false, historical=false, ranked=false, liveMarket=false} = {}) {
   requireRule(Array.isArray(names) && names.length >= 2 && names.length <= 4 &&
     Array.from(names).every(validName), 'Use 2 to 4 player names of 1 to 32 characters.')
   requireRule(Number.isInteger(maxRounds) && maxRounds >= 0 && maxRounds <= 32,
@@ -177,6 +177,10 @@ export function createGame(names = ['You', 'Nova', 'Atlas'], maxRounds = 12, {hi
     state.openingRolls = names.map(() => [])
     state.doubles = 0
     note(state, 'Roll two dice for turn order. Highest goes first. Tied players roll again.')
+  }
+  if (liveMarket) {
+    requireRule(state.route, 'Live markets require the current circuit.')
+    state.marketClock = names.map(() => 0)
   }
   if (history) startBotHistory(state)
   return state
@@ -273,6 +277,85 @@ export function marketProceeds(s,id,quantity) {
   if (!n || !Number.isInteger(quantity) || quantity<1 || quantity+n>=100) return 0
   return Math.floor(s.tiles[id].pool*quantity/(4*(n+quantity)))
 }
+// Signed fill timestamps belong to individual seats. Quotes are independent
+// of the local clock so the UI may preview an order while waiting. During
+// replay the caller passes the committed timestamp, never wall-clock time.
+export const MARKET_INTERVAL=5000
+export function marketRemaining(s,seat,now=Date.now()) {
+  const last=s.marketClock?.[seat]
+  return last ? Math.max(0,last+MARKET_INTERVAL-now) : 0
+}
+
+// Direct packages have their own signatures and timing checks in the live
+// protocol. Accepting an offer for cash consumes both parties' trade slot.
+export function marketSeats(s,action) {
+  if (action.type==='buyMarket' || action.type==='sellMarket') return [action.seat ?? s.actor]
+  const offer=action.type==='accept' ? s.offer : action.type==='settleTrade' ? action : null
+  if (!offer) return []
+  const listed=offer.giveShares?.length || offer.takeShares?.length
+  return (listed && offer.giveCash!==offer.takeCash) || ['sellShares','buyShares'].includes(offer.type)
+    ? [offer.from,offer.to] : []
+}
+
+// Preserve both legs of a signed offer and the current auction leader's
+// funding. An asset bid eventually enters the bank, so subtract the whole
+// bid from circulating cash even when another seat buys from a pool.
+function marketFunds(s,seat) {
+  const a=s.auction, o=s.offer
+  let reserved=a?.bidder===seat ? a.bid : 0
+  if (o?.give) reserved+=o.from===seat ? o.giveCash : o.to===seat ? o.takeCash : 0
+  else if (o && (o.type==='buyShares' ? o.from : o.to)===seat) reserved+=o.price ?? 0
+  const free=STARTING_CREDITS*s.players.length-s.bank-1-(a?.kind==='asset'?a.bid:0)
+  return Math.min(s.players[seat].balance-reserved,free)
+}
+
+function marketHoldings(s,seat,id) {
+  const a=s.auction, o=s.offer
+  let reserved=a?.kind==='ipo' && a.id===id && a.seller===seat ? a.shares : 0
+  if (o?.give) {
+    const lots=o.from===seat ? o.giveShares : o.to===seat ? o.takeShares : null
+    reserved+=lots?.find(t=>t.id===id)?.shares ?? 0
+  } else if (o?.id===id && (o.type==='buyShares'?o.to:o.from)===seat) reserved+=o.shares ?? 100
+  return sharesOf(s,id,seat)-reserved
+}
+
+function liveSeat(s,seat) {
+  return s.route && s.phase!=='over' && Number.isInteger(seat) && s.players[seat] && !s.players[seat].out
+}
+
+// No management quota, no turn change. The minimum lot can exceed one
+// share when rounding down a smaller sale would return zero credits.
+export function marketQuote(s,seat,type,id,shares) {
+  const tile=Number.isInteger(id) && s.tiles[id]
+  if (!liveSeat(s,seat) || !tile?.pool || tile.owner<0 || tile.mortgaged ||
+      !Number.isInteger(shares) || shares<1 || shares>=100) return null
+  let amount
+  if (type==='buyMarket') {
+    amount=marketCost(s,id,shares)
+    if (amount>marketFunds(s,seat)) return null
+  } else if (type==='sellMarket') {
+    if (shares>marketHoldings(s,seat,id)) return null
+    amount=marketProceeds(s,id,shares)
+  }
+  return amount>0 ? {type,id,shares,amount} : null
+}
+export function marketActions(s,seat) {
+  const quotes=[]
+  if (!liveSeat(s,seat)) return quotes
+  for (const [id,tile] of s.tiles.entries()) {
+    if (!tile.pool || tile.mortgaged) continue
+    const buy=marketQuote(s,seat,'buyMarket',id,1)
+    if (buy) quotes.push(buy)
+    const n=marketShares(s,id)
+    // floor(pool*q / (4*(n+q))) >= 1 iff (pool-4)*q >= 4*n.
+    if (tile.pool>4) {
+      const sell=marketQuote(s,seat,'sellMarket',id,Math.ceil(4*n/(tile.pool-4)))
+      if (sell) quotes.push(sell)
+    }
+  }
+  return quotes
+}
+
 function issue(s,id,owner,price) {
   const tile=s.tiles[id]
   if (!s.route || boardFor(s)[id].kind!=='property') return
@@ -289,15 +372,19 @@ function soleHolder(s,id,seat) {
   const held=sharesOf(s,id,seat)
   return held>=buildThreshold(s) && held+marketShares(s,id)===100
 }
-function exchangeMarket(s,id,quantity,buy) {
+function exchangeMarket(s,id,quantity,buy,seat=s.actor,at) {
   const tile=s.tiles[id]
   const amount=buy ? marketCost(s,id,quantity) : -marketProceeds(s,id,quantity)
-  deposit(s,s.actor,amount)
+  deposit(s,seat,amount)
   tile.pool+=amount*4
-  tile.shares[s.actor]+=buy ? quantity : -quantity
+  tile.shares[seat]+=buy ? quantity : -quantity
   selectOperator(tile)
-  s.managed++
-  note(s,s.players[s.actor].name+(buy?' bought ':' sold ')+quantity+' '+logName(s,id)+
+  if (at===undefined) s.managed++ // historical turn-based swap
+  else {
+    s.marketClock ??= s.players.map(()=>0)
+    s.marketClock[seat]=at
+  }
+  note(s,s.players[seat].name+(buy?' bought ':' sold ')+quantity+' '+logName(s,id)+
     (quantity===1?' share':' shares')+' on the market for '+Math.abs(amount)+'.')
 }
 
@@ -574,7 +661,7 @@ export function legalActions(s) {
       }
     }
     if (tile.mortgaged) return
-    if (tile.pool) {
+    if (tile.pool && !s.marketClock) {
       const cost=marketCost(s,id,1)
       if (cost && cost<=cash) out.push({type:'buyMarket',id,shares:1})
       const max=Math.min(held,99-marketShares(s,id))
@@ -608,6 +695,18 @@ export function legalActions(s) {
 function validateAction(s, action, previewDeal = false) {
   const BOARD = boardFor(s)
   requireRule(action && typeof action === 'object' && !Array.isArray(action), 'Expected a game action.')
+  if ((action.type==='buyMarket' || action.type==='sellMarket') &&
+      (s.marketClock || ['seat','at','amount'].some(k=>Object.hasOwn(action,k)))) {
+    const fields=['type','id','shares','amount','seat','at']
+    requireRule(Object.keys(action).length===fields.length && fields.every(k=>Object.hasOwn(action,k)),
+      'A market order requires a seat, timestamp and exact quote.')
+    const {type,seat,id,shares,amount,at}=action
+    const quote=marketQuote(s,seat,type,id,shares)
+    requireRule(quote && quote.amount===amount,'Market price changed or order unavailable.')
+    requireRule(Number.isSafeInteger(at) && at>0 && at<=Number.MAX_SAFE_INTEGER-MARKET_INTERVAL &&
+      marketRemaining(s,seat,at)===0,'Wait five seconds between market trades.')
+    return
+  }
   if (action.type === 'raise') {
     requireRule(Object.keys(action).length === 3 && Object.hasOwn(action,'bidder') && Object.hasOwn(action,'price') &&
       auctionCanBid(s,action.bidder) && action.price === auctionAsk(s), 'Raise must match the current asking bid.')
@@ -1278,7 +1377,7 @@ export function applyAction(state, action, logBoard = BOARD) {
       break
     case 'buyMarket':
     case 'sellMarket':
-      exchangeMarket(s,id,action.shares,action.type==='buyMarket')
+      exchangeMarket(s,id,action.shares,action.type==='buyMarket',action.seat,action.at)
       break
     case 'stake': {
       const amount = stakeCost(s, id)
@@ -1408,6 +1507,37 @@ export function botAuctionBid(s,seat) {
   return decision?.type === 'bid' && decision.amount >= auctionAsk(s)
 }
 
+// A separate off-turn policy for the live pool. Compare the actual rounded
+// lot price with liquidation plus expected dividends. Preserve control of
+// developed sets and hold enough cash for the next landing. Quotes carry no
+// seat or time: the signing layer supplies those at the point of execution.
+export function botMarketAction(s,seat,now=Date.now()) {
+  if (!liveSeat(s,seat) || marketRemaining(s,seat,now)) return null
+  const spare=s.maxRounds===0 ? 120 : Math.min(120,(s.maxRounds-s.round)*24)
+  const funds=marketFunds(s,seat)
+  const cashNeeded=funds<spare
+  const optimism=[1.25,1.5,1.1,1.35][seat]
+  let best=null, gain=0
+  for (const first of marketActions(s,seat)) {
+    const {type,id}=first, buy=type==='buyMarket'
+    const keep=s.tiles[id].owner===seat ? buildThreshold(s) : 0
+    const limit=buy ? 5 : Math.min(6,marketHoldings(s,seat,id)-keep)
+    if (first.shares>limit || (buy && cashNeeded)) continue
+    const future=expectedVisits(s,id,seat) * rent(s,id,7)
+    const value=(sellValue(s,id)+optimism*future)/100
+    for (let shares=first.shares;shares<=limit;shares++) {
+      const quote=shares===first.shares ? first : marketQuote(s,seat,type,id,shares)
+      if (!quote || (buy && quote.amount>funds-spare)) break
+      let benefit=buy ? value*shares-quote.amount : quote.amount-value*shares
+      // In a cash squeeze sell non-controlling lots, favoring a small lot
+      // that closes the shortfall over one with more price impact.
+      if (!buy && cashNeeded) benefit+=Math.min(spare-funds,quote.amount)
+      if (benefit>gain) { best=quote; gain=benefit }
+    }
+  }
+  return best
+}
+
 /** Browser-local strategy. The returned roll intent still needs authenticated dice. */
 export function botAction(s) {
   const BOARD = boardFor(s)
@@ -1492,7 +1622,7 @@ export function botAction(s) {
   }
   // One market decision per turn. Include the actual lot cost, not just
   // the spot price. Keep the 80 shares needed for a future upgrade.
-  if (s.route && !s.managed) {
+  if (s.route && !s.marketClock && !s.managed) {
     let best, gain=0
     for (const a of actions) {
       const id=a.id

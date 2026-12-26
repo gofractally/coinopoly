@@ -39,14 +39,14 @@ export async function openSolo() {
   return {
     read: () => access(),
     close: () => db.close(),
-    write: (bundle, seats, previous, tournament=false) =>
+    write: (bundle, seats, previous, tournament=false, marketUntil) =>
       access((store, old) => {
         // Only starting a new game can replace a different table. A stale
         // tab cannot overwrite a later move or delete the new game's keys.
         if (previous && old?.bundle?.proof?.hash !== previous)
           throw Error('The saved game changed in another tab')
         if (bundle.proof.final) store.delete(slot)
-        else store.put({ bundle, seats, tournament:tournament===true }, slot)
+        else store.put({ bundle, seats, tournament:tournament===true, marketUntil }, slot)
       }),
   }
 }

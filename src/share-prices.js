@@ -24,7 +24,7 @@ export function recordPrices(before, action, state) {
   }
   const auction = before.auction
   if (action.type==='buyMarket' || action.type==='sellMarket') {
-    const buy=action.type==='buyMarket', seat=before.actor
+    const buy=action.type==='buyMarket', seat=action.seat ?? before.actor
     transfer(action.id,action.shares,buy?-1:seat,buy?seat:-1,Math.abs(state.bank-before.bank),seat)
   } else if (auction?.kind === 'ipo' && !state.auction && state.tiles[auction.id].shares) {
     // The final raise can close an auction. Read the completed settlement

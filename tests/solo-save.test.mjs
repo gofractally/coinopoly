@@ -142,6 +142,9 @@ test(
       game.close()
       const slot = await openSolo()
       const { bundle, seats } = await slot.read()
+      // Recreate the signed opening exactly as it was distributed. The
+      // optional live-market flag did not exist on this earlier board.
+      delete bundle.meta.liveMarket
       const { data, proof } = await initial(bundle.meta)
       data.state = engine.createIpoGame(bundle.meta.names, bundle.meta.maxRounds, {
         openingRoll: true, historical: true, history: false,
@@ -161,6 +164,9 @@ test(
     })
     const prior = await reload()
     assert.deepEqual(prior.bundle, oldOpening)
+    const mismatched = structuredClone(oldOpening)
+    mismatched.meta.liveMarket = true
+    await assert.rejects(verifyProof(mismatched), /signature/)
     assert.equal(prior.state.route, undefined)
     assert.deepEqual(prior.state.tiles.flatMap((t, id) => t.owner === 0 ? [id] : []), [1, 2, 3])
     for (const tile of prior.state.tiles.slice(1, 4)) {
@@ -186,6 +192,27 @@ test(
     }
     assert.deepEqual(await verifyProof(fresh.bundle), fresh.bundle.proof)
     assert.notEqual(fresh.bundle.proof.session, oldOpening.proof.session)
+    assert.equal(fresh.bundle.meta.liveMarket, true)
+    const stripped = structuredClone(fresh.bundle)
+    delete stripped.meta.liveMarket
+    await assert.rejects(verifyProof(stripped), /signature/)
+
+    // An off-turn bot trade is bound to its seat. Its timer survives a
+    // subsequent unrelated move and a page reload, without entering exports.
+    const withTrade = await page.evaluate(async () => {
+      const order = engine.marketQuote(s.state, 1, 'buyMarket', 1, 1)
+      await s.tradeMarket(order, 1)
+      await s.play({ type: 'roll' })
+      return s.export()
+    })
+    const continuedMarket = await reload()
+    assert.deepEqual(continuedMarket.bundle, withTrade)
+    assert.deepEqual(await verifyProof(withTrade), withTrade.proof)
+    assert.equal(continuedMarket.state.marketClock[1], withTrade.history[1].action.at)
+    assert.ok(!JSON.stringify(withTrade).includes('marketUntil'))
+    const delays = await page.evaluate(() => [s.marketRemaining(0), s.marketRemaining(1)])
+    assert.equal(delays[0], 0)
+    assert.ok(delays[1] > 0 && delays[1] <= 5000)
     await page.evaluate(() => s.close())
 
     // Recreate the signed opening of an old four-seat save. Display the

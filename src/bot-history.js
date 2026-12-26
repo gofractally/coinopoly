@@ -44,7 +44,8 @@ export function rememberBotMove(before, action, after) {
   if (previous === undefined) return
   // Semicolons delimit turns. Inside a turn only an off-turn bidder or buyer
   // needs a seat number. The next unprefixed move is the turn owner's again.
-  const { round, turn, actor } = before
+  const { round, turn } = before
+  const actor=action.seat ?? before.actor
   const group = !previous || previous.ended
     ? (previous ? ';' : '') + round + '/' + turn + ':'
     : ' '
