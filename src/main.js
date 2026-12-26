@@ -1,5 +1,8 @@
 import { lastPrice, priceText } from './share-prices.js'
 import { tradeEditor, legs } from './trade.js'
+import { parseCommand, commandHelp } from './commands.js'
+import { tableOffers, packageOffer } from './chat-offers.js'
+import { portfolio } from './portfolio.js'
 import { learnedBot } from './learned.js'
 import { hasHomeAI, homeModels, homeOpponent, modelTerms, onHomeAccountChange } from './home-ai.js'
 import { lan } from './lan.js'
@@ -20,6 +23,8 @@ const escrowTitle = TEST_NETWORK ? 'Test escrow' : 'Token escrow'
 import './fonts.css'
 import './style.css'
 import './rooms.css'
+import './portfolio.css'
+import './chat.css'
 import './cpl.css'
 import { cplIcon, cplCard, cplPending, mountCpl, rankingPanel } from './cpl.js'
 import { mark } from './mark.js'
@@ -295,7 +300,8 @@ const idleSelect = (id='idleSeconds') => '<label>'+(id==='idleSeconds'?'Turn idl
 function tableTools() {
   const s=session
   const available = s.state && !watch && !s.finished && !s.recovery && !s.deadline && view.phase!=='over' && (s.local || s.connected)
-  const trading = available && (view.order || !view.maxRounds) && mine() && !s.paused && ['roll','buy','end'].includes(view.phase) && view.managed<8
+  const trading = available && (view.order || !view.maxRounds) && !s.paused && !view.players[s.me].out &&
+    ((!s.local && s.sendDeal) || (mine() && ['roll','buy','end'].includes(view.phase) && view.managed<8))
   const request = s.pauseVotes?.some(Boolean) && !s.paused
   const pause = s.paused ? btn('clock-resume','Resume','play','primary') :
     request ? s.pauseVotes[s.me] ? btn('clock-cancel','Cancel request','x') :
@@ -309,18 +315,62 @@ function tableTools() {
     (request || s.social || desktop.matches ? '' : btn('chat','Chat'+(unread?' •':''),'users-round')) + pause
   tick()
 }
-function chatLog() {
+const chatBadgeSize = 20
+let offers = tableOffers({html,money,btn})
+const strip = '<div class="my-portfolio"></div>'
+const tray = '<div class="quote-tray" aria-live="polite"></div>'
+const hints = btn('commands','<kbd>/</kbd>Commands',null,'quiet')
+function refreshChat(s) {
+  if (!s?.state || s !== session || watch) return
+  const feed=$('#chat-log, #peerChat .chatlines, #feed .chatlines')
+  if (feed && !feed.trackingBottom) {
+    // Keep a bottom-pinned feed on the newest message when a quote opens,
+    // the keyboard appears, or the window shrinks. Respect manual scrollback.
+    let follow=true
+    feed.addEventListener('scroll',()=>{
+      follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<20
+    },{passive:true})
+    new ResizeObserver(()=>{ if (follow) feed.scrollTop=feed.scrollHeight }).observe(feed)
+    feed.trackingBottom=true
+  }
+  for (const el of document.querySelectorAll('.my-portfolio')) {
+    if (el.renderedState===s.state) continue
+    const left=el.querySelector('.portfolio-assets')?.scrollLeft || 0
+    el.innerHTML=portfolio(s.state,s.me,{money,html,glyph})
+    el.renderedState=s.state
+    if (left) el.querySelector('.portfolio-assets').scrollLeft=left
+  }
+  const htmlOffers=offers.render(s)
+  for (const el of document.querySelectorAll('.quote-tray')) {
+    const next=htmlOffers || (el.classList.contains('full')?'<p>No open offers.</p>':'')
+    if (el.offerHTML!==next) {
+      el.innerHTML=next
+      el.offerHTML=next
+    }
+  }
+}
+function chatLine(m) {
+  const bot = character(session,m.seat)
+  const mode = !bot ? 'player' : m.online ? 'online' : 'offline'
+  const source = bot ? '<small>'+(m.online?'AI via Home':'Offline')+'</small>' : ''
+  return '<p class="line-'+mode+'">'+avatar(m.seat,chatBadgeSize)+
+    '<span><strong>'+name(m.seat)+'</strong>'+source+html(m.text)+'</span></p>'
+}
+function chatLog(append = false) {
   const record=$('#chat-log')
   if (!record || (page!=='chat' && !desktop.matches)) return
-  record.innerHTML=session.messages.map(m=>{
-    const f = character(session,m.seat)
-    const mode = m.online ? 'online' : 'offline'
-    return f ? '<p class="line-'+mode+'">'+avatar(m.seat,36)+'<span><strong>'+name(m.seat)+'</strong><small>'+
-      (m.online?'AI via Home':'Offline')+'</small><br>'+html(m.text)+'</span></p>' :
-      '<p class="line-player">'+avatar(m.seat,36)+'<span><strong>'+name(m.seat)+'</strong><br>'+html(m.text)+'</span></p>'
-  }).join('') ||
-    '<p>'+(session.local?'Say hello, ask about rent or challenge a rival to a deal. Mention a nickname to pick who replies.':'Messages stay at this table.')+'</p>'
-  record.scrollTop=record.scrollHeight
+  const messages = session.messages
+  const last = messages.at(-1)
+  const follow = !append || last?.seat === session.me || record.scrollHeight-record.scrollTop-record.clientHeight < 20
+  // Leave history in place while reading and announce only the new line.
+  if (append && messages.length > 1 && record.childElementCount) {
+    record.insertAdjacentHTML('beforeend',chatLine(last))
+    while (record.childElementCount > messages.length) record.firstElementChild.remove()
+  } else {
+    record.innerHTML=messages.map(chatLine).join('') ||
+      '<p>'+(session.local?'Say hello, ask about rent or challenge a rival to a deal. Mention a nickname to pick who replies.':'Messages stay at this table.')+'</p>'
+  }
+  if (follow) record.scrollTop=record.scrollHeight
 }
 // Preserve the input, draft and voice connection across board and tab redraws.
 function mountChat(s) {
@@ -332,22 +382,24 @@ function mountChat(s) {
     return
   }
   const mode = s.social ? 'peer' : banter?.enabled ? 'ai' : 'local'
-  if (dockSession===s && dockMode===mode) return
+  if (dockSession===s && dockMode===mode) return refreshChat(s)
   dockSession=s
   dockMode=mode
   const focus=btn('chat','Table chat','messages-square','quiet')
   if (s.social) {
-    chatDock.innerHTML='<div class="chat-side">'+focus+'</div><div id="peerChat"></div>'
+    chatDock.innerHTML=strip+'<div class="chat-side">'+focus+hints+'</div><div id="peerChat"></div>'
     s.social.mount($('#peerChat'))
+    refreshChat(s)
     return
   }
   const note = banter?.enabled
     ? btn('local-chat','AI on · Go offline',null,'quiet','title="A selected model may receive your message, nickname and board position. Switch to device-only replies."')
     : '<small>Offline replies</small>'
-  chatDock.innerHTML=`<div class="chat-side">${focus}${note}</div>
-    <div class="chat-main"><div id="chat-log" role="log" aria-live="polite"></div>
-    <div class="desk-entry"><input id="chat-text" aria-label="Message the table" autocomplete="off" maxlength="240" placeholder="Message the table…">
+  chatDock.innerHTML=`${strip}<div class="chat-side">${focus}${note}${hints}</div>
+    <div class="chat-main"><div id="chat-log" role="log" aria-live="polite"></div>${tray}
+    <div class="desk-entry"><input id="chat-text" aria-label="Message the table" autocomplete="off" maxlength="240" placeholder="Message the table or type /help">
     ${btn('chat-send','Send','send-horizontal','primary')}</div></div>`
+  refreshChat(s)
   chatLog()
   $('#chat-text').onkeydown=e=>{
     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('[data-do="chat-send"]').click()}
@@ -363,8 +415,9 @@ function openChat(){
   const disclosure = banter ? '<p class="clock-help">Replies are fictional game banter. '+
     (banter.enabled?'A model may receive your next message, the character’s nickname and board position.</p>'+
       btn('local-chat','Switch to offline replies',null,'quiet'):'Replies stay on this device.</p>') : ''
-  modal('chat','Table chat',disclosure+'<div id="chat-log"  aria-live="polite"></div><label>Message<input id="chat-text" maxlength="240" autocomplete="off"></label>'+
+  modal('chat','Table chat',disclosure+strip+'<div id="chat-log" role="log" aria-live="polite"></div>'+tray+'<label>Message<input id="chat-text" placeholder="Message or type /help" maxlength="240" autocomplete="off"></label>'+
     btn('chat-send','Send','arrow-right','primary wide')+'<p>Sending a message on your turn resets the idle clock. Offers still expire in 30 seconds.</p>')
+  refreshChat(session)
   chatLog()
   $('#chat-text').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('[data-do="chat-send"]').click()}}
   $('#chat-text').focus()
@@ -387,7 +440,8 @@ function syncEndClock() {
   const clock = endClock
   if (clock.sent) return
   if (clock.since !== null) clock.left = Math.max(0, clock.left - (now - clock.since))
-  const hold = page || dialog.open || moving || working || s.busy || s.paused ||
+  const typing = document.activeElement?.matches('#chat-text,.writechat input') && document.activeElement.value.trim()
+  const hold = page || dialog.open || moving || working || s.busy || s.paused || typing ||
     !button || button.disabled || !s.local && !s.connected ||
     state !== s.state || s.exitVotes?.some(Boolean) || s.pauseVotes?.some(Boolean) || cplPending()
   clock.since = hold ? null : now
@@ -410,6 +464,23 @@ function tick() {
   syncEndClock()
   const s=session
   if (!s || !view) return
+  const quoteClocks = document.querySelectorAll('[data-quote-clock]')
+  if (quoteClocks.length) {
+    const pending = offers.list(s)
+    for (const clock of quoteClocks) {
+      const q=pending.find(o=>o.number===Number(clock.dataset.quoteClock))
+      if (!q) {
+        if (clock.closest('#deal-editor')) {
+          closeDialog()
+          toast('That offer is no longer open.')
+        }
+        refreshChat(s)
+        break
+      }
+      const text=(q.signed?s.offerRemaining():s.dealRemaining(q.key))+'s'
+      if(clock.textContent!==text)clock.textContent=text
+    }
+  }
   if(view.auction?.live && view.phase==='auction'){
     idleTicker.hidden = true
     updateAuctionClock(s)
@@ -442,23 +513,33 @@ function tick() {
 }
 setInterval(tick,250)
 
-function openDeal(counter=false,preset,to) {
-  if(!mine()||session.paused||moving||working||view.phase==='over')return
+function openDeal(counter=false,preset,to,quote) {
+  if(session.paused||moving||working||view.phase==='over')throw Error('Trading is unavailable right now.')
   const s=session, state=view
-  const asking=state.offer?.type==='request'
+  const privateDeal = quote || (!counter && !s.local && (!mine() || !['roll','buy','end'].includes(view.phase)))
+  if(!privateDeal && !mine()) throw Error('Wait for your turn.')
+  if(counter && !quote && !state.offer) throw Error('No offer to counter.')
+  const asking=!quote && state.offer?.type==='request'
   modal('trade',counter && !asking?'Counteroffer':'Trade',
-    (!counter && state.players.filter(p=>!p.out).length>1?
+    (!privateDeal && !counter && state.players.filter(p=>!p.out).length>1?
     btn('invite-offers','Ask the table for offers','users-round','wide')+
     '<p>Hear from each player in turn order, or build a direct offer below. Each offer lasts 30 seconds.</p>':'')+
     '<div id="deal-editor"></div>')
   $('#deal-editor').append(tradeEditor({
-    state, seat:s.me, to, counter, preset, name, html, money, glyph, BOARD,
+    state:quote?{...state,offer:quote.terms}:state, seat:s.me, to, counter, preset, name, html, money, glyph, BOARD,
     onSend:async action=>{
-      if(s!==session || s.state!==state || !mine())throw Error('This turn has changed.')
-      await play(action)
+      if(s!==session || s.state!==state)throw Error('This turn has changed.')
+      if(quote) offers.pick(s,quote.number,true)
+      if(privateDeal) s.sendDeal(packageOffer(action))
+      else await play(action)
       if(page==='trade')closeDialog()
     }
   }))
+  if(quote) {
+    const timer=$('#deal-editor [data-offer-clock]')
+    timer.removeAttribute('data-offer-clock')
+    timer.dataset.quoteClock=quote.number
+  }
   tick()
 }
 function offerCard(p, controls) {
@@ -521,7 +602,10 @@ function refreshSocial(s) {
       )
     : ''
   const b = $('.tabs [data-do=chat]')
-  if (b) b.textContent = user.unread ? 'Chat (' + user.unread + ')' : 'Chat'
+  if (b) {
+    const pending=s.deals?.filter(q=>q.to===s.me).length || 0
+    b.textContent = pending ? 'Chat · '+pending+' offer'+(pending===1?'':'s') : user?.unread ? 'Chat (' + user.unread + ')' : 'Chat'
+  }
 }
 const satoshi = (message) =>
   `<div class="satoshi">${glyph(BOARD.find((t) => t.kind === 'event').id, 60)}<div><strong>Satoshi</strong><div>${message}</div></div></div>`
@@ -599,7 +683,11 @@ function panels() {
     ])
   log.push(['rocket', `All ${p.players.length} players started at Block Reward.`, '#ae9aff'])
   $('#feed').classList.toggle('chats', tab === 'chat')
-  if (tab === 'chat' && s.social) s.social.mount($('#feed'))
+  if (tab === 'chat' && s.social) {
+    s.social.mount($('#feed'))
+    if(!$('#feed .my-portfolio')) $('#feed').insertAdjacentHTML('afterbegin',strip)
+    refreshChat(s)
+  }
   else
     $('#feed').innerHTML =
       tab === 'activity'
@@ -753,13 +841,14 @@ function equityPanel(t, d, can) {
  ${can('sellShares') ? btn('offerLot', 'Sell shares', '', '', `data-id="${id}"`) : ''}
  </div></section>`
 }
-function lotForm(id, action) {
+function lotForm(id, action, initial) {
   const t = BOARD[id],
     me = session.me,
     ipo = action === 'ipo',
     buy = action === 'buyShares'
-  const moves = legalActions(view).filter((a) => a.id === id && a.type === action)
-  if (!mine() || !moves.length) throw Error('This action is unavailable.')
+  const privateDeal = initial && !ipo && !session.local && session.sendDeal
+  const moves = legalActions(privateDeal?{...view,actor:me,phase:'roll',managed:0}:view).filter((a) => a.id === id && a.type === action)
+  if ((!mine() && !privateDeal) || !moves.length) throw Error('This action is unavailable.')
   const selection = ipo
     ? ''
     : `<label>${buy ? 'Seller' : 'Buyer'}<select id="counterparty">${moves.map((a) => `<option value="${a.to}">${name(a.to)} · ${sharesOf(view, id, a.to)} shares · ◈ ${view.players[a.to].balance}</option>`).join('')}</select></label>`
@@ -780,6 +869,7 @@ function lotForm(id, action) {
     slider = $('#lotSlider'),
     price = $('#lotPrice')
   const submit = $('dialog [data-do="' + action + '"]')
+  if (privateDeal) submit.dataset.deal='1'
   let manual = false
   function update(reset = false) {
     const other = ipo ? -1 : Number(counter.value)
@@ -825,7 +915,13 @@ function lotForm(id, action) {
     manual = true
     update()
   }
+  if (initial?.to!=null && counter) {
+    if (!moves.some(a=>a.to===initial.to)) {closeDialog();throw Error('That player cannot trade this lot.')}
+    counter.value=initial.to
+  }
   update(true)
+  if (initial?.shares) { qty.value=initial.shares; update() }
+  if (initial?.price) { price.value=initial.price; price.oninput() }
 }
 
 function tileButton(t, txt) {
@@ -1118,6 +1214,7 @@ function replace(s, models, strategy = s.tournament ? 'learned' : 'offline') {
   }
   board.clearTrades()
   session = s
+  offers = tableOffers({html,money,btn})
   if (s.local && !watch) banter = tableBanter(s,models,strategy==='ai' && !!$('#live-banter')?.checked,i=>opponents[i]?.active)
   unread=false
   moving = false
@@ -1171,10 +1268,16 @@ function changed(s, event) {
     return
   }
   if (s !== session) return
+  if(event==='deals'){
+    refreshChat(s)
+    if (s.social) refreshSocial(s)
+    if (!desktop.matches && tab!=='chat' && s.deals?.some(q=>q.to===s.me)) toast('New trade offer · Open table chat')
+    return
+  }
   if (event==='clock'||event==='chat') {
     if(event==='chat'){
       const last=s.messages.at(-1)
-      if(page==='chat'||desktop.matches)chatLog()
+      if(page==='chat'||desktop.matches)chatLog(true)
       else if(last?.seat!==s.me){unread=true;toast('New table message')}
     }
     tableTools()
@@ -1190,7 +1293,7 @@ function changed(s, event) {
       if (s !== session) return
       if (event === 'move') {
         if (['trade','resign','ipo'].includes(page)) closeDialog()
-        if(state.phase==='offer' && state.actor===s.me && !watch && !['exit','dispute','new'].includes(page) && dialog.open) closeDialog()
+        if(state.phase==='offer' && state.actor===s.me && !watch && !['chat','exit','dispute','new'].includes(page) && dialog.open) closeDialog()
         previous = view
         if (action.type === 'roll') {
           moving = true
@@ -1202,7 +1305,7 @@ function changed(s, event) {
           )
           if (s !== session) return
           moving = false
-        } else if (['buy', 'accept', 'stake', 'unstake', 'bid', 'raise', 'ipo'].includes(action.type))
+        } else if (['buy', 'accept', 'settleTrade', 'stake', 'unstake', 'bid', 'raise', 'ipo'].includes(action.type))
           sound('buy')
         view = state
         if(previous.auction?.live && watch?.moves)watch.moves--
@@ -1229,6 +1332,7 @@ function changed(s, event) {
           tab = 'shares'
         }
         draw()
+        if(action.type==='settleTrade' && [action.from,action.to].includes(s.me)) toast('Trade accepted · Portfolio updated')
         board.trades(view, watch ? -1 : s.me)
         if (view.phase === 'over') {
           if (s.local) await s.exit()
@@ -1654,6 +1758,10 @@ function help() {
  <p class="intro">${view.maxRounds?'Finish with the most credits. The bank buys back all assets after round '+view.maxRounds+'.':'Last player standing wins. Bankrupt players and players who resign leave the game.'} Each player starts with ◈ 1,000.</p>
  ${view.order ? '<h4>Turn order & doubles</h4><p>Roll for the highest total. Tied players reroll. The first player gets a slight disadvantage on card draws and the last gets a slight advantage. Doubles grant another turn. Three in a row send you straight to Cold Storage for a Double Spend Attack.</p><h4>Trading and pauses</h4><p>Trade cash, properties and IPO shares on both sides. Ask the table for offers or pick a player. Accept, counter or pass within 30 seconds. Mortgaged holdings must be redeemed first. Pause solo play instantly or request a unanimous pause at a shared table.</p>' : ''}
  ${session.idleSeconds && !session.funded && !session.earn ? '<p>After a minute without a move, chat or proposal, the turn clock appears. Idle limit · '+idleLabel(session.idleSeconds)+'.</p>' : ''}
+ <h4>Table commands</h4>
+ <p>Press / or type /help in chat to see shortcuts. Your portfolio above chat shows cash and the value of your holdings at bank sale prices.</p>
+ <p>Send a private offer with /offer @name Hive 20 for EOS BTC:3. That offers Hive and 20 credits for EOS and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
+ ${btn('commands','See table commands',null,'wide')}
  <h4>On your turn</h4>
  <p>Roll both dice and move clockwise. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
@@ -2007,7 +2115,8 @@ const peerCallbacks = {
   createSocial: (pc, s, send) =>
     createSocial(pc, s, send, {
       notice: toast, changed: () => refreshSocial(s),
-      badge: i => playerBadge(i, s.pieces[i], seatIcon(s, i, !practiceOnly()), 34),
+      handleCommand: (text,input) => runInput(s,text,input),
+      badge: i => playerBadge(i, s.pieces[i], seatIcon(s, i, !practiceOnly()), chatBadgeSize),
     }),
 }
 async function joinInvite() {
@@ -2894,6 +3003,123 @@ const moves = new Set([
   'sellShares',
   'buyShares',
 ])
+function commandList() {
+  modal('commands','Table commands',
+    '<p>Press <kbd>/</kbd> to focus chat. Enter sends a move to the game. Other players never receive the command as a chat message.</p>'+
+    '<p>Use a ticker, property name or #space. Address a player by @name or @seat. Only offer items you are willing to exchange.</p>'+
+    '<dl class="command-list">'+commandHelp.map(([usage,explanation])=>
+      '<dt>'+html(usage)+'</dt><dd>'+html(explanation)+'</dd>').join('')+'</dl>')
+}
+function checkMove(s) {
+  if (s!==session || view!==s.state || moving || working || s.busy) throw Error('Wait for the current move to finish.')
+  if (s.paused) throw Error('Resume the game first.')
+  if (s.deadline || s.exitVotes?.some(Boolean) || s.finished || s.recovery || watch || cplPending())
+    throw Error('This game is not accepting moves.')
+}
+async function respond(kind,id) {
+  const s=session
+  checkMove(s)
+  const q=offers.pick(s,id,kind!=='no')
+  if (kind==='counter') {
+    if (!q.incoming) throw Error('Wait for a reply.')
+    return openDeal(true,undefined,q.terms.from,q.signed?undefined:q)
+  }
+  if (q.signed) {
+    if (!q.incoming || !mine()) throw Error('Waiting for the other player.')
+    if (kind==='yes' && q.terms.type==='request') return openDeal(true)
+    await play({type:kind==='yes'?'accept':'decline'})
+  } else {
+    s.answerDeal(q.key,kind==='yes')
+  }
+  if (s===session && page==='offers' && !offers.list(s).length) closeDialog()
+}
+
+// Only the two local composers call this. Never parse chatLog or incoming RTC.
+const submitting = new WeakSet()
+const draftReplies = new WeakMap()
+// If a new quote replaces the one visible when someone started typing
+// /yes, require a fresh response. Numbered replies already name one quote.
+document.addEventListener('input',({target})=>{
+  if (!target.matches('#chat-text,.writechat input') || !session?.state) return
+  if (!/^\s*\/(?:y|a|c|n|d)/i.test(target.value)) draftReplies.delete(target)
+  else if (!draftReplies.has(target)) draftReplies.set(target,offers.list(session).map(q=>q.number))
+})
+function runInput(s,text,input) {
+  if (submitting.has(input)) return true
+  const original=input.value
+  let parsed
+  try {
+    if (session!==s || !s.state || s.finished || s.recovery || watch || cplPending()) {
+      if (text.trimStart().startsWith('/')) throw Error('Commands are available during play.')
+      return false
+    }
+    let state=s.state
+    if (/^\s*\/(counter|c)\s+\S/i.test(text)) {
+      const q=offers.pick(s,undefined,true)
+      state={...state,offer:q.terms}
+    }
+    parsed=parseCommand(text,state,s.me,s.introduction?.accounts || s.names)
+    if (/^\s*\/cancel\b/i.test(text) && offers.pick(s,parsed.id).incoming)
+      throw Error('Use /no to decline an incoming offer.')
+    if (!parsed) return false
+    const reply = parsed.ui || parsed.action?.type
+    if (['yes','no','counter'].includes(reply) && parsed.id==null && draftReplies.has(input)) {
+      const draft=draftReplies.get(input)
+      const current=offers.pick(s,undefined,reply!=='no')
+      if (!draft.includes(current.number)) throw Error('The offer changed. Review /offers and reply with its number.')
+    }
+  } catch (e) {
+    toast(e.message)
+    return true
+  }
+  submitting.add(input)
+  executeInput(s,parsed).then(()=>{
+    if (input.value===original) { input.value=''; draftReplies.delete(input) }
+    if (!dialog.open && input.isConnected && !document.activeElement?.matches('input,textarea,select')) input.focus()
+  }).catch(e=>toast(e.message)).finally(()=>submitting.delete(input))
+  return true
+}
+
+async function executeInput(s,parsed) {
+  const {action,ui,id}=parsed
+  if (action) {
+    checkMove(s)
+    const peerTrade=!s.local && (view.order || !view.maxRounds) &&
+      (['trade','buyShares','sellShares','offer'].includes(action.type) ||
+        (action.type==='counter' && !offers.pick(s,undefined,true).signed))
+    if (peerTrade) {
+      s.sendDeal(packageOffer(action))
+      return
+    }
+    if (!mine()) throw Error('Wait for your turn. You can still message the table.')
+    if (page==='chat') closeDialog()
+    return play(action)
+  }
+  if (ui==='help') return commandList()
+  if (ui==='offers') {
+    modal('offers','Trade offers','<p>Offers last 30 seconds. Accept between rolls, when deciding to buy or before ending a turn. Changes to the offered assets can invalidate a trade.</p><div class="quote-tray full"></div>')
+    return refreshChat(s)
+  }
+  if (['yes','no','counter'].includes(ui)) return respond(ui,id)
+  if (ui==='lot') {
+    checkMove(s)
+    return lotForm(id,parsed.type,parsed)
+  }
+  if (ui==='raise') {
+    checkMove(s)
+    if (s.bidPending || !s.auctionRemaining()) throw Error('Bidding has closed or a bid is pending.')
+    return command('raise',id)
+  }
+  if (ui==='pass') return toast('No bid placed. The auction closes after seven seconds without a raise.')
+  if (ui==='card' && !view.card) throw Error('No card to show yet.')
+  if (ui==='resign' && (!mine() || view.maxRounds || ['order','over'].includes(view.phase))) throw Error('You can resign on your own turn after opening rolls.')
+  if (ui==='portfolio' || ui==='who') return command('profile',id??s.me)
+  if (ui==='inspect') return command('tile',id)
+  if (page==='chat' && ['activity','shares','pause','denyPause','resume','camera','cameraReset'].includes(ui)) closeDialog()
+  const dispatch={rules:'help',pause:'clock-pause',denyPause:'clock-cancel',resume:'clock-resume'}
+  return command(dispatch[ui] || ui,id)
+}
+
 async function command(type, id) {
   if (
     practiceOnly() &&
@@ -2947,7 +3173,8 @@ async function command(type, id) {
     return
   }
   if (moves.has(type)) {
-    if (!mine() || moving || session.busy) return
+    const privateDeal=page==='lot' && ['buyShares','sellShares'].includes(type) && $('dialog [data-deal]')
+    if ((!mine() && !privateDeal) || moving || session.busy) return
     const a = { type }
     if (id != null) a.id = id
     if (type === 'bid') a.amount = Number($('#bid').value)
@@ -2955,9 +3182,12 @@ async function command(type, id) {
       a.shares = Number($('#quantity').value)
       a.price = Number($('#lotPrice').value)
       if (type !== 'ipo') a.to = Number($('#counterparty').value)
-      tab = 'activity'
-      await play(a)
-      await queued
+      if (privateDeal) session.sendDeal(packageOffer(a))
+      else {
+        tab = 'activity'
+        await play(a)
+        await queued
+      }
       if (page === 'lot') closeDialog()
       return
     }
@@ -3209,7 +3439,14 @@ async function command(type, id) {
       banter?.disable()
       openChat()
       return
+    case 'commands':
+      return commandList()
+    case 'deal-yes':
+    case 'deal-no':
+    case 'deal-counter':
+      return respond(type.slice(5),id)
     case 'chat-send':
+      if (runInput(session,$('#chat-text').value,$('#chat-text'))) return
       session.chat($('#chat-text').value)
       if (banter) void banter.answer(session.messages.at(-1).text).catch(error)
       $('#chat-text').value=''
@@ -3336,6 +3573,14 @@ document.addEventListener('click', async (e) => {
     return
   }
   const type = el.dataset.do
+  if (type==='deal-yes') {
+    const area=el.closest('.quote-tray:not(.full)')
+    if (area) {
+      const card=el.closest('.chat-quote').getBoundingClientRect(), bounds=area.getBoundingClientRect()
+      if (card.top < bounds.top-1 || card.bottom > bounds.bottom+1)
+        return executeInput(session,{ui:'offers'})
+    }
+  }
   enableAudio(!mute)
   if (!['sound', 'roll'].includes(type)) sound('click')
   if (type === 'connect' && $('#connection')) $('#connection').textContent = 'Checking WebRTC…'
@@ -3350,6 +3595,18 @@ document.addEventListener('click', async (e) => {
   }
 })
 document.addEventListener('keydown', (e) => {
+  if (e.key==='/' && !e.altKey && !e.ctrlKey && !e.metaKey && !dialog.open && !e.repeat &&
+      !e.target.matches('input,textarea,select,[contenteditable]') && session?.state && !session.finished &&
+      !session.recovery && !watch && !cplPending()) {
+    e.preventDefault()
+    void command('chat').then(()=>{
+      const input=$('#chat-text, .conversation .writechat input')
+      if(!input) return
+      input.focus()
+      if(!input.value) input.value='/'
+    }).catch(error)
+    return
+  }
   if (e.code === 'Escape' && root.classList.contains('offer-visible')) {
     closeDialog()
     return

@@ -53,6 +53,14 @@ A trade offer or counter starts its own 30-second countdown on commitment. The r
 
 Peer pause requires consent of all active seats. Solo pause takes effect immediately. Resume restarts the frozen gameplay clocks. Chat and pause messages are bound to the current checkpoint and kept outside the signed game history. The session stores up to 100 text messages, each limited to 240 characters on one line. On supported named tables the separate voice channel is optional and requires microphone permission. Wall-clock deadlines are not part of the game proof, and pause does not affect ledger deadlines. The funded dispute path remains available during a pause or disconnect.
 
+### Private player offers
+
+On a connected table with package trades, any two active seats can negotiate directly, including while someone else plays. Offers travel over the authenticated peer channel. Each pair has one open quote, with a fresh random ID and a 30-second lifetime. A counter replaces it. Either player can withdraw or decline before acceptance. Opening rolls, auctions and pending public offers allow negotiation. Acceptance waits until the roll, purchase or end phase.
+
+An unanswered quote survives a new signed move only while both players remain active, each can still pay, and all included properties and share holdings remain unchanged. A pause, disconnect or dispute clears pending quotes. Each party checks the complete terms, expiry and current signed parent before approving. A Yes never carries forward to another parent. For a deal between two other seats, the current actor waits for identical approvals directly from both of them.
+
+The turn owner proposes one `settleTrade` action. Both traders check it against their own recorded consent before signing. Every seat validates the assets and amounts and signs the resulting checkpoint. Settlement leaves the turn, phase and management allowance intact. A trade between two other seats leaves the actor's idle timer running. Only the accepted package enters the transcript. Replay checks its signed parent, the rules and every signature independently of the replay clock.
+
 ## Optional proof of work
 
 Only an explicitly enabled **free** named match starts work. This mode requires a fixed schedule without opening rolls or bonus turns. Each signed roll queues a proof on its actor's browser. One local worker runs the bundled PoWer Play WASM in short bursts targeting about 22% of one CPU core during search. It limits search to approximately 20 CPU seconds per roll. You can pause or stop. The worker never chooses dice or delays a normal game action. Stopping before completion, an early exit, loss of a required signature or a failed proof prevents rewards for the table. There is no starter grant.

@@ -61,7 +61,7 @@ async function open() {
     const path=new URL(route.request().url()).pathname.slice(1)
     if (!path) return route.fulfill({
       contentType:'text/html; charset=utf-8',
-      body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><div id="root"></div>',
+      body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><div id="root"></div>',
     })
     if (!/^[\w-]+\.(js|css)$/.test(path)) return route.abort()
     const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
@@ -106,7 +106,8 @@ async function finishPeerOrder(pages) {
       return first
     }
     const actor=pages[state.actor]
-    await actor.locator('#decision[data-phase="order"] [data-do="roll"]:enabled').click()
+    await actor.locator('#decision[data-phase="order"] [data-do="roll"]:enabled').waitFor()
+    await sendChat(actor,'/r')
     await Promise.all(pages.map(peer=>peer.waitForFunction(n=>tableTest.view().sequence>n,state.sequence)))
   }
 }
@@ -143,13 +144,13 @@ try {
   await find(local,'#idle-ticker').waitFor({state:'hidden'})
   await advance(local,61)
   await find(local,'#idle-ticker').waitFor()
-  await click(local,'clock-pause')
+  await sendChat(local,'/pause')
   await waitView(local,'paused',true)
   const paused=await snapshot(local)
   await advance(local,90)
   assert.equal((await snapshot(local)).idle,paused.idle)
   assert.equal((await snapshot(local)).sequence,paused.sequence)
-  await click(local,'clock-resume')
+  await sendChat(local,'/resume')
   await waitView(local,'paused',false)
   await advance(local,paused.idle+1)
   await local.waitForFunction(n=>tableTest.view().sequence>n && tableTest.view().last==='roll',paused.sequence)
@@ -292,7 +293,45 @@ try {
   await waitView(other,'phase','roll')
   await waitView(acting,'phase','roll')
   assert.deepEqual((await snapshot(other)).balances,[1000,1000])
+  // Proposals can originate off turn. Only local input goes to the parser.
+  const names=['Host','Guest']
+  const input=acting.locator('.writechat input')
+  await sendChat(other,'/offer @'+names[first]+' 14 for 10')
+  const card=acting.locator('#deskChat .chat-quote')
+  await card.waitFor()
+  assert.match(await card.innerText(),/14.*10/s)
+  const stale=await card.locator('[data-do=deal-yes]').getAttribute('data-id')
+  await card.locator('[data-do=deal-no]').click()
+  await other.locator('.chat-quote').waitFor({state:'detached'})
+  await sendChat(other,'/o @'+names[first]+' 18 for 10')
+  await card.waitFor()
+  await sendChat(acting,'/yes '+stale)
+  await acting.locator('#toast').filter({hasText:'No matching offer'}).waitFor()
+  assert.deepEqual((await snapshot(acting)).balances,[1000,1000])
+  await sendChat(acting,'/counter 10 for 12')
+  const reply=other.locator('#deskChat .chat-quote')
+  await reply.locator('[data-do=deal-yes]').waitFor()
+  assert.match(await reply.innerText(),/10.*12/s)
+  if (process.argv[2]) await other.screenshot({path:process.argv[2]+'/peer-deal.png'})
+  await reply.locator('[data-do=deal-yes]').click()
+  await Promise.all(peers.map(p=>waitView(p,'last','settleTrade')))
+  for(const p of peers) {
+    const result=await snapshot(p)
+    assert.equal(result.actor,first)
+    assert.equal(result.balances[first],1002)
+    assert.equal(result.balances[1-first],998)
+    assert(!result.messages.some(m=>m.text.startsWith('/')))
+  }
+  assert.match(await acting.locator('.my-portfolio').innerText(),/1,002/)
+  await sendChat(other,'/offer @'+names[first]+' 10 for 12')
+  await card.waitFor()
+  await sendChat(acting,'/y')
+  await Promise.all(peers.map(p=>p.waitForFunction(()=>tableTest.view().balances[0]===1000)))
+  await input.fill('/not-a-command')
+  await input.press('Enter')
+  assert.equal(await input.inputValue(),'/not-a-command')
   assert.deepEqual(faults,[])
+  console.log('Typed rolls, private chat offers, rejects, counters, stale IDs, signed acceptance and balances passed')
   console.log('Practice and peer timer controls, chat, resignation, counteroffers, and expiry passed')
 } finally {
   await browser.close()

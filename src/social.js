@@ -17,7 +17,7 @@ function rate() {
     return true
   }
 }
-export function createSocial(pc, s, send, { notice, changed, badge }) {
+export function createSocial(pc, s, send, { notice, changed, badge, handleCommand }) {
   const connections = Array.isArray(pc) ? pc : s.me === 0 ? [null, pc] : [pc, null]
   const peers = connections.map((connection, id) => {
     if (!connection || id === s.me) return null
@@ -49,7 +49,8 @@ export function createSocial(pc, s, send, { notice, changed, badge }) {
    <div class="chatlines" role="log" aria-live="polite" aria-relevant="additions">
     <div class="chatstart">${icon('lock-keyhole', 15)}<span>Private to this table. Messages disappear when you leave.</span></div>
    </div>
-   <form class="writechat"><input type="text" maxlength="${limit}" name="message" autocomplete="off" placeholder="Message the table" aria-label="Message the table"><button type="submit" aria-label="Send message" title="Send message">${icon('send-horizontal', 17)}</button></form>`
+   <div class="quote-tray" aria-live="polite"></div>
+   <form class="writechat"><input type="text" maxlength="${limit}" name="message" autocomplete="off" placeholder="Message the table or type /help" aria-label="Message the table"><button type="submit" aria-label="Send message" title="Send message">${icon('send-horizontal', 17)}</button></form>`
   const get = (id) => root.querySelector(id)
   const lines = get('.chatlines'),
     tools = get('.calltools'),
@@ -221,7 +222,7 @@ export function createSocial(pc, s, send, { notice, changed, badge }) {
   })
   function append(from, body) {
     s.chatActivity?.(from)
-    const scroll = from === s.me || lines.scrollHeight - lines.scrollTop - lines.clientHeight < 48
+    const scroll = from === s.me || lines.scrollHeight - lines.scrollTop - lines.clientHeight < 20
     const el = document.createElement('div')
     el.className = 'chat-entry' + (from === s.me ? ' mine' : '')
     const who = document.createElement('b'),
@@ -231,7 +232,7 @@ export function createSocial(pc, s, send, { notice, changed, badge }) {
     who.textContent = from === s.me ? 'You' : s.names[from]
     text.textContent = body
     if (badge) el.insertAdjacentHTML('afterbegin', badge(from))
-    el.append(who, stamp, text)
+    el.append(stamp, who, text)
     lines.append(el)
     while (lines.children.length > 101) lines.children[1].remove()
     if (!root.isConnected || !root.offsetWidth || document.hidden) unread++
@@ -251,6 +252,8 @@ export function createSocial(pc, s, send, { notice, changed, badge }) {
     e.preventDefault()
     const text = normalize(compose.value)
     if (!text || stopped) return
+    // Commands originate only in local input. Received text is never executable.
+    if (handleCommand?.(text,compose)) return
     if (!outgoing()) return notice('Please slow down and send again.')
     try {
       send({ text })

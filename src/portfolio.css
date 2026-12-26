@@ -1,0 +1,79 @@
+.my-portfolio {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex: none;
+  container-type: inline-size;
+  height: 38px;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  background: #201f37;
+  color: #c5c2df;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.my-portfolio button {
+  flex: none;
+  min-height: 28px;
+  gap: 5px;
+  padding: 0 7px;
+  font-size: 12px;
+  border-radius: 8px;
+  color: #f6f5ff;
+}
+.my-portfolio .portfolio-open {
+  width: 140px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  gap: 8px;
+  font-size: 13px;
+}
+.my-portfolio .portfolio-open svg { color: #bda6ff; }
+.my-portfolio button:hover { background: #443565; }
+.my-portfolio button:focus-visible { outline-offset: -2px; }
+.my-portfolio .portfolio-stat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 14px;
+}
+.my-portfolio .money { gap: 2px; font-size: 14px; letter-spacing: 0; }
+.my-portfolio .portfolio-assets {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  height: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: #635790 transparent;
+  margin-left: 14px;
+  padding-right: 8px;
+  gap: 5px;
+}
+.my-portfolio .portfolio-assets > span {
+  padding: 0 7px 0 13px;
+  border-left: 1px solid var(--line);
+}
+.my-portfolio .portfolio-assets button span { color: var(--bright); }
+.my-portfolio .portfolio-assets em { color: #ffd198; font-style: normal; }
+@container (max-width: 680px) {
+  .my-portfolio .portfolio-open { width: 38px; }
+  .my-portfolio .portfolio-open span,
+  .my-portfolio .portfolio-assets:has(button) > span { display: none; }
+  .my-portfolio .portfolio-stat,
+  .my-portfolio .portfolio-assets { margin-left: 8px; }
+}
+@container (max-width: 420px) {
+  .my-portfolio .portfolio-worth { display: none; }
+  .my-portfolio .portfolio-stat { gap: 3px; font-size: 11px; }
+  .my-portfolio .money { font-size: 12px; }
+  .my-portfolio .portfolio-assets > span { padding-left: 6px; font-size: 11px; }
+}
+@container (max-width: 285px) {
+  .my-portfolio .money b { display: none; }
+  .my-portfolio .portfolio-open { width: 30px; }
+  .my-portfolio .portfolio-stat { margin-left: 4px; }
+}

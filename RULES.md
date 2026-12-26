@@ -79,6 +79,17 @@ To open an initial public offering (IPO), operate all three active networks in o
 
 In the practice IPO scenario, the first player spends 270 credits on BitShares, Hive and EOS and 135 on one node for each. That player starts with 595 credits and can open an IPO on their first turn. The other players start with 1,000 each. The bank holds 405.
 
+### Table commands and private offers
+
+Press `/` during play or enter `/help` in chat. The command list includes move shortcuts, auctions, asset management, pause requests and views. Only your own input runs commands. Messages from other players appear as plain text. Use `/p` for your portfolio or select a holding above chat. Net worth uses cash plus the current bank sale value of your share of each asset.
+
+- `/r` rolls the dice and `/e` ends your turn. `/buy` buys the property you just landed on. `/raise` bids the current live asking price.
+- `sell Bitcoin 3` opens a three-share sale review for listed Bitcoin. `/sell BTC 3 for 15 to @bob` offers three shares for 15 credits total.
+- `/offer @bob Hive 20 for EOS BTC:3` offers Hive and 20 credits in exchange for EOS and three Bitcoin shares. You can also use the seat number, e.g. `@2`. Enter whole credit amounts without commas.
+- On a modern multiplayer table any active player can send another player a private offer, even during someone else’s turn. Open `/offers` to see pending quotes. Use **Yes**, **No** or **Counter** in chat, or enter `/yes 2`, `/no 2` or `/counter 40 for Hive`. Use `/cancel 2` to withdraw your own quote. The number identifies the offer on your screen.
+- An offer lasts 30 seconds. An unanswered quote can survive a move if the players, offered assets and funds remain eligible. Finish opening rolls, an auction or a turn-based offer before accepting. The accepted terms must still match the current signed position. Only the signed exchange changes holdings. The current player keeps the turn.
+- In solo play, send offers to bots on your turn. Use `/ask` to invite offers in order.
+
 ### Trading shares and collecting dividends
 
 **Last price.** A winning IPO bid or accepted cash offer sets the displayed price per share. For example, 30 credits for 40 shares displays 0.75. Buyers see a green flash on the property and sellers see red. Other players see the side that made the offer or the winning IPO bid. A bundled swap highlights each affected network and leaves the last cash quote intact. Declined offers and bids that have yet to settle leave prices unchanged.

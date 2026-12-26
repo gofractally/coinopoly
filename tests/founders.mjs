@@ -25,7 +25,7 @@ try {
         reads++
         return route.fulfill({contentType:'image/png',body:await readFile(new URL('../assets/cpl.png',import.meta.url))})
       }
-      if (!path) return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><div id="root"></div>'})
+      if (!path) return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="rooms.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="chat.css"><div id="root"></div>'})
       if (!/^[a-z-]+\.(?:css|js)$/.test(path)) return route.abort()
       const source=await readFile(new URL('../src/'+path,import.meta.url),'utf8')
       await route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',
@@ -90,7 +90,28 @@ try {
     }
     assert.equal(await find('#receipt code').innerText(),'#000')
     await snap('chat')
-    if(width<941)await click('close')
+    assert.match(await find('.my-portfolio').innerText(),/1,000/)
+    assert.equal(await find('#chat-log .pilot').first().evaluate(el=>el.offsetWidth),20)
+    const visible=await find('#chat-log').evaluate(log=>{
+      const {top,bottom}=log.getBoundingClientRect()
+      return Array.from(log.children,el=>el.getBoundingClientRect()).filter(r=>r.top>=top && r.bottom<=bottom).length
+    })
+    assert(visible>=4,'At least four recent messages should fit at '+width)
+    await find('#chat-text').fill('/buy Chance 100')
+    await find('#chat-text').press('Enter')
+    await find('#toast').filter({hasText:'special space'}).waitFor()
+    assert.equal(await find('#chat-log p').count(),6)
+    await find('#chat-text').fill('/help')
+    await find('#chat-text').press('Enter')
+    await find('.command-list').waitFor()
+    await click('close')
+    await page.evaluate(()=>document.activeElement.blur())
+    await page.keyboard.press('/')
+    assert.equal(await find('#chat-text').inputValue(),'/')
+    await page.keyboard.type('p')
+    await find('#chat-text').press('Enter')
+    await find('#heading').filter({hasText:'Portfolio'}).waitFor()
+    await click('close')
     await click('new')
     assert.equal(await find('#cast-1 option').count(),17)
     await find('#cast-1').selectOption('1')

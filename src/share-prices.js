@@ -26,16 +26,17 @@ export function recordPrices(before, action, state) {
     const buyer = state.tiles[id].shares.findIndex((n,i) => i !== seller && n > 0)
     if (buyer >= 0) transfer(id, shares, seller, buyer,
       before.players[buyer].balance - state.players[buyer].balance, buyer)
-  } else if (action.type === 'accept') {
-    const o = before.offer
+  } else if (action.type === 'accept' || action.type === 'settleTrade') {
+    const o = action.type === 'settleTrade' ? action : before.offer
     if (o.give) {
-      const single = o.give.length + o.take.length + o.giveShares.length + o.takeShares.length === 1
+      const {giveShares=[],takeShares=[]}=o
+      const single = o.give.length + o.take.length + giveShares.length + takeShares.length === 1
       const side = (assets, lots, seller, buyer, amount) => {
         for (const id of assets) transfer(id,100,seller,buyer,single && amount,o.from)
         for (const {id,shares} of lots) transfer(id,shares,seller,buyer,single && amount,o.from)
       }
-      side(o.give,o.giveShares,o.from,before.actor,o.takeCash-o.giveCash)
-      side(o.take,o.takeShares,before.actor,o.from,o.giveCash-o.takeCash)
+      side(o.give,giveShares,o.from,o.to,o.takeCash-o.giveCash)
+      side(o.take,takeShares,o.to,o.from,o.giveCash-o.takeCash)
     } else {
       const buy = o.type === 'buyShares'
       transfer(o.id,o.shares || 100,buy ? before.actor : o.from,buy ? o.from : before.actor,o.price,o.from)
