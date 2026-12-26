@@ -157,3 +157,11 @@ ESBUILD_MODULE="$PWD/../build-tools/node_modules/esbuild/lib/main.js" \
 The standalone edition embeds its fonts, graphics code and WebGL dependency. Keep third-party licenses with redistributed copies. For the full PsiDE build and browser tests, follow the linked guides. The standard PsiDE editor test uses `tests/home.json`. The supplied `tests/pside-home.mjs` also invokes those checks directly in Chrome and verifies the compiled plugin's identity.
 
 With Playwright Core and Chrome available, run `node tests/pieces-ui.mjs ../Cryptopoly.html` from this folder. It checks piece selection, node and hub controls, IPOs, share trading and signed history in WebGL and Canvas. You can point `PLAYWRIGHT_MODULE` at the absolute path to Playwright Core’s `index.mjs`.
+
+## Chat safety
+
+Local text checks run even offline. Keep chat friendly and about the game. No links, advertising, unrelated products, crude or suggestive remarks, bullying or requests for private contact. Never share personal information. Voice is unfiltered.
+
+In Home, open **Game settings → Text review**, select a shared model and save. Until the Home session changes or the game reloads, this checks incoming and outgoing text, recent lobby posts and bot replies. A separate approval lets the selected provider receive one message at a time. Chat text can include anything typed into it. The game adds no account name, board, keys or history to these requests. Other players can have their own review settings. Review can cost money. Repeated lines reuse a verdict in memory. At most 100 new reviews start per ten minutes per open game. Unchecked lines stay hidden if review fails or reaches that limit. Save settings again to retry after an error, or select local checks only.
+
+Filters can miss unfamiliar phrases and block innocent ones. Adult supervision is still important. Public lobby history remains on chain.

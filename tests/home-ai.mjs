@@ -27,7 +27,7 @@ assert.equal(group.find((r) => r.name === 'ai')?.reason, listed.reason)
 const app = JSON.parse(await readFile(resolve(release, 'psibase.json'), 'utf8'))
 assert.equal(app.dependencies.ai.reason, listed.reason)
 assert.match(listed.reason, /optional/i)
-console.log('PsiDE dependencies and release list @ai for optional solo advice.')
+console.log('PsiDE dependencies and release list @ai for optional AI features.')
 
 const compile = async (file) => WebAssembly.compile(await readFile(file))
 const supervisor = await compile(resolve(sdk, 'sdk/supervisor.wasm'))
@@ -92,8 +92,18 @@ try {
   }
   // Guessing an opaque identifier cannot use a model or open a billing prompt.
   await assert.rejects(game.call('ai_move', move))
+  const review = { provider: move.provider, model: move.model, connection: move.connection, text: 'Trade Hive for 220 credits?' }
+  for (const field of [
+    { provider: 'other' }, { model: '' }, { connection: 'bad' }, { text: '  ' },
+    { text: 'two\nlines' }, { text: 'x'.repeat(361) },
+  ]) {
+    await assert.rejects(game.call('ai_review', { ...review, ...field }), /Invalid chat review/)
+  }
+  // Valid input reaches the AI plugin's share check. A missing method or
+  // broken ABI must not masquerade as a successful permission test.
+  await assert.rejects(game.call('ai_review', review), /model shared with this app/i)
   assert.equal(prompts.length, 0)
-  console.log('The compiled game sees no models in a fresh session. Invalid and unshared moves were rejected.')
+  console.log('The compiled game sees no models in a fresh session. Invalid and unshared moves and chat reviews were rejected.')
 } finally {
   host.end()
   for (const { timer } of pending.values()) clearTimeout(timer)

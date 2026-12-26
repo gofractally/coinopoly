@@ -31,3 +31,11 @@ On a compatible test ledger, choose **PoWeR Play** for a free game with other pl
 Open **CPL ranks** to transfer CPL and see who leads. The leaderboard follows total CPL holdings, including gifts waiting to be collected. Transfers to @ex are blocked.
 
 Choose CPL or another eligible test token for private games. Practice uses simulated credits. The PsiDE sandbox uses test tokens with no cash value.
+
+## Chat safety
+
+Local text checks run even offline. Keep chat friendly and about the game. No links, advertising, unrelated products, crude or suggestive remarks, bullying or requests for private contact. Never share personal information. Voice is unfiltered.
+
+In Home, open **Game settings → Text review**, select a shared model and save. Until the Home session changes or the game reloads, this checks incoming and outgoing text, recent lobby posts and bot replies. A separate approval lets the selected provider receive one message at a time. Chat text can include anything typed into it. The game adds no account name, board, keys or history to these requests. Other players can have their own review settings. Review can cost money. Repeated lines reuse a verdict in memory. At most 100 new reviews start per ten minutes per open game. Unchecked lines stay hidden if review fails or reaches that limit. Save settings again to retry after an error, or select local checks only.
+
+Filters can miss unfamiliar phrases and block innocent ones. Adult supervision is still important. Public lobby history remains on chain.

@@ -1,3 +1,4 @@
+import {chatGuard, unavailable, limited} from './chat-guard.js'
 import {validAccount} from './invitations.js'
 import {random} from './receipts.js'
 import {anteLobby} from './ante-lobby.js'
@@ -23,7 +24,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     ? location.protocol+'//home.'+location.host.slice(11)+'/@cryptopoly/'
     : location.origin+location.pathname
   let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0,stakes
-  let games=[],messages=[],source='',waitingUntil=0,waitingFor=''
+  let games=[],source='',waitingUntil=0,waitingFor=''
   const requests=new Map(), selected=new Set()
   const $=selector=>root?.querySelector(selector)
   const active=()=>root?.isConnected
@@ -132,16 +133,32 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     source=''
     paintGames()
     if(!table && prev!==games.find(g=>g.host===me)?.code)paintHost()
-    messages=data.messages
     const feed=$('#hall-feed')
-    const result=messages.filter(m=>m && validAccount(m.from) && typeof m.text==='string').map(m=>
-      '<p><b class="'+(m.from===me?'mine':'')+'">@'+html(m.from)+'</b> <bdi>'+html(m.text)+'</bdi></p>').join('') ||
-      '<div class="lobby-empty"><b>Welcome to the lobby</b><small>Say hello or ask who wants to play.</small></div>'
-    if(feed.snapshot!==result) {
-      const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<30
-      feed.innerHTML=result
-      feed.snapshot=result
-      if(follow)feed.scrollTop=feed.scrollHeight
+    const lines=data.messages.slice(-64).filter(m=>m && validAccount(m.from) && typeof m.text==='string' && m.text.length<=240)
+    const version=chatGuard.version
+    const snapshot=JSON.stringify([version,lines.map(m=>[m.from,m.text])])
+    if(feed.snapshot!==snapshot) {
+      feed.snapshot=snapshot
+      const rows=lines.map(()=>''), reasons=lines.map(()=>null)
+      const render=()=>{
+        if(!active() || !current() || feed!==$('#hall-feed') || feed.snapshot!==snapshot || version!==chatGuard.version)return
+        const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<30
+        const note=reasons.find(r=>r===unavailable || r===limited) ||
+          (reasons.includes(null)?'Checking chat…':reasons.some(Boolean)?'Some messages were filtered.':'')
+        feed.innerHTML=rows.join('')+(note?'<small>'+html(note)+'</small>':'') ||
+          '<div class="lobby-empty"><b>Welcome to the lobby</b><small>Say hello or ask who wants to play.</small></div>'
+        if(follow)feed.scrollTop=feed.scrollHeight
+      }
+      for(const [i,m] of lines.entries()){
+        const complete=reason=>{
+          reasons[i]=reason
+          if(!reason)rows[i]='<p><b class="'+(m.from===me?'mine':'')+'">@'+html(m.from)+'</b> <bdi>'+html(m.text)+'</bdi></p>'
+        }
+        const verdict=chatGuard.check(m.text)
+        if(typeof verdict==='string') complete(verdict)
+        else void verdict.then(reason=>{complete(reason);render()})
+      }
+      render()
     }
     $('#hall-status').textContent=following?'Live':'Connected'
   }
@@ -212,6 +229,11 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     if(action==='post'){
       const field=$('#hall-message'), text=field.value.trim()
       if(!text || new TextEncoder().encode(text).length>240)throw Error('Write a message of up to 240 UTF-8 bytes.')
+      const version=chatGuard.version, owner=root
+      if(chatGuard.model)status('Checking message…')
+      const reason=await chatGuard.check(text,true)
+      if(owner!==root || !current() || version!==chatGuard.version || field.value.trim()!==text)return
+      if(reason)throw Error(reason)
       await write(()=>wallet.postLobby(text))
       if(field.value.trim()===text)field.value=''
       field.focus()
@@ -279,7 +301,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status"></small></div>'+
       '<div id="hall-feed" role="log" aria-label="Public chat" aria-live="polite"></div>'+
       '<div class="hall-row"><input id="hall-message" aria-label="Public message" placeholder="Message everyone…" maxlength="240" autocomplete="off" '+(!publicOK()?'disabled':'')+'>'+button('post','Post',!publicOK())+'</div>'+
-      '<small>Posts and public listings are on-chain transactions visible to everyone. Listings last up to one hour. The chain retains history. Keep private details in table chat.</small></section></div>'+
+      '<small>Public posts stay on chain. Listings last up to an hour. No links, ads or personal details. '+html(chatGuard.status)+'. Change in Game settings.</small></section></div>'+
       '<input hidden id="room-copy" aria-label="Copy invite" readonly><div id="room-notice" role="status"></div>'+
       button('manual','Manual connection options')+'</div>')
     root=document.getElementById('public-hall')

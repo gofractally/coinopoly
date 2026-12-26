@@ -1,3 +1,4 @@
+import { chatGuard } from './chat-guard.js'
 import { copyPrices } from './share-prices.js'
 import { legalActions, auctionCanBid, auctionAsk, validateDeal, PIECES, RETIRED_PIECE } from './engine.js'
 import { startBotHistory, copyBotHistory } from './bot-history.js'
@@ -706,7 +707,10 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (m.type!=='chat' && m.type!=='pause') return false
     check(m.seat===i && hex32(m.parent),'Unexpected message sender or state')
     if (!sidebandOpen() || m.parent!==state().proof.hash) return true
-    if (m.type==='chat') addChat(i,chatText(m.text))
+    if (m.type==='chat') {
+      const text=chatText(m.text)
+      checkLine(text,false,()=>{ if(sidebandOpen())addChat(i,text) })
+    }
     else {
       check(pauseIntents.has(m.intent),'Invalid pause request')
       if (m.intent!=='request' || (!s.busy && !blocked())) pauseIntent(i,m.intent)
@@ -789,9 +793,25 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       !/[\x00-\x1f\x7f-\x9f]/.test(text), 'Enter a message of 1 to 240 characters on one line')
     return text.trim()
   }
+  // Receiving a message never blocks the signed turn protocol. Basic checks
+  // stay synchronous. Only accepted text can enter the history or reset idle.
+  function checkLine(text,outgoing,accept) {
+    const version=chatGuard.version
+    const finish=reason=>{
+      if(version!==chatGuard.version)return false
+      if(reason){ if(outgoing)throw Error(reason);return false }
+      accept()
+      return true
+    }
+    const result=chatGuard.check(text,outgoing)
+    return typeof result==='string'?finish(result):result.then(finish)
+  }
   if (local) s.botReply = (seat,text,online=false) => {
-    if (sidebandOpen() && seat!==me() && s.state.players[seat] && !s.state.players[seat].out)
-      addChat(seat,chatText(text),{online:!!online})
+    if (!sidebandOpen() || seat===me() || !s.state.players[seat] || s.state.players[seat].out) return
+    const line=chatText(text)
+    return checkLine(line,false,()=>{
+      if(sidebandOpen() && !s.state.players[seat]?.out) addChat(seat,line,{online:!!online})
+    })
   }
   function addChat(seat,text,reply) {
     if (s.messages.length>=CHAT_LIMIT) s.messages.shift()
@@ -803,11 +823,14 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
   function chat(input) {
     check(sidebandOpen(),'Chat is available during play')
     const text=chatText(input)
-    if (!local) {
-      connected()
-      send({type:'chat',parent:state().proof.hash,seat:me(),text})
-    }
-    addChat(me(),text)
+    return checkLine(text,true,()=>{
+      check(sidebandOpen(),'Chat is available during play')
+      if (!local) {
+        connected()
+        send({type:'chat',parent:state().proof.hash,seat:me(),text})
+      }
+      addChat(me(),text)
+    })
   }
 
   async function expireTurn() {

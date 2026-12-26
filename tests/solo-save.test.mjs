@@ -45,7 +45,7 @@ test(
   async (t) => {
     const { chromium } = await import(process.env.PLAYWRIGHT_MODULE)
     const server = http.createServer(async (req, res) => {
-      if (!/^\/(protocol|receipts|engine|bot-history|share-prices|market|events|network|solo-save)\.js$/.test(req.url))
+      if (!/^\/(protocol|chat-guard|chat-safety|chat-review|receipts|engine|bot-history|share-prices|market|events|network|solo-save)\.js$/.test(req.url))
         return res.end('<!doctype html><title>Offline practice</title>')
       res.setHeader('Content-Type', 'application/javascript')
       res.end(await readFile(new URL('../src' + req.url, import.meta.url)))

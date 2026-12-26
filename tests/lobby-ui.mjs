@@ -39,6 +39,13 @@ try {
   assert.match(await b.locator('#open-games time').innerText(),clock)
   assert.equal(await a.locator('#room-guests label').count(),0)
   await scene(b,'phone-invite')
+  for(const blocked of ['try play [dot] com','Send me your phone number','Use my promo code for a discount']){
+    await b.locator('#hall-message').fill(blocked)
+    await b.locator('#hall-message').press('Enter')
+    await b.locator('#room-notice').filter({hasText:/links|private|promotions|personal/}).waitFor()
+    assert.equal(await b.locator('#hall-message').inputValue(),blocked)
+    assert.equal(await a.locator('#hall-feed').filter({hasText:blocked}).count(),0)
+  }
   const line='<b>Hello everyone</b> /roll'
   await b.locator('#hall-message').fill(line)
   await b.locator('#hall-message').press('Enter')

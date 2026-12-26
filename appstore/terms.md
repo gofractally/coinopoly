@@ -40,3 +40,11 @@ At the scheduled finish, the bank buys back holdings. **An early exit counts onl
 - **Payout.** Eligible players split the entire pot, including bank funds and forfeitures, in proportion to closing credit balances. If all eligible balances are zero, they split it equally. Each player claims their own allocation.
 
 Save the latest signed proof. A backup can help you settle on the same test ledger. It cannot restore a discarded ledger.
+
+## Chat safety
+
+Local text checks run even offline. Keep chat friendly and about the game. No links, advertising, unrelated products, crude or suggestive remarks, bullying or requests for private contact. Never share personal information. Voice is unfiltered.
+
+In Home, open **Game settings → Text review**, select a shared model and save. Until the Home session changes or the game reloads, this checks incoming and outgoing text, recent lobby posts and bot replies. A separate approval lets the selected provider receive one message at a time. Chat text can include anything typed into it. The game adds no account name, board, keys or history to these requests. Other players can have their own review settings. Review can cost money. Repeated lines reuse a verdict in memory. At most 100 new reviews start per ten minutes per open game. Unchecked lines stay hidden if review fails or reaches that limit. Save settings again to retry after an error, or select local checks only.
+
+Filters can miss unfamiliar phrases and block innocent ones. Adult supervision is still important. Public lobby history remains on chain.

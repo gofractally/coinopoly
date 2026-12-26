@@ -6,6 +6,8 @@ import { portfolio } from './portfolio.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
 import { paidOptions, paidTable } from './paid-table.js'
+import { chatGuard } from './chat-guard.js'
+import { chatPreferences } from './chat-preferences.js'
 import { claimReview } from './claim-review.js'
 import './claim-review.css'
 import './public-lobby.css'
@@ -405,11 +407,11 @@ function mountChat(s) {
     return
   }
   const note = banter?.enabled
-    ? btn('local-chat','AI on · Go offline',null,'quiet','title="A selected model may receive your message, nickname and board position. Switch to device-only replies."')
+    ? btn('local-chat','Turn off AI replies',null,'quiet','title="A selected model may receive your message, nickname and board position. Switch to device-only replies."')
     : '<small>Offline replies</small>'
   chatDock.innerHTML=`${strip}<div class="chat-side">${focus}${note}${hints}</div>
     <div class="chat-main"><div id="chat-log" role="log" aria-live="polite"></div>${tray}
-    <div class="desk-entry"><input id="chat-text" aria-label="Message the table" autocomplete="off" maxlength="240" placeholder="Message the table or type /help">
+    <div class="desk-entry"><input id="chat-text" aria-label="Message the table" autocomplete="off" maxlength="240" placeholder="${chatGuard.model?'AI checks text · /help':'Message the table or type /help'}">
     ${btn('chat-send','Send','send-horizontal','primary')}</div></div>`
   refreshChat(s)
   chatLog()
@@ -426,8 +428,8 @@ function openChat(){
   unread=false
   const disclosure = banter ? '<p class="clock-help">Replies are fictional game banter. '+
     (banter.enabled?'A model may receive your next message, the character’s nickname and board position.</p>'+
-      btn('local-chat','Switch to offline replies',null,'quiet'):'Replies stay on this device.</p>') : ''
-  modal('chat','Table chat',disclosure+strip+'<div id="chat-log" role="log" aria-live="polite"></div>'+tray+'<label>Message<input id="chat-text" placeholder="Message or type /help" maxlength="240" autocomplete="off"></label>'+
+      btn('local-chat','Turn off AI replies',null,'quiet'):'Replies are generated on this device.</p>') : ''
+  modal('chat','Table chat',disclosure+'<small>'+html(chatGuard.status)+' · No links or ads</small>'+strip+'<div id="chat-log" role="log" aria-live="polite"></div>'+tray+'<label>Message<input id="chat-text" placeholder="Message or type /help" maxlength="240" autocomplete="off"></label>'+
     btn('chat-send','Send','arrow-right','primary wide')+'<p>Sending a message on your turn resets the idle clock. Offers still expire in 30 seconds.</p>')
   refreshChat(session)
   chatLog()
@@ -1821,6 +1823,7 @@ function help() {
  ${btn('tiles', 'Explore all 40 spaces', 'layout-grid', 'wide')}${btn('close', 'Back to game', 'arrow-right', 'primary wide')}`,
   )
 }
+let saveChatPreferences
 function settings() {
   modal(
     'settings',
@@ -1830,11 +1833,13 @@ function settings() {
  <label>Animation speed<select id="speed"><option value="1" ${speed === 1 ? 'selected' : ''}>Normal</option><option value=".45" ${speed === 0.45 ? 'selected' : ''}>Fast</option><option value="0" ${speed === 0 ? 'selected' : ''}>Instant</option></select></label>
  <label class="check"><input type="checkbox" id="fast" ${fast ? 'checked' : ''}>Quick computer turns</label>
  <label class="check"><input type="checkbox" id="sounds" ${!mute ? 'checked' : ''}>Sound effects</label>
+ <section id="chat-safety"></section>
  ${offline ? btn('offline', homeFrame ? 'Play offline in Home' : 'Offline play and installation', 'download', 'wide') : globalThis.psiPreview && self === top && /^\/(alice|bob|carol|door)$/.test(location.pathname) ? '<p><a class="offline-link" target="_blank" rel="noopener" href="/play/">Open offline solo play</a> to install Cryptopoly. This table stays here.</p>' : ''}
  <p>Space rolls the dice or ends your turn. Escape closes an open panel.</p>
  ${mine() && !session.paused && !view.maxRounds && !['over','order'].includes(view.phase) ? btn('resign','Resign game','flag','wide') : ''}
  ${btn('saveSettings', 'Save settings', 'check', 'primary wide')}${btn('proof', 'Inspect signed game', 'shield-check', 'wide')}${btn('exit', 'Exit and settle', 'log-out', 'wide')}`,
   )
+  saveChatPreferences=chatPreferences($('#chat-safety'))
 }
 let hall, groups,
   powerAvailable = false,
@@ -2631,7 +2636,15 @@ function showProfile(user) {
   document.documentElement.dataset.homeProfile = profile
   void setPlayerIcon(profile, homeFrame && !inOfflineFrame && navigator.onLine)
 }
+chatGuard.subscribe(()=>{
+  if(chatGuard.failed)toast('AI review paused. Unchecked chat stays hidden. Check Game settings.')
+  if(!session)return
+  for(const input of document.querySelectorAll('#chat-text,.writechat input'))
+    input.placeholder=chatGuard.model?'AI checks text · /help':'Message the table or type /help'
+})
 onHomeAccountChange((user) => {
+  chatGuard.configure(null)
+  if(page==='settings')closeDialog()
   if (homeFrame && !inOfflineFrame && user !== profile) showProfile(user)
   ++discovery
   tableModels = []
@@ -3332,6 +3345,8 @@ async function command(type, id) {
       settings()
       return
     case 'saveSettings':
+      saveChatPreferences?.()
+      saveChatPreferences=undefined
       rememberIdle(Number($('#idle-pref').value))
       speed = Number($('#speed').value)
       fast = $('#fast').checked
@@ -3541,13 +3556,19 @@ async function command(type, id) {
     case 'deal-no':
     case 'deal-counter':
       return respond(type.slice(5),id)
-    case 'chat-send':
-      if (runInput(session,$('#chat-text').value,$('#chat-text'))) return
-      session.chat($('#chat-text').value)
-      if (banter) void banter.answer(session.messages.at(-1).text).catch(error)
-      $('#chat-text').value=''
-      $('#chat-text').focus()
+    case 'chat-send': {
+      const current=session, input=$('#chat-text'), text=input.value
+      if(input.readOnly || runInput(current,text,input))return
+      input.readOnly=true
+      try {
+        if(!await current.chat(text) || current!==session)return
+        if (banter) void banter.answer(text.trim()).catch(error)
+        if(input.value===text)input.value=''
+        if(input.isConnected)input.focus()
+      } catch(e) { toast(e.message) }
+      finally {input.readOnly=false}
       return
+    }
     case 'clock-pause':
     case 'clock-agree':
       return session.requestPause()

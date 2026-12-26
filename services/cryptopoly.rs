@@ -1,6 +1,152 @@
 //! Token escrow. Every seat authorizes the same session with its wallet.
 //! Only an all-seat checkpoint can change the starting cash distribution.
 mod power;
+// Apply to every public write, including direct service calls. Normalize a
+// bounded copy for matching only. The original text is displayed unchanged.
+mod lobby_policy {
+    fn fold(c: char) -> char {
+        let n = c as u32;
+        match c {
+            '！'..='～' => ((n - 0xfee0) as u8 as char).to_ascii_lowercase(),
+            '\u{1d400}'..='\u{1d6a3}' => (b'a' + ((n - 0x1d400) % 26) as u8) as char,
+            '。' | '｡' | '․' | '·' | '•' => '.',
+            '∕' | '⁄' | '\\' => '/',
+            'а' | 'α' => 'a', 'с' => 'c', 'е' | 'ε' => 'e', 'і' | 'ι' => 'i',
+            'о' | 'ο' => 'o', 'р' | 'ρ' => 'p', 'ѕ' => 's', 'х' | 'χ' => 'x',
+            'у' => 'y', 'к' => 'k', 'υ' => 'u',
+            _ => c.to_ascii_lowercase(),
+        }
+    }
+
+    fn link(line: &str) -> bool {
+        let tight: String = line.chars().filter(|c| {
+            !c.is_whitespace() && !"()[]{}<>".contains(*c)
+        }).collect();
+        if ["//", ":/", "http:", "https:", "hxxp:", "hxxps:", "mailto:", "data:", "javascript:",
+            "tel:", "sms:", "tg:", "ipfs:", "www.", "%2e", "&#46;", "xn--", "file:",
+            "ftp:", "bitcoin:", "ethereum:", "magnet:", "localhost:", "[::"]
+            .iter().any(|s| tight.contains(s)) {
+            return true;
+        }
+        // A bare host has an adjacent alphabetic suffix. For spaced
+        // punctuation or a spoken "dot", require a recognizable suffix to
+        // avoid treating ordinary sentences and DOT trades as web links.
+        let known = "com org net edu gov biz info xyz app io ai dev me gg co uk ru us cc tv ly to link online site shop store fun club games vip top live cloud pro tech world chat space click fi de ca cn eu gl onion crypto eth finance game money social page";
+        for part in tight.split(|c: char| !c.is_ascii_digit() && c != '.') {
+            let mut octets = 0;
+            for number in part.split('.') {
+                if number.parse::<u8>().is_ok() {
+                    octets += 1;
+                    if octets == 4 {
+                        return true;
+                    }
+                } else {
+                    octets = 0;
+                }
+            }
+        }
+        for (i, sign) in line.match_indices(['.', '@', 'd']) {
+            let head = &line[..i];
+            let tail = &line[i + 1..];
+            if sign == "@" {
+                if head.ends_with(char::is_alphanumeric) && tail.starts_with(char::is_alphanumeric) {
+                    return true;
+                }
+            } else if sign == "." && head.ends_with(char::is_alphanumeric)
+                && tail.chars().take_while(|c| c.is_alphabetic()).count() >= 2 {
+                if head.split_whitespace().last() == Some("mt") && tail.strip_prefix("gox")
+                    .is_some_and(|s| s.is_empty() || s.starts_with(char::is_whitespace)) {
+                    continue;
+                }
+                return true;
+            } else if !head.trim().is_empty() && (sign == "." || tail.trim_start().starts_with('o')) {
+                let squeezed: String = line[i..].chars().filter(|c| {
+                    !c.is_whitespace() && !"[](){}".contains(*c)
+                }).collect();
+                if let Some(rest) = squeezed.strip_prefix('.').or_else(|| squeezed.strip_prefix("dot")) {
+                    let label = line[i..].split(|c: char| !c.is_ascii_alphanumeric())
+                        .find(|w| !w.is_empty() && *w != "dot").unwrap_or("");
+                    // "Nice roll. GG!" and "Trade DOT to me" are ordinary chat.
+                    if (sign == "d" || head.ends_with(char::is_alphanumeric)
+                        && tail.starts_with(char::is_whitespace))
+                        && matches!(label, "gg" | "ai" | "me" | "to" | "us" | "game" | "games" |
+                            "top" | "link" | "eth" | "live" | "fun" | "pro" | "click") {
+                        continue;
+                    }
+                    if known.split_ascii_whitespace().any(|tld| tld == label || (rest.starts_with(tld)
+                        && !rest[tld.len()..].starts_with(char::is_alphabetic))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    pub fn allowed(text: &str) -> bool {
+        let line: String = text.chars().map(fold).filter(|c| !matches!(c,
+            '\u{ad}' | '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'
+        )).collect();
+        if line.trim().is_empty() || link(&line) || line.contains("f***") || line.contains("sh*t") {
+            return false;
+        }
+        // Phone numbers and long runs of repeated characters.
+        if line.split(|c: char| !c.is_ascii_digit() && !" +()-".contains(c))
+            .any(|v| v.bytes().filter(u8::is_ascii_digit).count() >= 7) ||
+            line.as_bytes().windows(12).any(|w| w.iter().all(|c| *c == w[0])) {
+            return false;
+        }
+        // Also check joined text to catch spaced, punctuated and leet
+        // spellings. Keep short ambiguous words on word boundaries.
+        let plain: String = line.chars().map(|c| match c {
+            '0' => 'o', '1' | '!' | '|' => 'i', '3' => 'e', '4' | '@' => 'a',
+            '5' | '$' => 's', '7' => 't', _ => c,
+        }).collect();
+        let compact: String = plain.chars().filter(char::is_ascii_alphanumeric).collect();
+        // Joining every word can turn "cash item" and "always hit" into
+        // false positives. Check this sequence only at word starts.
+        if compact.contains("shit") && plain.match_indices('s').any(|(i, _)| {
+            (i == 0 || !plain[..i].ends_with(char::is_alphabetic)) &&
+                plain[i..].chars().filter(char::is_ascii_alphanumeric).take(4).eq("shit".chars())
+        }) {
+            return false;
+        }
+        if line.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| matches!(word,
+            "ass" | "dick" | "sex" | "nude" | "penis" | "crap" | "slut" | "wtf" | "fck" |
+            "boobs" | "naked" | "horny" | "vape" | "cigarettes" | "stfu" | "tits" | "sext" |
+            "cock" | "fuk" | "cum" | "piss" | "pissed" | "whore" | "nsfw" | "xxx" | "asshat" |
+            "retard" | "fag" | "faggot" | "nigger" | "nigga" | "dildo" | "prick" |
+            "shoes" | "shirt" | "shirts" | "hoodie" | "hoodies" | "weed" | "promo"
+        )) {
+            return false;
+        }
+        ![
+            "fuck", "fukyou", "fckyou", "fuking", "bullshit", "bitch", "asshole", "dumbass", "bastard", "cunt",
+            "pussy", "vagina", "sexy", "nudes", "sexting", "porn", "onlyfans", "sexual",
+            "blowjob", "handjob", "hentai", "erotic", "kissme", "hookup", "sleepwithme",
+            "sendpics", "sendyourpic", "sendyourphoto", "sendmeapic", "sendmeaselfie",
+            "sendmepics", "sendaphoto", "sendaselfie", "sendmeaphoto", "sendpictures",
+            "howoldareyou", "howoldru", "whatsyourage", "whatisyourage", "whereyoulive",
+            "wheredoyoulive", "wheredoyougotoschool", "yourschool", "yourrealname",
+            "youraddress", "yourhomeaddress", "yourfullname", "yourlastname", "wheredoyoustay",
+            "whatisyourname", "whatsyourname", "yourlocation", "yourphone", "yournumber",
+            "youremail", "whereareyoufrom", "whatcity", "whatschool", "privatekey", "seedphrase",
+            "phonenumber", "meetme", "privatemessage", "contactme", "callme", "textme",
+            "dmme", "pmme", "emailme", "mailme", "snapchat", "whatsapp", "wechat", "telegram",
+            "discord", "instagram", "tiktok", "joinmyserver", "followme", "subscribe", "sendmeadm",
+            "clickhere", "clickthis", "checkoutmy", "visitmy", "promocode", "coupon", "promotion",
+            "discount", "referral", "usemycode", "buynow", "forsaleonline", "ordernow", "joinmychannel",
+            "investnow", "myshop", "mystore", "getrich", "freetokens", "freecrypto", "airdrop", "giftcard",
+            "freetrial", "freegift", "mywebsite", "limitedtime", "buymycoin", "buymytoken", "earnmoney",
+            "giveaway", "freemoney", "guaranteedprofit", "makemoney", "freeshipping",
+            "sneakers", "nike", "adidas", "cocacola", "pepsi", "redbull", "iphone", "samsung", "rayban",
+            "amazon", "gucci", "airpods", "xbox", "playstation", "ipad", "macbook", "netflix", "nintendo",
+            "facebook", "twitter", "youtube", "rolex", "shopify", "spotify", "tesla", "starbucks", "paypal",
+            "sunglasses", "earbuds", "headphones", "viagra", "applewatch", "energydrink", "carinsurance",
+        ].iter().any(|s| compact.contains(s))
+    }
+}
+
 #[psibase::service_tables]
 pub mod tables {
     #[table(name = "ListingTable", index = 5)]
@@ -365,7 +511,14 @@ pub mod service {
             "Enter one line of 1 to 240 UTF-8 bytes");
         let table = LobbyMessageTable::read_write();
         let last = table.get_index_by_author().range((author, 0)..=(author, u64::MAX)).next_back();
-        check(last.map_or(true, |r| now.saturating_sub(r.time) >= 3), "Wait 3 seconds between lobby posts");
+        if let Some(row) = last {
+            let elapsed = now.saturating_sub(row.time);
+            check(elapsed >= 3, "Wait 3 seconds between lobby posts");
+            check(elapsed >= 30 || !text.trim().eq_ignore_ascii_case(&row.text),
+                "Wait 30 seconds before repeating a lobby post");
+        }
+        check(crate::lobby_policy::allowed(&text),
+            "Keep lobby chat game-friendly. No links, personal contact, ads or inappropriate language.");
         let id = table.get_index_pk().iter().next_back().map_or(1, |r| {
             r.id.checked_add(1).unwrap_or_else(|| abort_message("Message sequence exhausted"))
         });

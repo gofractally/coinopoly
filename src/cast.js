@@ -108,7 +108,7 @@ export function tableBanter(s, models, enabled, active) {
         finally { if(pending===job) pending=undefined }
         if(job.signal.aborted) return
       }
-      if(reply && !s.finished && !s.state.players[seat]?.out) s.botReply(seat,reply,online)
+      if(reply && !s.finished && !s.state.players[seat]?.out) await s.botReply(seat,reply,online)
     },
   }
 }
