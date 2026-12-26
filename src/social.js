@@ -1,4 +1,6 @@
-import { chatGuard, orderedDelivery } from './chat-guard.js'
+import { chatGuard } from './chat-guard.js'
+import { chatBlocks } from './chat-blocks.js'
+import { moderatedIncoming, peerKey, warningText } from './chat-moderation.js'
 import { icon } from './icons.js'
 
 // RTC carries table chat and voice. Entries remain in this tab for one match
@@ -25,19 +27,26 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     const channel = connection.getTransceivers?.().find((t) => t.receiver.track.kind === 'audio')
     const sound = new Audio()
     sound.autoplay = false
+    const key = peerKey(s, id)
     return {
       id,
+      key,
+      ignored: chatBlocks.blocked(key),
+      warning: 0,
+      revision: 0,
       channel,
       sound,
       output: channel ? new MediaStream([channel.receiver.track]) : null,
       remote: 'off',
-      blocked: false,
+      autoplayBlocked: false,
       incoming: rate(),
       stateRate: rate(),
       delivery: Promise.resolve(),
     }
   })
   const others = peers.filter(Boolean)
+  const reachable = p => !p.ignored
+  const available = () => others.some(reachable)
   const preview = globalThis.psiPreview?.dock?.peer
   const supported =
     !s.lan &&
@@ -47,6 +56,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   root.className = 'conversation'
   root.setAttribute('aria-label', 'Table chat')
   root.innerHTML = `<div class="calltools"></div>
+   <small class="blocked-players" role="status" hidden></small>
    <div class="chatlines" role="log" aria-live="polite" aria-relevant="additions">
     <div class="chatstart">${icon('lock-keyhole', 15)}<span>Keep it friendly. No links, ads or personal details. Players may use AI to check text. Voice is unfiltered.</span></div>
    </div>
@@ -54,29 +64,29 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
    <form class="writechat"><input type="text" maxlength="${limit}" name="message" autocomplete="off" placeholder="${chatGuard.model?'AI checks text · /help':'Message the table or type /help'}" aria-label="Message the table"><button type="submit" aria-label="Send message" title="Send message">${icon('send-horizontal', 17)}</button></form>`
   const get = (id) => root.querySelector(id)
   const lines = get('.chatlines'),
+    flag = get('.blocked-players'),
     tools = get('.calltools'),
     form = get('form'),
     compose = get('input')
-  const outgoing = rate(), deliver=orderedDelivery()
+  const outgoing = rate()
   let unread = 0,
     localTrack,
     entering = false,
     stopped = false,
     muted = false,
     silent = false,
-    rev = 0,
-    sentState = ''
+    rev = 0
   const voice = () => (localTrack ? (muted ? 'muted' : 'on') : 'off')
   const update = () => {
     const btn = (id, ic, text, hint = text) =>
       `<button type="button" data-chat="${id}" title="${hint}" aria-label="${hint}">${icon(ic, 15)}${text}</button>`
-    const inCall = others.filter((p) => p.remote !== 'off')
+    const inCall = others.filter((p) => reachable(p) && p.remote !== 'off')
     const count = inCall.length + Number(!!localTrack)
     const both = localTrack && inCall.length > 0
-    const blocked = others.some((p) => p.blocked)
+    const blocked = others.some((p) => reachable(p) && p.autoplayBlocked)
     let text = stopped
       ? 'Table closed'
-      : !supported
+      : !supported || !available()
         ? 'Voice unavailable'
         : entering
           ? 'Connecting…'
@@ -95,7 +105,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
           silent ? 'Hear player' : 'Silence player',
         ) +
         btn('leave', 'phone-off', '', 'Leave voice')
-      : !supported || entering || stopped
+      : !supported || !available() || entering || stopped
         ? ''
         : btn('enter', 'headphones', 'Join voice')
     tools.innerHTML = `<span class="voice-caption ${both ? 'green' : ''}">${icon(localTrack && !muted ? 'mic' : 'mic-off', 14)}${text}${state}</span>
@@ -106,26 +116,28 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   }
   async function playOne(p) {
     const { sound, output } = p
-    if (!localTrack || p.remote === 'off' || silent || stopped) {
+    if (p.ignored || !localTrack || p.remote === 'off' || silent || stopped) {
       sound.pause()
       sound.srcObject = null
-      p.blocked = false
+      p.autoplayBlocked = false
       return
     }
     if (sound.srcObject !== output) sound.srcObject = output
     try {
       await sound.play()
-      p.blocked = false
+      p.autoplayBlocked = false
     } catch (e) {
-      p.blocked = e.name === 'NotAllowedError'
+      p.autoplayBlocked = e.name === 'NotAllowedError'
     }
     update()
   }
   const play = () => Promise.all(others.map(playOne))
   function publish() {
-    if (!stopped && sentState !== voice()) {
-      send({ voice: voice() })
-      sentState = voice()
+    const state = voice()
+    for (const peer of others) {
+      if (stopped || peer.ignored || peer.sentState === state) continue
+      send({ voice: state }, peer.id)
+      peer.sentState = state
     }
   }
   function wire() {
@@ -134,7 +146,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       p.delivery = p.delivery
         .then(async () => {
           const track =
-            !stopped && p.remote !== 'off' && localTrack?.readyState === 'live' ? localTrack : null
+            !stopped && !p.ignored && p.remote !== 'off' && localTrack?.readyState === 'live' ? localTrack : null
           if (p.channel.sender.track !== track) await p.channel.sender.replaceTrack(track)
         })
         .catch(() => {
@@ -166,7 +178,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     update()
   }
   async function join() {
-    if (!supported || stopped || entering || localTrack) return
+    if (!supported || !available() || stopped || entering || localTrack) return
     const current = ++rev
     entering = true
     update()
@@ -226,6 +238,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     const scroll = from === s.me || lines.scrollHeight - lines.scrollTop - lines.clientHeight < 20
     const el = document.createElement('div')
     el.className = 'chat-entry' + (from === s.me ? ' mine' : '')
+    el.dataset.seat = String(from)
     const who = document.createElement('b'),
       stamp = document.createElement('time'),
       text = document.createElement('span')
@@ -256,6 +269,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     if (!text || stopped || checking) return
     // Commands originate only in local input. Received text is never executable.
     if (handleCommand?.(text,compose)) return
+    if (!available()) return notice('Chat is blocked for the other players. Game commands still work.')
     if (!outgoing()) return notice('Please slow down and send again.')
     const version=chatGuard.version
     checking=true
@@ -264,7 +278,9 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       const reason=await chatGuard.check(text,true)
       if(stopped || version!==chatGuard.version || normalize(compose.value)!==text)return
       if(reason)return notice(reason)
-      send({ text })
+      const recipients = others.filter(reachable)
+      if (!recipients.length) return
+      for (const peer of recipients) send({ text }, peer.id)
       append(s.me, text)
       compose.value = ''
       compose.focus()
@@ -277,8 +293,16 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   }
   function receive(item, from = 1 - s.me) {
     const peer = peers[from]
-    if (!peer) return
+    if (!peer || peer.ignored) return
     if (stopped || !item || typeof item !== 'object') return
+    if ('warning' in item) {
+      const n = item.warning
+      if (Number.isInteger(n) && n > peer.warning && n <= 3) {
+        peer.warning = n
+        notice(warningText(n))
+      }
+      return
+    }
     if (['off', 'muted', 'on'].includes(item.voice) && peer.stateRate()) {
       peer.remote = item.voice
       wire()
@@ -286,15 +310,48 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     } else {
       const text = normalize(item.text)
       if (!text || !peer.incoming())return
-      const version=chatGuard.version
-      const verdict=chatGuard.check(text)
-      const show=reason=>{if(!reason && !stopped && version===chatGuard.version) append(from,text)}
-      deliver(verdict,show)
+      const revision = peer.revision
+      moderatedIncoming(peer.key, text, {
+        active: () => !stopped && peer.revision === revision,
+        show: () => append(from, text),
+        warn: n => {
+          if (!stopped) send({ warning: n }, from)
+        },
+      })
     }
   }
+  function syncBlocks(initial = false) {
+    if (stopped) return
+    let dirty = initial
+    for (const peer of others) {
+      const ignored = chatBlocks.blocked(peer.key)
+      if (!initial && ignored === peer.ignored) continue
+      dirty = true
+      peer.ignored = ignored
+      peer.revision++
+      peer.sentState = ''
+      if (peer.channel) peer.channel.receiver.track.enabled = !ignored
+      if (ignored) {
+        peer.remote = 'off'
+        for (const line of lines.querySelectorAll('[data-seat="' + peer.id + '"]')) line.remove()
+      }
+    }
+    if (!dirty) return
+    const names = others.filter(p => p.ignored).map(p => p.key)
+    flag.hidden = !names.length
+    flag.textContent = names.length ? 'Chat and voice blocked · ' + names.join(', ') : ''
+    if (initial) return
+    if (!available() && (localTrack || entering)) return leave()
+    wire()
+    if (localTrack) publish()
+    update()
+  }
+  syncBlocks(true)
+  const unsubscribe = chatBlocks.subscribe(() => syncBlocks())
   function stop() {
     if (stopped) return
     stopped = true
+    unsubscribe()
     leave()
     for (const { sound } of others) {
       sound.pause()

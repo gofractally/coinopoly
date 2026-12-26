@@ -1,3 +1,5 @@
+import {chatBlocks} from './chat-blocks.js'
+import {moderatedIncoming} from './chat-moderation.js'
 import {chatGuard, unavailable, limited} from './chat-guard.js'
 import {validAccount} from './invitations.js'
 import {random} from './receipts.js'
@@ -71,7 +73,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     const node=$('#room-guests')
     if(!node) return
     const people=Array.from(requests.keys()).map(user=>'<label><input type="checkbox" value="'+html(user)+'" '+
-      (selected.has(user)?'checked':'')+'><b>@'+html(user)+'</b></label>').join('')
+      (selected.has(user)?'checked':'')+'><b>@'+html(user)+(chatBlocks.blocked('@'+user)?' · Blocked':'')+'</b></label>').join('')
     const need=table.seats-1
     const content=people ? '<div class="guest-picks">'+people+'</div>'+button('start','Invite selected · '+selected.size+'/'+need,writing||selected.size!==need) :
       '<small>Waiting for seat requests…</small>'
@@ -115,7 +117,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     const all=games.filter(g=>g.host!==me && remaining(g.until)>0)
     $('#game-count').textContent=String(all.length)
     const target=$('#open-games')
-    const content=all.map(g=>'<div class="hall-game"><div><b>@'+html(g.host)+'</b><small>Practice · '+g.seats+' players · <time data-until="'+g.until+'">'+time(remaining(g.until))+'</time></small></div>'+
+    const content=all.map(g=>'<div class="hall-game"><div><b>@'+html(g.host)+(chatBlocks.blocked('@'+g.host)?' · Blocked':'')+'</b><small>Practice · '+g.seats+' players · <time data-until="'+g.until+'">'+time(remaining(g.until))+'</time></small></div>'+
       '<button data-hall="join" data-code="'+html(g.host+'.'+g.code)+'" '+(!canPlay()||!!table||remaining(waitingUntil)?'disabled':'')+'>Join</button></div>').join('') ||
       '<small>'+(source || 'No open games. Create a room to start one.')+'</small>'
     target.innerHTML=content
@@ -136,7 +138,9 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     const feed=$('#hall-feed')
     const lines=data.messages.slice(-64).filter(m=>m && validAccount(m.from) && typeof m.text==='string' && m.text.length<=240)
     const version=chatGuard.version
-    const snapshot=JSON.stringify([version,lines.map(m=>[m.from,m.text])])
+    // Backlog should be filtered without replying to people for old posts.
+    feed.backlog??=new Set(lines.map(m=>String(m.id)))
+    const snapshot=JSON.stringify([version,lines.map(m=>[m.id,m.from,m.text,chatBlocks.blocked('@'+m.from)])])
     if(feed.snapshot!==snapshot) {
       feed.snapshot=snapshot
       const rows=lines.map(()=>''), reasons=lines.map(()=>null)
@@ -154,9 +158,19 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
           reasons[i]=reason
           if(!reason)rows[i]='<p><b class="'+(m.from===me?'mine':'')+'">@'+html(m.from)+'</b> <bdi>'+html(m.text)+'</bdi></p>'
         }
-        const verdict=chatGuard.check(m.text)
-        if(typeof verdict==='string') complete(verdict)
-        else void verdict.then(reason=>{complete(reason);render()})
+        const key='@'+m.from
+        if(m.from!==me && chatBlocks.blocked(key)){complete('blocked');continue}
+        let approved=false
+        void moderatedIncoming(key,m.text,{
+          id:'lobby:'+m.id,
+          history:m.from===me || feed.backlog.has(String(m.id)) || !/^\d{1,20}$/.test(String(m.id)),
+          show:()=>{approved=true},
+          warn:n=>inbox.warnChat?.(m.from,n),
+          active:()=>active() && current() && feed===$('#hall-feed') && feed.snapshot===snapshot
+        }).then(reason=>{
+          complete(approved?'':reason || 'hidden')
+          render()
+        })
       }
       render()
     }

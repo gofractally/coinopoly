@@ -199,10 +199,10 @@ export async function liveBanter(selected, { consent, text, state, seat, profile
 
 // Model sharing permits discovery only. The client plugin submits moderation
 // with a separate Home purpose from both player advice and character replies.
-export function reviewWithHome(selected, text, signal) {
+export function reviewWithHome(selected, text, signal, policy='') {
   if (!bridge || !selected || typeof text !== 'string' || !text.trim() || text.length > 360)
     throw Error('Chat review unavailable')
-  return modelText(bridge, selected, 'ai_review', { text }, signal)
+  return modelText(bridge, selected, 'ai_review', { text, policy }, signal)
 }
 
 async function modelText(plugin, selected, method, fields, signal) {

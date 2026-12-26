@@ -21,7 +21,7 @@ const server = http.createServer(async (req, res) => {
     )
     return res.end(preview.get(req.url))
   }
-  if (!/^\/(invitations|invitation-codec|protocol|chat-guard|chat-safety|chat-review|network|receipts|engine|bot-history|share-prices|events|market)\.js$/.test(req.url))
+  if (!/^\/(invitations|invitation-codec|protocol|chat-guard|chat-safety|chat-review|chat-blocks|chat-moderation|network|receipts|engine|bot-history|share-prices|events|market)\.js$/.test(req.url))
     return res.end('<!doctype html><title>Local Home test</title>')
   res.setHeader('Content-Type', 'application/javascript')
   res.end(await readFile(new URL('../src' + req.url, import.meta.url)))

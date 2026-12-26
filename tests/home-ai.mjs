@@ -92,10 +92,10 @@ try {
   }
   // Guessing an opaque identifier cannot use a model or open a billing prompt.
   await assert.rejects(game.call('ai_move', move))
-  const review = { provider: move.provider, model: move.model, connection: move.connection, text: 'Trade Hive for 220 credits?' }
+  const review = { policy: 'No spoilers', provider: move.provider, model: move.model, connection: move.connection, text: 'Trade Hive for 220 credits?' }
   for (const field of [
     { provider: 'other' }, { model: '' }, { connection: 'bad' }, { text: '  ' },
-    { text: 'two\nlines' }, { text: 'x'.repeat(361) },
+    { text: 'two\nlines' }, { text: 'x'.repeat(361) }, {policy:'x'.repeat(401)}, {policy:'no\0secrets'},
   ]) {
     await assert.rejects(game.call('ai_review', { ...review, ...field }), /Invalid chat review/)
   }
