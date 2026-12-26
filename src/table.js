@@ -83,6 +83,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (closed || s.connectionLost) return
     s.connected=s.ready=s.busy=false
     clocks.clearBid()
+    clocks.clearDeals()
     s.connectionLost=true
     const message='Connection lost to '+names[i]
     work?.stop(message,false)
@@ -95,6 +96,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     if (closed) return
     closed=true
     clocks.clearBid()
+    clocks.clearDeals()
     s.connected=s.ready=false
     clearInterval(poll)
     work?.stop('Table closed')
@@ -270,7 +272,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
         check(!s.paused,'Resume play first')
         check(proposal.parent===parent && typeof proposal.action?.type==='string' &&
           proposal.action.type!=='exit' && !Object.hasOwn(proposal.action,'dice'),'Invalid group proposal')
-        if (actor!==me && ['raise','closeAuction'].includes(proposal.action.type)) {
+        if (actor!==me && ['raise','closeAuction','settleTrade'].includes(proposal.action.type)) {
           s.busy=true
           try { await clocks.checkProposal(proposal.action) }
           catch(e) { s.busy=false; throw e }
@@ -398,9 +400,8 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
       'The table generates its own dice')
     if (input.type==='roll') check(['order','roll'].includes(current.data.state.phase) &&
       Object.keys(input).length===1,'Cannot roll now')
-    // These two actions are checked synchronously against the accepted
-    // intent or the timer. Reserve this stage before yielding to another tap.
-    else if (!['raise','closeAuction'].includes(input.type)) await advance(current,input)
+    // Reserve this stage synchronously for bids and accepted private trades.
+    else if (!['raise','closeAuction','settleTrade'].includes(input.type)) await advance(current,input)
     movable()
     check(!s.paused,'Resume play first')
     clocks.checkAction(input)
@@ -507,6 +508,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     s.responded=seats.map(i=>bit(room.responded,i))
     if (finished(room) || room.status==='disputed') {
       clocks.clearPause()
+      clocks.clearDeals()
       s.social?.stop()
     }
     if (finished(room)) {
@@ -554,6 +556,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   }
   function openDispute(i,newer=false) {
     clocks.clearPause()
+    clocks.clearDeals()
     check(!s.deadline || Date.now()<s.deadline,'Response window closed')
     if (!s.deadline || newer) s.deadline=Date.now()+timeout
     s.responded[i]=true

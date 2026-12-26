@@ -22,10 +22,11 @@ function describe(before, action) {
     case 'buyShares':
     case 'sellShares': return action.type + action.id + 'x' + action.shares + '>' + action.to + '@' + action.price
     case 'ipo': return 'ipo'+action.id+'x'+action.shares+'@'+action.price
+    case 'settleTrade':
     case 'trade':
     case 'counter': {
       const leg = side => [action[side+'Cash'],action[side],(action[side+'Shares']||[]).map(l=>[l.id,l.shares])]
-      return action.type+'>'+action.to+JSON.stringify([leg('give'),leg('take')])
+      return (action.type==='settleTrade'?action.from+':':'')+action.type+'>'+action.to+JSON.stringify([leg('give'),leg('take')])
     }
     case 'stake':
     case 'unstake':

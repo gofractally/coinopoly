@@ -1,5 +1,5 @@
 import { copyPrices } from './share-prices.js'
-import { legalActions, auctionCanBid, auctionAsk, PIECES, RETIRED_PIECE } from './engine.js'
+import { legalActions, auctionCanBid, auctionAsk, validateDeal, PIECES, RETIRED_PIECE } from './engine.js'
 import { startBotHistory, copyBotHistory } from './bot-history.js'
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 // One authoritative rules engine, whether all seats are local or held by
@@ -397,6 +397,192 @@ export function rewardSession({s,callbacks,terms,rounds,seat,key,publicKeys,send
   return {commit,receive,stop,settle,certificate:()=>copy(certificate)}
 }
 
+// Private offers are ephemeral. The two traders independently authorize the
+// same exact package on a common signed parent. Only the current actor may
+// propose its settlement, just like an off-turn auction bid. An unrelated
+// actor does not receive the quote until both players have agreed.
+function privateDeals(s,{emit,direct,connected,state,blocked,open,fail}) {
+  const life=OFFER_SECONDS*1000
+  const quotes=new Map(), seen=new Map(), rates=new Map(), ready=new Map()
+  const game=()=>state().data.state
+  const parent=()=>state().proof.hash
+  const me=()=>s.me
+  const current=q=>({...q.action,parent:parent()})
+  const same=(a,b)=>canonical(a)===canonical(b)
+  const other=a=>a.from===me()?a.to:a.from
+  const find=id=>[...quotes.values()].find(q=>q.action.id===id)
+  const remaining=q=>Math.min(q.until-performance.now(),q.action.issuedAt+life-Date.now())
+  let expiry
+  Object.assign(s,{deals:[],sendDeal,answerDeal,dealRemaining(id) {
+    const q=find(id)
+    return q && !q.accepted ? Math.max(0,Math.ceil(remaining(q)/1000)) : 0
+  }})
+
+  function available(signing=false) {
+    check(!s.local && open() && s.ready && s.connected && !s.connectionLost,'Connect all players before trading.')
+    connected()
+    check(!s.paused,'Resume play before trading.')
+    check(!blocked() && !s.exitVotes.some(Boolean) && (signing || !s.busy),'Wait for the pending move or exit vote.')
+  }
+  function checkTerms(a,preview=false) {
+    if (!preview) check(['roll','buy','end'].includes(game().phase),
+      'Wait for the opening rolls, auction or pending offer to finish before accepting.')
+    validateDeal(game(),a,preview)
+    check(a.parent===parent(),'This trade belongs to a different move.')
+    const age=Date.now()-a.issuedAt
+    check(age>=-5000 && age<life,'This quote expired. Ask for a fresh offer.')
+  }
+  function rate(i,kind) {
+    const key=i+':'+kind, now=performance.now()
+    const recent=(rates.get(key)||[]).filter(t=>t>now-4000)
+    check(recent.length<8,'Please wait before sending another trade.')
+    rates.set(key,[...recent,now])
+  }
+  function lots(a) {
+    const ids=[...a.give,...a.take,...[...a.giveShares??[],...a.takeShares??[]].map(l=>l.id)]
+    return canonical(ids.map(id=>game().tiles[id]))
+  }
+  function publish() {
+    clearTimeout(expiry)
+    const all=[...quotes.values()]
+    s.deals=all.filter(q=>!q.accepted).map(q=>copy(q.action))
+    if (all.length) {
+      expiry=setTimeout(prune,Math.max(1,Math.ceil(Math.min(...all.map(remaining)))))
+      expiry.unref?.()
+    }
+    emit('deals')
+  }
+  function prune() {
+    for (const [i,q] of quotes) if (remaining(q)<=0) quotes.delete(i)
+    publish()
+  }
+  function clear() {
+    ready.clear()
+    if (quotes.size) { quotes.clear(); publish() }
+  }
+  function commit() {
+    ready.clear()
+    if (!open()) return clear()
+    const before=quotes.size
+    for (const [i,q] of quotes) {
+      // Never carry a Yes to another move. A still unanswered quote may
+      // survive a roll only if the identical assets and funds remain valid.
+      try {
+        if (!q.accepted && remaining(q)>0 && lots(q.action)===q.lots) {
+          checkTerms(current(q),true)
+          continue
+        }
+      } catch { /* A player went out, or can no longer afford this offer. */ }
+      quotes.delete(i)
+    }
+    if (before!==quotes.size) publish()
+  }
+  function store(i,a) {
+    const now=performance.now()
+    for (const [id,until] of seen) if (until<=now) seen.delete(id)
+    check(!seen.has(a.id),'Quote already received.')
+    seen.set(a.id,now+life+5000)
+    quotes.set(i,{action:a,lots:lots(a),until:now+life,accepted:false})
+    publish()
+  }
+  function sendDeal(input) {
+    available()
+    check(input?.type==='trade' && !['from','parent','id','issuedAt'].some(k=>Object.hasOwn(input,k)),
+      'Send a trade from your own seat.')
+    const a={...copy(input),type:'settleTrade',from:me(),id:random(),issuedAt:Date.now(),parent:parent()}
+    checkTerms(a,true)
+    rate(me(),'quote')
+    const old=quotes.get(a.to)
+    if (old && remaining(old)>0) {
+      check(!old.accepted && old.action.to===me(),'One pending offer per pair. Cancel your existing offer first.')
+      answerDeal(old.action.id,false)
+    }
+    direct(a.to,{type:'deal-offer',action:a})
+    store(a.to,a)
+    s.chatActivity?.(me())
+    return a.id
+  }
+  function answerDeal(id,yes) {
+    available()
+    const q=find(id)
+    check(q && !q.accepted && remaining(q)>0,'This offer expired or was withdrawn.')
+    const a=current(q), i=other(a)
+    check(typeof yes==='boolean','Choose Yes or No.')
+    if (!yes) {
+      direct(i,{type:'deal-cancel',id})
+      quotes.delete(i)
+      publish()
+      return
+    }
+    check(a.to===me(),'Only the recipient can accept an offer.')
+    checkTerms(a)
+    direct(i,{type:'deal-yes',action:a})
+    q.accepted=true
+    publish()
+    if (game().actor!==i) authorize(a)
+  }
+  function authorize(a) {
+    const actor=game().actor
+    if (actor===me()) approve(me(),a)
+    else direct(actor,{type:'deal-ready',action:a})
+  }
+  function both(a) {
+    return [a.from,a.to].every(i=>ready.has(i) && same(ready.get(i),a))
+  }
+  function approve(i,a) {
+    ready.set(i,a)
+    if (!both(a)) return
+    // Never await the signatures in the inbound message queue. play()
+    // reserves this sequence synchronously before yielding to the network.
+    void s.play(a).catch(fail)
+  }
+  function checkConsent(a) {
+    available(true)
+    checkTerms(a)
+    if (a.from===me() || a.to===me()) {
+      const q=quotes.get(other(a))
+      check(q?.accepted && remaining(q)>0 && same(current(q),a),'This trade requires your exact consent.')
+    }
+    if (game().actor===me()) check(both(a),'Both players must approve this trade.')
+  }
+  function receive(i,m) {
+    if (!['deal-offer','deal-cancel','deal-yes','deal-ready'].includes(m.type)) return false
+    // A delayed or invalid side message cannot replace a signed move or
+    // interrupt an otherwise valid game. Identity comes only from the link.
+    try {
+      const q=quotes.get(i)
+      if (m.type==='deal-cancel') {
+        if (q && !q.accepted && q.action.id===m.id) { quotes.delete(i); publish() }
+        return true
+      }
+      available()
+      const a=m.action
+      rate(i,m.type)
+      checkTerms(a,m.type==='deal-offer')
+      if (m.type==='deal-offer') {
+        if (a.from!==i || a.to!==me() || seen.has(a.id)) return true
+        // If two fresh quotes cross, keep the same winner on both peers.
+        if (q && remaining(q)>0 && (q.accepted || q.action.from===i || q.action.id<a.id)) return true
+        store(i,copy(a))
+        s.chatActivity?.(i)
+      } else if (m.type==='deal-yes') {
+        if (a.to!==i || a.from!==me() || !q || q.accepted || remaining(q)<=0 || !same(current(q),a)) return true
+        q.accepted=true
+        publish()
+        if (game().actor===me()) approve(i,a)
+        authorize(a)
+      } else if (game().actor===me() && (i===a.from || i===a.to)) {
+        if (me()===a.from || me()===a.to) {
+          if (!q?.accepted || remaining(q)<=0 || !same(current(q),a)) return true
+        }
+        approve(i,a)
+      }
+    } catch { /* Expired, busy, forged or no longer affordable. */ }
+    return true
+  }
+  return {clear,commit,receive,checkConsent}
+}
+
 // Peer and mesh timers are local UI state. Only the subsequent legal
 // action enters the transcript. A pause never stops a ledger deadline.
 export function tableControls(s,{emit,send,direct,connected,state,closed,blocked,fail}) {
@@ -408,11 +594,15 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
   Object.assign(s,{paused:false, pauseVotes:[], messages:[],
     bidPending:false,raise,auctionRemaining,closeAuction,
     idleRemaining,expireTurn,offerRemaining,expireOffer,requestPause,declinePause,resume,chat,chatActivity})
+  const deals=privateDeals(s,{emit,direct,connected,state,blocked,open:sidebandOpen,fail})
   function commit() {
     clearPause()
     s.pauseVotes=s.state.players.map(()=>false)
-    resetIdle(false)
+    // A package between two other seats is not activity by the turn owner.
+    const a=state().action
+    if (a?.type!=='settleTrade' || a.from===s.state.actor || a.to===s.state.actor) resetIdle(false)
     clearBid()
+    deals.commit()
     // Unsigned messages never start a clock. A new bid gets seven seconds
     // only once every signature has been checked against the new state.
     if (!inAuction()) auctionUntil=0
@@ -474,6 +664,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       intent.price===action.price,'A bid requires the bidder’s consent at this price')
   }
   async function checkProposal(action) {
+    if (action.type==='settleTrade') deals.checkConsent(action)
     if (action.type==='raise' && action.bidder===me()) checkBid(action)
     // Honest peers can complete a signature exchange a little later than
     // the auctioneer. Wait out that difference before co-signing a close.
@@ -487,6 +678,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (sidebandOpen() && seat===state().data.state.actor) resetIdle()
   }
   function checkAction(action) {
+    if (action.type==='settleTrade') deals.checkConsent(action)
     if (action.type==='raise') checkBid(action)
     if (action.type==='closeAuction')
       check(Object.keys(action).length===1 && !intent && inAuction() && auctionRemaining()===0,'The auction is still open')
@@ -495,6 +687,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     if (!local && s.pauseVotes[me()]) sendPause('decline')
   }
   function receive(i,m) {
+    if (deals.receive(i,m)) return true
     if (m.type==='bid-intent') {
       // i comes from the authenticated data channel, never the payload.
       // Do not await an acknowledgement inside the inbound packet queue.
@@ -560,6 +753,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
         offerFrozen=Math.max(0,offerUntil-now)
         auctionFrozen=Math.max(0,auctionUntil-now)
         s.paused=true
+        deals.clear()
       }
     } else clearPause()
     emit('clock')
@@ -634,7 +828,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     return true
   }
 
-  return {commit,checkAction,checkProposal,receive,clearPause,clearBid}
+  return {commit,checkAction,checkProposal,receive,clearPause,clearBid,clearDeals:deals.clear}
 }
 
 function makeSession(options,callbacks,local,recovery=false) {
@@ -911,6 +1105,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   }
   function disconnected(reason) {
     clocks.clearBid()
+    clocks.clearDeals()
     clearInterval(heartbeat)
     s.social?.stop()
     s.connected=false
@@ -1318,6 +1513,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     s.room=room
     if(['disputed','cancelled','settled'].includes(room.status)){
       clocks.clearPause()
+      clocks.clearDeals()
       s.social?.stop()
     }
     s.accepted=s.names.map((_,i)=>mask(room.joined,i))
@@ -1376,6 +1572,7 @@ function makeSession(options,callbacks,local,recovery=false) {
   }
   function openDispute(i,newer=false) {
     clocks.clearPause()
+    clocks.clearDeals()
     work?.stop('Only a completed game earns CPL')
     if (s.deadline && Date.now()>=s.deadline) throw new Error('The response window has ended')
     if (!s.deadline || newer) s.deadline=Date.now()+TIMEOUT

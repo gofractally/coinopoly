@@ -434,7 +434,7 @@ export function legalActions(s) {
   return out
 }
 
-function validateAction(s, action) {
+function validateAction(s, action, previewDeal = false) {
   requireRule(action && typeof action === 'object' && !Array.isArray(action), 'Expected a game action.')
   if (action.type === 'raise') {
     requireRule(Object.keys(action).length === 3 && Object.hasOwn(action,'bidder') && Object.hasOwn(action,'price') &&
@@ -446,8 +446,14 @@ function validateAction(s, action) {
       ['roll','buy','end'].includes(s.phase) && s.managed < MANAGEMENT_LIMIT, 'Trade is unavailable.')
     return
   }
-  if (action.type === 'trade' || action.type === 'counter') {
+  if (['trade','counter','settleTrade'].includes(action.type)) {
+    const direct = action.type === 'settleTrade'
     const keys = ['type','to','give','take','giveCash','takeCash']
+    if (direct) {
+      keys.push('from','id','parent','issuedAt')
+      requireRule([action.id,action.parent].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)) &&
+        Number.isSafeInteger(action.issuedAt) && action.issuedAt > 0, 'Invalid private quote.')
+    }
     for (const key of ['giveShares','takeShares']) if (Object.hasOwn(action,key)) {
       requireRule(Array.isArray(action[key]), 'Expected share lots.')
       keys.push(key)
@@ -455,13 +461,16 @@ function validateAction(s, action) {
     requireRule(Object.keys(action).length === keys.length && keys.every(k => Object.hasOwn(action,k)),
       'Unexpected trade fields.')
     const {to, give, take, giveCash, takeCash} = action
-    requireRule(packageDeals(s) && (s.managed < MANAGEMENT_LIMIT || s.offer?.type === 'request') && (action.type === 'counter' ?
-      s.phase === 'offer' && to === s.offer.from : ['roll','buy','end'].includes(s.phase)),
+    const from = direct ? action.from : s.actor
+    requireRule(Number.isInteger(from) && s.players[from] && !s.players[from].out, 'Choose an active player.')
+    requireRule(packageDeals(s) && (direct || s.managed < MANAGEMENT_LIMIT || s.offer?.type === 'request') && (action.type === 'counter' ?
+      s.phase === 'offer' && to === s.offer.from : ['roll','buy','end'].includes(s.phase) ||
+        (direct && previewDeal && ['order','auction','offer'].includes(s.phase))),
       'Trade is unavailable.')
-    requireRule(Number.isInteger(to) && to !== s.actor && s.players[to] && !s.players[to].out,
+    requireRule(Number.isInteger(to) && to !== from && s.players[to] && !s.players[to].out,
       'Choose another active player.')
     const seen = new Set()
-    for (const [owner, ids, cash, lots] of [[s.actor,give,giveCash,action.giveShares ?? []],
+    for (const [owner, ids, cash, lots] of [[from,give,giveCash,action.giveShares ?? []],
       [to,take,takeCash,action.takeShares ?? []]]) {
       requireRule(Array.isArray(ids) && ids.length <= BOARD.length && Number.isSafeInteger(cash) &&
         cash >= 0 && cash <= s.players[owner].balance && lots.length <= BOARD.length && (cash > 0 || ids.length > 0 || lots.length > 0),
@@ -653,6 +662,25 @@ function transfer(s,id,seller,buyer,shares=100) {
     t.shares[buyer] += shares
     if (!t.shares[t.owner]) t.owner=t.shares.indexOf(Math.max(...t.shares))
   } else t.owner=buyer
+}
+
+// The RTC exchange and the ordinary turn-based offer use the same accounting.
+// Quote validation is pure. Time and the local consent ledger belong only to
+// live play, so historical signed games replay independently of the clock.
+export function validateDeal(s, action, preview = false) {
+  requireRule(action?.type === 'settleTrade','Expected an agreed trade.')
+  validateAction(s,action,preview)
+}
+
+function exchangePackage(s,o) {
+  const {from,to,give,take,giveCash,takeCash,giveShares=[],takeShares=[]} = o
+  s.players[to].balance += giveCash - takeCash
+  s.players[from].balance -= giveCash - takeCash
+  for (const id of give) transfer(s,id,from,to)
+  for (const id of take) transfer(s,id,to,from)
+  for (const lot of giveShares) transfer(s,lot.id,from,to,lot.shares)
+  for (const lot of takeShares) transfer(s,lot.id,to,from,lot.shares)
+  note(s,s.players[to].name + ' accepted the trade with ' + s.players[from].name + '.')
 }
 
 function trade(s,id,seller,buyer,shares,price) {
@@ -1060,18 +1088,16 @@ export function applyAction(state, action, logBoard = BOARD) {
       note(s, player.name + (action.type === 'buyShares' ? ' requested ' : ' offered ') +
         (action.shares ? action.shares + '% of ' : '') + logName(s,id) + ' for ' + action.price + '.')
       break
+    case 'settleTrade':
+      // The consenting pair may both be off-turn. Do not spend another
+      // player's management allowance, interrupt the phase, or switch seats.
+      exchangePackage(s,action)
+      break
     case 'accept':
     case 'decline': {
       const o = s.offer
       if (action.type === 'accept' && o.give) {
-        const delta = o.giveCash - o.takeCash
-        player.balance += delta
-        players[o.from].balance -= delta
-        for (const asset of o.give) transfer(s,asset,o.from,actor)
-        for (const asset of o.take) transfer(s,asset,actor,o.from)
-        for (const lot of o.giveShares) transfer(s,lot.id,o.from,actor,lot.shares)
-        for (const lot of o.takeShares) transfer(s,lot.id,actor,o.from,lot.shares)
-        note(s,player.name + ' accepted the trade with ' + players[o.from].name + '.')
+        exchangePackage(s,o)
       } else if (action.type === 'accept') {
         const buying = o.type === 'buyShares'
         trade(s,o.id,buying ? actor : o.from,buying ? o.from : actor,o.shares || 100,o.price)

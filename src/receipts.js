@@ -252,6 +252,7 @@ export async function advance(current, input, reveals=[]) {
   check(!p.final && p.sequence<0xffffffff,'Final state already reached')
   check(input && typeof input==='object' && !Array.isArray(input) && typeof input.type==='string', 'Invalid action')
   const action = structuredClone(input)
+  if (action.type==='settleTrade') check(action.parent===p.hash,'Stale trade approval')
   const final = action.type==='exit'
   let next = {...data}
   if (action.type==='roll') {

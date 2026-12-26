@@ -1,0 +1,35 @@
+/* Quotes sit by the composer. Never clip one leg of an offer next to a Yes button. */
+.quote-tray:empty {display:none}
+.quote-tray {flex:none; max-height:56%; overflow:auto; scrollbar-width:thin}
+.quote-tray.full {max-height:none}
+.chat-quote {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 9px; padding:4px 7px; border-radius:9px; background:#302749; box-shadow:inset 2px 0 #b79aff; color:#ebe5ff; font-size:13px; line-height:1.35; overflow-wrap:anywhere}
+.chat-quote + .chat-quote {margin-top:4px}
+.chat-quote>span {flex:1 1 200px}
+.chat-quote strong {color:#c5acff; margin-right:4px}
+.chat-quote .money {display:inline-flex; align-items:baseline; gap:3px; font-size:inherit; letter-spacing:0; white-space:nowrap}
+.chat-quote>div {display:flex; gap:5px; align-items:center; margin-left:auto}
+.chat-quote time {font-size:12px; color:#ffdc9a; font-variant-numeric:tabular-nums}
+.chat-quote button, #deskChat .chat-side [data-do=commands] {min-height:26px; padding:3px 9px; border-radius:7px; font-size:12px; color:#eae4ff; background:#17152d; border:1px solid #524469}
+.chat-quote [data-do=deal-yes] {background:#61f2d9; color:#101632; border-color:transparent}
+.chat-quote [data-do=deal-no] {color:#ffb4c0}
+.chat-quote button:hover:not(:disabled), #deskChat .chat-side [data-do=commands]:hover {border-color:#ac99ff}
+#deskChat:has(.conversation) .chat-side {padding-top:5px}
+#deskChat .chat-side [data-do=commands] {background:none; color:#c1b5ef; border:0}
+#deskChat .chat-side [data-do=commands]:hover {background:#332d4d}
+#deskChat .chat-side kbd {display:inline-grid; place-items:center; min-width:17px; height:17px; border-radius:4px; border:1px solid #746892; margin-right:5px}
+.command-list {margin:0}
+.command-list dt {font:600 14px/1.4 monospace; color:#70efdb; margin-top:12px; overflow-wrap:anywhere}
+.command-list dd {font-size:13px; line-height:1.45; margin:4px 0 0; color:#d4cfe9}
+.modal-body .quote-tray:not(.full) {max-height:24dvh}
+#feed .my-portfolio {margin-bottom:3px}
+#feed.chats:has(.my-portfolio) {min-height:245px}
+#feed .quote-tray {margin:0 7px; max-height:44%}
+.conversation .quote-tray:not(:empty) {margin-bottom:4px}
+.chat-quote .deal-terms {unicode-bidi:isolate}
+#deskChat .chat-side {min-width:0}
+.chat-quote time {min-width:24px;text-align:end}
+@media (max-width:940px) {
+  .chat-quote button {min-height:32px}
+  .modal-body:has(.chat-quote) #chat-log {max-height:clamp(84px,calc(100dvh - 565px),34dvh)}
+  #chat-log {max-height:clamp(135px,calc(100dvh - 460px),46dvh)}
+}
