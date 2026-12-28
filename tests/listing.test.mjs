@@ -9,12 +9,15 @@ const listing = "appstore/";
 const screenshots = listing + "screenshots/";
 
 test("lock selects the SDK for this entry", () => {
-  const project = data("pside.json");
-  const lock = data("pside.lock");
-  assert.equal(lock.format, 1);
-  assert.equal(lock.profile, project.cargo ? "pside-cargo" : project.rust ? "pside-rust" : project.cpp ? "pside-cpp" : "pside-web");
-  assert.equal(lock.algorithm, "sha256-file-list-v1");
-  assert.match(lock.sdk, /^[a-f0-9]{64}$/);
+  const project = bytes("app.toml").toString("utf8");
+  const sdk = data("pside.lock");
+  assert.match(project, /^account = "oply"$/m);
+  assert.match(project, /^\[service\]$/m);
+  assert.match(project, /^\[pages\]\s+entry = "ui\/main.tsx"$/m);
+  assert.equal(sdk.format, 2);
+  assert.equal(sdk.profile, "pside-cargo");
+  assert.match(sdk.handle, /^b[a-z2-7]{58}$/);
+  assert.match(sdk.sdk, /^[a-f0-9]{64}$/);
 });
 
 test("store text stays within budget", () => {

@@ -4,7 +4,7 @@ A free 3D property game for 1–4 players on Psibase. Buy blockchains, collect r
 
 ## Run this checkout’s tests
 
-In a version of PsiDE with the **Tests** view, choose **Open from GitHub** and enter **gofractally/coinopoly**. On Mac, choose **Clone with Git**. From the editor, open **Tests**, select this checkout under **Workspace** and choose **Run all**. Choose **Discover** to run an individual suite or case. PsiDE reads [the test manifest](tests/pside.json) and the tests from this checkout. No example bundle or deployment is required.
+Open the `gofractally/coinopoly` checkout in PsiDE and choose **Tests** → **Run all**. From the same folder, run `psidk test .` or list cases with `psidk test . --list`. Both runners use [tests/suite.json](tests/suite.json) and the sources in this checkout. No deployment is required.
 
 The suite runs 273 cases from 49 files, including trading, protocol replay, incremental saves and AI. The worker mining and full Chrome storage reload checks still use their separate runners.
 
@@ -12,7 +12,7 @@ To check the real IndexedDB implementation, run `node tests/solo-storage-browser
 
 ## Build with PsiDE
 
-The repository root is a complete PsiDE project. Open the folder containing `pside.json` in PsiDE or use its GitHub importer with `gofractally/coinopoly`. Choose the matching SDK for this branch and build the project. The game, services, icons, sound code, interface definitions, tests and play rules live here. No parent Psibase source checkout, signing keys or external AI service is needed to build.
+The repository root is a complete PsiDE project. Open the folder containing `app.toml` in PsiDE or use its GitHub importer with `gofractally/coinopoly`. Choose the matching SDK for this branch and build the project. The game, services, icons, sound code, interface definitions, tests and play rules live here. No parent Psibase source checkout, signing keys or external AI service is needed to build.
 
 For a command-line build, use a prepared service-v1 PsiDE SDK with its matching clpsi, Python 3.9+ and Node.js 22.13+. Set `PSIDE_SDK` to the extracted SDK folder. Check `pside.lock` in your checkout against the SDK’s `sdk/cargo.lock`. The SDK supplies the Cargo workspace used by the Rust components. Always build through PsiDE.
 

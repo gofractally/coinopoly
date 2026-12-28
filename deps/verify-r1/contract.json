@@ -204,6 +204,25 @@
           }
         },
         "attributes": []
+      },
+      {
+        "name": "@7",
+        "type": {
+          "value": {
+            "Custom": {
+              "type": {
+                "value": {
+                  "Int": {
+                    "bits": 1,
+                    "isSigned": false
+                  }
+                }
+              },
+              "id": "bool"
+            }
+          }
+        },
+        "attributes": []
       }
     ],
     "ir_version": 1
@@ -217,10 +236,16 @@
           }
         }
       },
-      "result": null
+      "result": {
+        "value": {
+          "Type": {
+            "type": "@7"
+          }
+        }
+      }
     }
   },
   "history": {},
   "merkle": {},
-  "database": null
+  "database": {}
 }

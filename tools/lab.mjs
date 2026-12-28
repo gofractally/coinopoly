@@ -49,13 +49,27 @@ export function setupTestToken(submit) {
   ])
 }
 
+// Deployment filenames and account suffixes are different. Use the same
+// manifest as the node and read only direct children of the service directory.
+export async function readServices(release) {
+  const { account, code } = JSON.parse(await readFile(resolve(release, 'psibase.json'), 'utf8'))
+  if (account !== 'oply' || !code || Object.keys(code).length !== 2)
+    throw Error('Expected the Coinopoly service and query')
+  const modules = {}
+  for (const [file, suffix] of Object.entries(code)) {
+    if (!/^server\/[a-z][a-z0-9-]*\.wasm$/.test(file) ||
+        !['', '+1'].includes(suffix) || Object.hasOwn(modules, account + suffix))
+      throw Error('Invalid Coinopoly service mapping')
+    modules[account + suffix] = await readFile(resolve(release, file))
+  }
+  return modules
+}
+
 export async function createSandbox(sdk, release) {
   const { createLab } = await sdkImport(sdk, 'live.mjs')
   const read = (path) => readFile(resolve(release, path))
   const plugin = await read('client/client-plugin.wasm')
-  const modules = {}
-  for (const n of ['oply', 'oply+1'])
-    modules[n] = await read('server/' + n + '.wasm')
+  const modules = await readServices(release)
   let session = 0,
     current,
     serial = Promise.resolve(),

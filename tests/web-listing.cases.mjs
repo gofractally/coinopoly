@@ -2,7 +2,7 @@
 // text and binary assets from the project snapshot before building the tests.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import project from '../pside.json?raw'
+import project from '../app.toml?raw'
 import lock from '../pside.lock?raw'
 import profile from '../appstore/profile.json?raw'
 import listing from '../appstore/listing.md?raw'
@@ -21,11 +21,14 @@ import {mark} from '../src/mark.js'
 
 const bytes = text => new TextEncoder().encode(text)
 test("lock selects the SDK for this entry", () => {
-  const app = JSON.parse(project), sdk = JSON.parse(lock)
-  assert.equal(sdk.format, 1)
-  assert.equal(sdk.profile, app.cargo ? "pside-cargo" : app.rust ? "pside-rust" : app.cpp ? "pside-cpp" : "pside-web")
-  assert.equal(sdk.algorithm, "sha256-file-list-v1")
-  assert.match(sdk.sdk, /^[a-f0-9]{64}$/)
+  const sdk = JSON.parse(lock);
+  assert.match(project, /^account = "oply"$/m);
+  assert.match(project, /^\[service\]$/m);
+  assert.match(project, /^\[pages\]\s+entry = "ui\/main.tsx"$/m);
+  assert.equal(sdk.format, 2);
+  assert.equal(sdk.profile, "pside-cargo");
+  assert.match(sdk.handle, /^b[a-z2-7]{58}$/);
+  assert.match(sdk.sdk, /^[a-f0-9]{64}$/);
 })
 test("store text stays within budget", () => {
   assert.ok(bytes(profile).length <= 16384)

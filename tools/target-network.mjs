@@ -84,15 +84,12 @@ pin(
   /pub\s+const\s+ALLOWED_NETWORK\s*:\s*\&str\s*=\s*PSIDE_FIXTURE\s*;/g,
   'pub const ALLOWED_NETWORK: &str = "' + chain + '";',
 )
-const account = JSON.parse(text('psibase.json'))
-account.dependencies.tokens.reason =
-  'Deliver verified winnings to Coinopoly inboxes, block @ex and review optional Wallet transfers.'
-account.dependencies.home.reason =
-  'Use the selected account and chain identity for each transaction.'
+pin('app.toml', /^"home" = "Use the selected test identity and Wallet\."$/gm,
+  '"home" = "Use the selected account and chain identity for each transaction."')
 const provider =
   '480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a'
 if (native) {
-  const contract = files.get('deps/pwp/contract.json')
+  const contract = files.get('tools/optional/pwp/contract.json')
   const id = 'ee6bcf21078799fd2367b3ed10c96de010244db0887655ddcbc1231d2a0e386a'
   if (
     !contract ||
@@ -110,25 +107,16 @@ if (native) {
     /pub\s+const\s+NATIVE_POWER\s*:\s*bool\s*=\s*false\s*;/g,
     'pub const NATIVE_POWER: bool = true;',
   )
-  const manifest = JSON.parse(text('pside.json'))
-  for (const component of manifest.components)
-    if (['service', 'query'].includes(component.role))
-      component.dependencies.push('pwp')
-  json('pside.json', manifest)
+  files.set('deps/pwp/contract.json', contract)
+  pin('app.toml', /^\[dependencies\]$/gm,
+    '[dependencies]\n"pwp" = "Verify each PoWeR Play roll and credit its native weight immediately to the authenticated miner."')
   const lock = JSON.parse(text('dependencies.lock'))
   lock.interfaces.pwp = {
     sha256: id,
     methods: ['awardWork', 'proveWork', 'workAt', 'workRound'],
   }
   json('dependencies.lock', lock)
-  account.dependencies.pwp = {
-    reason:
-      'Verify each PoWeR Play roll and credit its native weight immediately to the authenticated miner.',
-  }
-  account.dependencies.tokens.reason =
-    'Deliver verified winnings to Coinopoly inboxes, block @ex and review optional Wallet transfers.'
 }
-json('psibase.json', account)
 json('network-target.json', {
   chainId: chain,
   service: 'oply',

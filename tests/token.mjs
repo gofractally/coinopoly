@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { fixture, sdkImport } from '../tools/lab.mjs'
+import { fixture, readServices, sdkImport } from '../tools/lab.mjs'
 import { newSeat, signProof, random, termsId } from '../src/receipts.js'
 import { duel, rollerOnly, weakPeer } from './cpl-vectors.mjs'
 import { basic } from './oply-full.mjs'
@@ -26,11 +26,8 @@ assert(
 )
 const { createRuntime } = await sdkImport(sdk, 'chain-runtime.mjs')
 const run = await createRuntime()
-const modules = await Promise.all(
-  ['oply', 'oply+1'].map((n) =>
-    readFile(join(release, 'server/' + n + '.wasm')),
-  ),
-)
+const services = await readServices(release)
+const modules = [services.oply, services['oply+1']]
 run.stageServices(modules, 'oply')
 let now = duel.now
 const send = (body) => run('chain_live', JSON.stringify({ now, ...body }))

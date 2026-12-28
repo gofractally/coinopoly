@@ -1,4 +1,4 @@
-// Original suites run offline. The browser adapter is selected in tests/pside.json.
+// Original suites run offline. The browser adapter is selected in tests/suite.json.
 // Initialize the dynamically imported save module before the top-level test run.
 import "../src/solo-save.js";
 import "./activity.test.mjs";

@@ -18,7 +18,7 @@ async function compile(entry) {
     .replace('/ui/main.tsx','/'+entry)
     .replace('</head>','<meta name="pside-offline" content="local"></head>')
   inputs.set('index.html',Buffer.from(template))
-  inputs.set('pside.json',Buffer.from(JSON.stringify({name:'Coinopoly',entry})))
+  inputs.set('app.toml',Buffer.from('account = "oply"\n[pages]\nentry = '+JSON.stringify(entry)+'\n'))
   inputs.set('release/psibase.json',Buffer.from('{"account":"oply"}'))
   return (await build(inputs)).files
 }

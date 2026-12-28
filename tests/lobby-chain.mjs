@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { sdkImport, fixture } from '../tools/lab.mjs'
+import { sdkImport, fixture, readServices } from '../tools/lab.mjs'
 
 const [sdk, release] = process.argv.slice(2)
 assert(sdk && release, 'Pass a local PsiDE SDK and a Coinopoly test build')
@@ -13,10 +13,7 @@ const { loadSchema, compileQuery, readAnswer } = await sdkImport(sdk, 'sdk/pql/p
 const read = path => readFile(join(release, path))
 const schema = loadSchema(await read('client-plugin/api/schema.bin'))
 const query = compileQuery(schema, await read('source/ui/queries/lobby.graphql').then(b => b.toString()))
-const services = {
-  oply: await read('server/oply.wasm'),
-  'oply+1': await read('server/oply+1.wasm'),
-}
+const services = await readServices(release)
 const messages = []
 const clock = Date.now
 let now = Math.floor(clock()/1000)

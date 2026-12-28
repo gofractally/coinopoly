@@ -1306,7 +1306,10 @@ pub mod service {
             service: verify_r1::SERVICE,
             rawData: [DER.to_vec(), decode(key, 33)].concat(),
         };
-        verify_r1::Wrapper::call().verifySys(digest, claim, decode(sig, 64));
+        check(
+            verify_r1::Wrapper::call().verifySys(digest, claim, decode(sig, 64)),
+            "The verifier did not accept the settlement signature",
+        );
     }
 
     // Largest remainder in indivisible token units. All nonnegative, at most

@@ -40,10 +40,7 @@ export async function buildPwa(sdk, project) {
     return Buffer.from(value)
   }
   const inputs = new Map([...project].filter(([key]) => key.startsWith('src/')))
-  inputs.set(
-    'pside.json',
-    Buffer.from(JSON.stringify({ name: 'Coinopoly', entry: 'src/main.js' })),
-  )
+  inputs.set('app.toml', Buffer.from('account = "oply"\n[pages]\nentry = "src/main.js"\n'))
   inputs.set('release/psibase.json', Buffer.from('{"account":"oply"}'))
   const template = get('ui/index.html')
     .toString()
