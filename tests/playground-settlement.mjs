@@ -38,7 +38,9 @@ assert.equal(network,expected)
 const state=await inspect()
 assert.equal(state.network,network)
 assert.equal(state.sandbox,false)
-const suffix=Array.from(randomBytes(7),n=>String.fromCharCode(97+n%26)).join('')
+// newAccount accepts an AccountNumber. Keep the generated spelling short
+// enough to round-trip without a separate full-name registration.
+const suffix=Array.from(randomBytes(4),n=>String.fromCharCode(97+n%26)).join('')
 const users=['aa','bb'].map(p=>p+suffix)
 const [alice,bob]=users
 const trace = doc=>{
