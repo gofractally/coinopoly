@@ -26,11 +26,13 @@ try {
   await page.goto('http://localhost/')
   await page.evaluate(async()=>{
     const {publicLobby}=await import('./public-lobby.js')
+    const {bindNetwork}=await import('./network.js')
+    bindNetwork('1'.repeat(64)) // shared in-memory chain for both test accounts
     const seen=[]
     const cash={id:1,symbol:'PSI',label:'psi',issuer:'tokens',precision:4,eligible:true,balance:null}
     const other={...cash,id:3,symbol:'PLAY',label:'game.play',issuer:'game',precision:2}
     let active='alice',hall,listener,visible=true,row
-    const snapshot=()=>({games:[],messages:[],stakes:visible && row?[row]:[],myStakes:[]})
+    const snapshot=()=>({games:[],stakes:visible && row?[row]:[],myStakes:[]})
     const wallet=window.cryptopolyEscrow={
       tokens:async()=>[other,cash],
       token:async id=>({1:cash,3:other})[id],

@@ -4,7 +4,7 @@ Game credits, properties, nodes and shares have no value outside the game. This 
 
 ## Wallet choices
 
-Practice is unlimited. All tokens on this disposable test ledger have no cash value. Closing or resetting the ledger erases its balances, scores and games. Wallet games require explicit payments and are unranked. Check the account, token ID, issuer and amount at each approval. Balance access can expose wallet balances, pending transfers and token acceptance preferences. An approved payment can complete after you disconnect.
+Practice is unlimited. Only the disposable PsiDE sandbox simulates Wallet balances. On other networks a payment can transfer real assets. Use valueless test tokens only. Wallet games require explicit payments and are unranked. Check the account, token ID, issuer and amount at each approval. Balance access can expose wallet balances, pending transfers and token acceptance preferences. An approved payment can complete after you disconnect.
 
 ## OPLY play rules · Version 2
 
@@ -50,11 +50,13 @@ The illustrations and character replies are fictional. Built-in and tournament o
 
 ## Public game lobby
 
-Posting, listing and removing a listing are public transactions. Your account and message or listing appear on the chain. Listings expire after one hour. Hosts can remove them earlier. The feed shows up to 64 recent messages. Older records remain in chain history. Do not post private details. A room link lets someone ask you for an invitation. Review the players and terms before joining.
+The lobby uses Coinopoly’s public room in Chat. Opening the lobby only reads messages. Posting publishes your account, the app you used and your message on the chain. Both apps show the same conversation. The feed shows up to 64 recent messages. Older records remain in chain history. Do not post private details.
+
+Listing a game and removing a listing are also public transactions. Listings expire after one hour. Hosts can remove them earlier. A room link lets someone ask you for an invitation. Review the players and terms before joining.
 
 ## Private tables
 
-A direct connection can reveal network details to other players. Voice chat requires microphone access. Chat and voice stay out of the signed game record. The test ledger exposes account IDs, stakes and settlement details. Keep invitation codes and backups private.
+Table messages and voice travel between players over WebRTC. They stay out of the public lobby and the signed game record. Each signed-in player signs their text with a Coinopoly-specific Vault key. Verification uses the public signing key from Contacts. If a player submits a signed message as evidence, the message and proof enter the chain’s transaction history. A direct connection can reveal network details to other players. Voice chat requires microphone access. The ledger exposes account IDs, stakes and settlement details. Keep invitation codes and backups private.
 
 ## Closing a wallet game
 
@@ -65,7 +67,7 @@ At the scheduled finish, the bank buys back holdings. **An early exit counts onl
 - **Dispute.** Confirm the displayed claim or submit a newer checkpoint signed by all seats. Submitting counts as your own confirmation. Every newer checkpoint clears previous confirmations and starts another five minutes. **A seat that misses the current deadline is abandoned and forfeits its share.** A turn signature alone does not confirm a settlement. Anyone can finalize at the deadline.
 - **Payout.** Eligible players split the entire pot, including bank funds and forfeitures, in proportion to closing credit balances. If all eligible balances are zero, they split it equally. Each player claims their own allocation.
 
-Save the latest signed proof. A backup can help you settle on the same test ledger. It cannot restore a discarded ledger.
+Save the latest signed proof. A backup can help you settle on the same ledger. It cannot restore a discarded ledger.
 
 ## Chat safety
 

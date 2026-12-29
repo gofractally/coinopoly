@@ -1,10 +1,12 @@
 //! The browser sends a session roster and signed checkpoints, never secret keys.
 //! Only the active Home user may approve the one-time Wallet transfer.
 mod ai;
+mod rooms;
+mod statement;
 use oply_client_api::{self as api, live as view, ApiHandler};
 use oply_core::{
-    memo, seat_memo, session_id, ALLOWED_NETWORK, OPLY_INBOX, OPLY_LABEL, OPLY_UNITS, EX, NATIVE_POWER,
-    PSIDE_FIXTURE, WORK_BATCH,
+    memo, seat_memo, session_id, OPLY_INBOX, OPLY_LABEL, OPLY_UNITS, EX, NATIVE_POWER,
+    TEST_NETWORK, WORK_BATCH,
 };
 use psibase_client_plugin::{self as pcp, envelope, host, kind, live::Live, Error, Remote, Result};
 use psibase_client_plugin::names::kept;
@@ -95,7 +97,6 @@ psio_pql_macros::pql_query! {
     query = r#"query($account:String!) {
         lobby {
             games { host code seats remaining }
-            messages { id author text }
             stakes { id seats token ante accounts remaining status session confirmed claimed }
         }
         myStakes(account:$account) { id seats token ante accounts remaining status session confirmed claimed }
@@ -142,9 +143,6 @@ async fn lobby_page(bytes: &[u8]) -> Result<view::Lobby> {
         games: data.lobby.games.iter().map(|r| view::Game {
             host: kept::written(r.host), code: r.code.clone(), seats: r.seats, expiresIn: r.remaining,
         }).collect(),
-        messages: data.lobby.messages.iter().map(|r| view::Message {
-            from: kept::written(r.author), text: r.text.clone(), id: r.id.to_string(),
-        }).collect(),
         stakes: data.lobby.stakes.iter().map(|r| stake_view!(r)).collect(),
         myStakes: data.my_stakes.iter().map(|r| stake_view!(r)).collect(),
     }).await
@@ -159,10 +157,46 @@ async fn read_lobby() -> Result<view::Lobby> {
     Ok(lobby)
 }
 
+fn room_query(query: &[u8]) -> Result<bool> {
+    let root = view::Root::default();
+    let _ = psio::graphql::service::answer(&root, query, &Default::default());
+    if root.reads_room.get() && root.reads_games.get() {
+        return Err(Error::new("Subscribe to games and Chat separately"));
+    }
+    Ok(root.reads_room.get())
+}
+
 fn selection(query: &[u8], page: &view::Lobby) -> Vec<u8> {
-    psio::graphql::service::answer(
-        &view::Root(host::user(), page.clone()), query, &Default::default(),
-    )
+    let root = view::Root { user: host::user(), games: page.clone(), ..Default::default() };
+    psio::graphql::service::answer(&root, query, &Default::default())
+}
+
+async fn room_selection(query: &[u8], follow: bool) -> Result<Live> {
+    let user = host::user();
+    let chain = host::chain();
+    let mut feed = rooms::messages(api::SERVICE, "lobby");
+    while let Some(item) = feed.next().await {
+        let mut item = item?;
+        if host::user() != user || host::chain() != chain {
+            return Err(Error::new("Account or network changed"));
+        }
+        let page: rooms::Page = psio::from_pssz(&item.answer)
+            .map_err(|_| Error::new("Incompatible Chat room response"))?;
+        if page.closed {
+            return Err(Error::new("The Coinopoly lobby is closed"));
+        }
+        let root = view::Root {
+            user: user.clone(),
+            messages: page.messages.into_iter().map(|m| view::Message {
+                from: m.author, text: m.text, via: m.via, id: m.id.to_string(),
+            }).collect(),
+            ..Default::default()
+        };
+        item.answer = psio::graphql::service::answer(&root, query, &Default::default());
+        if !follow { return Ok(item); }
+        pcp::rt::next(to_pssz(&item))?;
+    }
+    Err(Error::new("Chat disconnected. Reopen the lobby to reconnect."))
 }
 
 psio_pql_macros::pql_query! {
@@ -207,6 +241,17 @@ async fn read_stake(id: String) -> Result<Option<view::Stake>> {
     kept::worded_now(|| data.stake.as_ref().map(|row| stake_view!(row))).await
 }
 
+// No report action is signed here. Chat and Civility own the confirmation flow.
+async fn draft_chat_report(me: &str, method: &str, data: Vec<u8>) -> Result<bool> {
+    let chain = active_chain()?;
+    let response = Remote::new("chat").timeout(0).call_raw(method, data).await?;
+    unchanged(me)?;
+    if chain != active_chain()? {
+        return Err(Error::new("Network changed"));
+    }
+    psio::from_pssz(&response).map_err(|_| Error::new("Invalid report response"))
+}
+
 fn own() -> Result<()> {
     if host::service() != api::SERVICE
         || host::origin() != api::SERVICE
@@ -216,18 +261,41 @@ fn own() -> Result<()> {
     }
     Ok(())
 }
+// Home binds the plugin instance to a chain. The zero network is reserved
+// for practice and cannot identify a transaction or a saved wallet session.
+fn active_chain() -> Result<String> {
+    let chain = host::chain();
+    if chain.len() != 64 || !chain.bytes().all(|b| b.is_ascii_hexdigit())
+        || chain.bytes().all(|b| b == b'0')
+    {
+        return Err(Error::new("Home has no active chain"));
+    }
+    Ok(chain.to_ascii_lowercase())
+}
 fn signed() -> Result<String> {
     own()?;
-    if !host::chain().eq_ignore_ascii_case(ALLOWED_NETWORK) {
-        return Err(Error::new(
-            "The selected Home network does not match this build",
-        ));
-    }
+    active_chain()?;
     let user = host::user();
     if user.is_empty() {
         return Err(Error::of(kind::NOT_SIGNED_IN, "Choose a Home account"));
     }
     Ok(user)
+}
+fn table_line(author: &str, session: Vec<u8>, seat: u8, nonce: Vec<u8>, text: String, signature: Vec<u8>)
+    -> Result<(oply_core::TableLine, Vec<u8>)>
+{
+    let account = psibase::AccountNumber::from_exact(author).map_err(|_| Error::new("Invalid table author"))?;
+    let line = (
+        oply_core::TABLE_TAG,
+        session.try_into().map_err(|_| Error::new("Invalid table session"))?,
+        seat,
+        account.value,
+        nonce.try_into().map_err(|_| Error::new("Invalid message nonce"))?,
+        text,
+        signature,
+    );
+    let body = oply_core::table_payload(&line).ok_or_else(|| Error::new("Invalid table line"))?;
+    Ok((line, body))
 }
 fn number(user: &str) -> Result<String> {
     Ok(psibase::AccountNumber::from_exact(user)
@@ -513,12 +581,22 @@ impl ApiHandler for Game {
         }
         Ok(())
     }
+    async fn network(&self) -> Result<String> {
+        own()?;
+        active_chain()
+    }
     async fn pql(&self, query: Vec<u8>) -> Result<Vec<u8>> {
         own()?;
+        if room_query(&query)? {
+            return Ok(room_selection(&query, false).await?.answer);
+        }
         Ok(selection(&query, &read_lobby().await?))
     }
     async fn live(&self, query: Vec<u8>) -> Result<Live> {
         own()?;
+        if room_query(&query)? {
+            return room_selection(&query, true).await;
+        }
         let user = host::user();
         let publish = |page: &view::Lobby, block, followed| {
             if host::user() != user {
@@ -617,7 +695,7 @@ impl ApiHandler for Game {
     ) -> Result<String> {
         let me = signed()?;
         check_id(&id)?;
-        if network != ALLOWED_NETWORK || token == 0 || ante == 0
+        if network != active_chain()? || token == 0 || ante == 0
             || !accounts.contains(&number(&me)?)
         {
             return Err(Error::new("Wrong network, identity or stake"));
@@ -648,7 +726,47 @@ impl ApiHandler for Game {
         act("refundSeat", to_pssz(&(id,))).await
     }
     async fn post_lobby(&self, text: String) -> Result<String> {
-        act("postLobby", to_pssz(&(text,))).await
+        signed()?;
+        rooms::get_or_create_post("lobby".into(), text).await
+    }
+    async fn sign_table_chat(&self, session: Vec<u8>, seat: u8, nonce: Vec<u8>, text: String) -> Result<Vec<u8>> {
+        let me = signed()?;
+        let chain = active_chain()?;
+        let (_, body) = table_line(&me, session, seat, nonce, text, vec![])?;
+        let signature = statement::sign(oply_core::TABLE_CONTEXT, &body).await?;
+        unchanged(&me)?;
+        if signature.len() != 68 || active_chain()? != chain {
+            return Err(Error::new("Table signature unavailable"));
+        }
+        Ok(signature)
+    }
+    async fn verify_table_chat(&self, author: String, session: Vec<u8>, seat: u8, nonce: Vec<u8>, text: String, signature: Vec<u8>) -> Result<Vec<u8>> {
+        own()?;
+        let chain = active_chain()?;
+        let (line, body) = table_line(&author, session, seat, nonce, text, signature)?;
+        if line.6.len() != 68
+            || !statement::verify(&author, api::SERVICE, oply_core::TABLE_CONTEXT, &body, &line.6).await?
+            || active_chain()? != chain
+        {
+            return Err(Error::new("Invalid table signature"));
+        }
+        Ok(to_pssz(&line))
+    }
+    async fn report_room_post(&self, room: String, target: u64, author: String) -> Result<bool> {
+        let me = signed()?;
+        if room != "lobby" || target == 0 || author == me || number(&author)? == "0" {
+            return Err(Error::new("Choose another player's lobby post"));
+        }
+        draft_chat_report(&me, "report_room_post", to_pssz(&(room, target, author))).await
+    }
+    async fn report_live_message(&self, author: String, text: String, proof: Vec<u8>) -> Result<bool> {
+        let me = signed()?;
+        let ((_, _, _, signer, _, line, _), _) = oply_core::table_receipt(&proof)
+            .ok_or_else(|| Error::new("Select a signed table message"))?;
+        if author == me || number(&author)? != signer.to_string() || text != line {
+            return Err(Error::new("Choose one message from another player"));
+        }
+        draft_chat_report(&me, "report_live_message", to_pssz(&(author, text, proof))).await
     }
     async fn list_game(&self, code: String, seats: u8) -> Result<String> {
         act("listGame", to_pssz(&(code, seats))).await
@@ -936,7 +1054,7 @@ impl ApiHandler for Game {
         }
         // Both test seats can discover the optional public example before
         // deciding whether to grant the game read access to their balances.
-        if ALLOWED_NETWORK == PSIDE_FIXTURE && !out.iter().any(|row| row[0] == "2") {
+        if TEST_NETWORK && !out.iter().any(|row| row[0] == "2") {
             if let Some(t) = wallet.token(2).await? {
                 if t.label == "alice.chips" {
                     out.push(token_row(t, String::new()));
@@ -997,8 +1115,8 @@ impl ApiHandler for Game {
         // Bit 7 reserves a no-work game. The issuer binds this mode at
         // registration and checks the schedule on the signed certificate.
         let sponsored = (129..=160).contains(&rounds);
-        if network != ALLOWED_NETWORK
-            || (!sponsored && !NATIVE_POWER && ALLOWED_NETWORK != PSIDE_FIXTURE)
+        if network != active_chain()?
+            || (!sponsored && !NATIVE_POWER && !TEST_NETWORK)
             || !accounts.contains(&number(&me)?)
             || token != 0
             || ante != OPLY_UNITS
@@ -1036,7 +1154,7 @@ impl ApiHandler for Game {
         let seats = balances.len();
         let no_work = windows.is_empty() && nonces.is_empty();
         let count = if no_work { 0 } else { rolls.len() * seats };
-        if (!no_work && !NATIVE_POWER && ALLOWED_NETWORK != PSIDE_FIXTURE)
+        if (!no_work && !NATIVE_POWER && !TEST_NETWORK)
             || !(2..=4).contains(&seats)
             || rolls.is_empty()
             || rolls.len() > seats * 32
@@ -1070,7 +1188,7 @@ impl ApiHandler for Game {
         nonce: String,
     ) -> Result<String> {
         let user = signed()?;
-        if network != ALLOWED_NETWORK
+        if network != active_chain()?
             || token == 0
             || !accounts.contains(&number(&user)?)
             || ante == 0

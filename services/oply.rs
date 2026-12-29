@@ -1,6 +1,7 @@
 //! Token escrow. Every seat authorizes the same session with its wallet.
 //! Only an all-seat checkpoint can change the starting cash distribution.
 mod power;
+mod statement;
 // Apply to every public write, including direct service calls. Normalize a
 // bounded copy for matching only. The original text is displayed unchanged.
 mod lobby_policy {
@@ -149,6 +150,15 @@ mod lobby_policy {
 
 #[psibase::service_tables]
 pub mod tables {
+    /// One disclosed line, checked against the account-confirmed seat.
+    #[derive(Debug, Clone, psio::PsszPack, psio::PsszUnpack, psio::PsszView,
+             psio::ToPsszSchema, psio::JsonText, psio::Serde)]
+    pub struct ChatExplanation {
+        pub author: psibase::AccountNumber,
+        pub text: String,
+        pub context: String,
+    }
+
     #[table(name = "ListingTable", index = 5)]
     #[derive(Debug, Clone, psio::PsszPack, psio::PsszUnpack, psio::PsszView,
              psio::ToPsszSchema, psio::JsonText, psio::Serde)]
@@ -168,6 +178,8 @@ pub mod tables {
             (self.expires, self.host)
         }
     }
+
+    // Index 6 is reserved for pre-Chat lobby history. Never reuse it.
 
     #[table(name = "LobbyMessageTable", index = 6)]
     #[derive(Debug, Clone, psio::PsszPack, psio::PsszUnpack, psio::PsszView,
@@ -489,8 +501,8 @@ pub mod tables {
 pub mod service {
     use crate::tables::*;
     use oply_core::{
-        active_round, block, memo, native_installed, seat_memo, session_id, Ui, ALLOWED_NETWORK, APP,
-        OPLY_INBOX, OPLY_UNITS, EX, GAME_BITS, NATIVE_POWER, PSIDE_FIXTURE, PWP, START_CREDITS,
+        active_round, block, memo, native_installed, seat_memo, session_id, Ui, APP,
+        OPLY_INBOX, OPLY_UNITS, EX, GAME_BITS, NATIVE_POWER, TEST_NETWORK, PWP, START_CREDITS,
         LOBBY_CAPACITY, LOBBY_POST_BYTES, LOBBY_SECONDS, MAX_PENDING_SEATS, SEAT_WINDOW, WINDOW,
         WORK_BATCH,
     };
@@ -519,12 +531,8 @@ pub mod service {
             .collect()
     }
     fn time() -> u32 {
-        let (network, now) = block();
-        check(
-            network == ALLOWED_NETWORK && get_service() == APP,
-            "Wrong network or service",
-        );
-        now
+        check(get_service() == APP, "Wrong service");
+        block().1
     }
     fn until(now: u32) -> u32 {
         now.checked_add(WINDOW)
@@ -572,35 +580,85 @@ pub mod service {
         Ui::LobbyChanged { time: now }.emit_public();
     }
 
-    /// Publish a single plain-text line with the authorized account and block time.
-    /// The service retains at most 64 rows. Transaction history is public.
-    #[action]
-    fn postLobby(text: String) {
-        let now = time();
-        let author = get_sender().value;
-        check(author != 0, "Sign in to post");
+    const CHAT: AccountNumber = AccountNumber::new(psibase::account_raw!("chat"));
+
+    fn room_policy(room: &str, author: AccountNumber, text: &str) {
+        check(room == "lobby", "Unknown Coinopoly room");
+        check(author.value != 0, "Sign in to post");
         check(text.len() <= LOBBY_POST_BYTES && !text.trim().is_empty()
-            && !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')),
-            "Enter one line of 1 to 240 UTF-8 bytes");
-        let table = LobbyMessageTable::read_write();
-        let last = table.get_index_by_author().range((author, 0)..=(author, u64::MAX)).next_back();
-        if let Some(row) = last {
-            let elapsed = now.saturating_sub(row.time);
-            check(elapsed >= 3, "Wait 3 seconds between lobby posts");
-            check(elapsed >= 30 || !text.trim().eq_ignore_ascii_case(&row.text),
-                "Wait 30 seconds before repeating a lobby post");
-        }
-        check(crate::lobby_policy::allowed(&text),
+            && !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')), "Enter one line of 1 to 240 UTF-8 bytes");
+        check(crate::lobby_policy::allowed(text),
             "Keep lobby chat game-friendly. No links, personal contact, ads or inappropriate language.");
-        let id = table.get_index_pk().iter().next_back().map_or(1, |r| {
-            r.id.checked_add(1).unwrap_or_else(|| abort_message("Message sequence exhausted"))
-        });
-        table.put(&LobbyMessage { id, author, time: now, text: text.trim().to_owned() }).unwrap();
-        if id > LOBBY_CAPACITY as u64 {
-            table.erase(&(id - LOBBY_CAPACITY as u64));
-        }
-        Ui::LobbyChanged { time: now }.emit_public();
     }
+
+    /// Let Chat enforce the same game rules when posting from another app.
+    /// @action checkRoomPost
+    /// @param room Public room slug.
+    /// @param author Signed author.
+    /// @param text Exact message.
+    #[action]
+    fn checkRoomPost(room: String, author: AccountNumber, text: String) {
+        check(get_sender() == CHAT, "Only Chat may check an external post");
+        room_policy(&room, author, &text);
+    }
+
+    /// Publish in Chat, with the signer as author and this service as owner.
+    /// @action postRoom
+    /// @param room Public room slug.
+    /// @param text Exact trimmed message.
+    /// @param proof Message nonce and versioned Vault K1 signature checked by Chat.
+    #[action]
+    fn postRoom(room: String, text: String, proof: Vec<u8>) {
+        let author = get_sender();
+        check(text.trim() == text && proof.len() == 84, "Invalid signed lobby message");
+        room_policy(&room, author, &text);
+        let args = psio::to_pssz(&(room, author, text, proof));
+        native::call(APP, CHAT, MethodNumber::from("postAppRoom"), &args, 0)
+            .unwrap_or_else(|why| abort_message_bytes(&why));
+    }
+    /// Verify a disclosed line independently of the lifetime of its table.
+    /// @action explainChat
+    /// @param proof Canonical VK02 table receipt. Maximum 2048 bytes.
+    /// @return The signing account, exact signed text and original session ID.
+    #[action]
+    fn explainChat(proof: Vec<u8>) -> ChatExplanation {
+        check(proof.len() <= 2048, "Table chat proof is too large");
+        if proof.get(4..8) == Some(oply_core::TABLE_TAG.as_slice()) {
+            let ((_, session, _, id, _, text, signature), body) = oply_core::table_receipt(&proof)
+                .unwrap_or_else(|| abort_message("Invalid signed table receipt"));
+            let author = AccountNumber::new(id);
+            let status = crate::statement::verify_at(author, APP, oply_core::TABLE_CONTEXT, &body, &signature);
+            check(status != crate::statement::INVALID, "Invalid table signature");
+            return ChatExplanation { author, text, context: oply_core::hex(&session) };
+        }
+        // Read-only compatibility for reports made before Vault table messages.
+        type TableLine = ([u8; 32], u8, [u8; 16], [u8; 64], String);
+        let line: TableLine = psio::from_pssz(&proof)
+            .unwrap_or_else(|_| abort_message("Invalid table chat proof"));
+        check(psio::to_pssz(&line) == proof, "Noncanonical table chat proof");
+        let (session, seat, nonce, signature, text) = line;
+        check(!text.is_empty() && text.trim() == text && text.encode_utf16().count() <= 360
+            && !text.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')),
+            "Invalid table chat message");
+        let room = load(&oply_core::hex(&session));
+        let i = usize::from(seat);
+        check(i < room.accounts.len() && i < room.keys.len() && room.joined & (1 << i) != 0,
+            "This seat has no confirmed account");
+        let author = room.accounts[i].parse::<u64>().unwrap_or(0);
+        check(author != 0, "Invalid account");
+        // Match the independent per-line signature in receipts.js. No field
+        // of the preimage depends on mutable game state or a reporter's name.
+        let mut bytes = b"oply/table-chat/v1\0".to_vec();
+        bytes.extend(decode(&block().0, 32));
+        bytes.extend(session);
+        bytes.push(seat);
+        bytes.extend(author.to_le_bytes());
+        bytes.extend(nonce);
+        bytes.extend(text.as_bytes());
+        verify_raw(&room.keys[i], sha256(&bytes), signature.to_vec());
+        ChatExplanation { author: AccountNumber::new(author), text, context: room.session }
+    }
+
     fn load(id: &String) -> Room {
         check(lower_hex(id, 32), "Invalid table ID");
         RoomTable::read()
@@ -668,7 +726,7 @@ pub mod service {
     }
     /// @action openOply
     /// @brief Register the game token, display metadata, transfer hook and beneficiary-only inboxes once.
-    /// @auth Any account on the configured network can initialize the fixed public configuration.
+    /// @auth Any account on the current network can initialize the fixed public configuration.
     #[action]
     fn openOply() {
         time();
@@ -864,12 +922,32 @@ pub mod service {
         tokens::Wrapper::call().setState(token, tokens::STATE_ACCEPT);
     }
 
+    // The pinned chain names checkers by all 32 bytes of the stored code
+    // hash. The SDK's older Claim names a service. Keep the wire contract
+    // explicit in both directions until the SDK contains this definition.
+    #[derive(psio::PsszPack, psio::PsszUnpack)]
+    struct ChainClaim {
+        verifier: Checksum256,
+        raw_data: Vec<u8>,
+    }
+
+    #[derive(psio::PsszPack, psio::PsszUnpack)]
+    struct ChainTransaction {
+        tapos: Tapos,
+        actions: Vec<Action>,
+        claims: Vec<ChainClaim>,
+    }
+
     // One exact order with a session-specific memo. Replay cannot credit another
     // seat or table. A second join for this seat would revert the transaction.
     fn payment(token: u32, ante: u64, expected_memo: String) {
         let payer = get_sender();
         let order = get_current_action();
-        let tx = transact::Wrapper::call().getTransaction();
+        let bytes = native::call(get_service(), transact::SERVICE,
+            MethodNumber::from("getTransaction"), &psio::to_pssz(&()), 0)
+            .unwrap_or_else(|_| abort_message("Cannot read transaction"));
+        let tx: ChainTransaction = psio::from_pssz(&bytes)
+            .unwrap_or_else(|_| abort_message("Invalid transaction layout"));
         let from = Address::own(payer);
         let to = Address::own(APP);
         check(
@@ -1001,7 +1079,7 @@ pub mod service {
     /// @action activate
     /// @brief Confirm one complete set of game terms. The last confirmation starts the funded game.
     /// @param id Public table ID.
-    /// @param network The configured chain ID.
+    /// @param network The active chain ID in lowercase hexadecimal.
     /// @param accounts Exactly the funded accounts in original payment order.
     /// @param token Token of the deposits.
     /// @param ante Amount already paid per seat.
@@ -1112,7 +1190,7 @@ pub mod service {
 
     /// @action enroll
     /// @brief Join a free game with two to four accounts. This neither issues OPLY nor transfers a stake.
-    /// @param network The pinned disposable chain ID.
+    /// @param network The active chain ID in lowercase hexadecimal.
     /// @param accounts Two to four distinct numeric account strings.
     /// @param token Zero distinguishes this table from every paid asset.
     /// @param ante Fixed virtual allocation of 100000 hundredths per participant.
@@ -1142,7 +1220,7 @@ pub mod service {
         );
         if rounds & 128 == 0 {
             check(
-                ALLOWED_NETWORK == PSIDE_FIXTURE || active_round(0).is_some(),
+                TEST_NETWORK || active_round(0).is_some(),
                 "No authenticated PSI PowerPlay round on this network",
             );
             if NATIVE_POWER {
@@ -1177,7 +1255,7 @@ pub mod service {
     ) -> Room {
         let n = accounts.len();
         check(
-            network == ALLOWED_NETWORK && lower_hex(&nonce, 32),
+            network == block().0 && lower_hex(&nonce, 32),
             "Invalid network or nonce",
         );
         check(
@@ -1298,16 +1376,28 @@ pub mod service {
 
     // Compressed P-256 SubjectPublicKeyInfo prefix for Psibase verify-r1.
     fn verify(key: &str, digest: Checksum256, sig: &str) {
+        verify_raw(key, digest, decode(sig, 64));
+    }
+    fn verify_raw(key: &str, digest: Checksum256, signature: Vec<u8>) {
         const DER: [u8; 26] = [
             0x30, 0x39, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
             0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x22, 0x00,
         ];
-        let claim = Claim {
-            service: verify_r1::SERVICE,
-            rawData: [DER.to_vec(), decode(key, 33)].concat(),
+        let db = KvHandle::new(DbId::Native, &[], KvMode::Read);
+        let code = kv_get::<CodeRow, _>(&db, &code_key(verify_r1::SERVICE))
+            .unwrap_or_else(|_| abort_message("Invalid verify-r1 code record"))
+            .unwrap_or_else(|| abort_message("Missing verify-r1 service"));
+        check(code.codeNum == verify_r1::SERVICE && code.codeHash != [0; 32]
+            && code.flags & CodeRow::IS_VERIFY != 0, "Invalid verify-r1 service");
+        let claim = ChainClaim {
+            verifier: code.codeHash,
+            raw_data: [DER.to_vec(), decode(key, 33)].concat(),
         };
+        let reply = native::call(get_service(), verify_r1::SERVICE,
+            MethodNumber::from("verifySys"), &psio::to_pssz(&(digest, claim, signature)), 0)
+            .unwrap_or_else(|_| abort_message("Invalid settlement signature"));
         check(
-            verify_r1::Wrapper::call().verifySys(digest, claim, decode(sig, 64)),
+            reply.as_slice() == [1],
             "The verifier did not accept the settlement signature",
         );
     }
@@ -1574,7 +1664,7 @@ pub mod service {
         let rounds = award.scheduled();
         let power = award.power();
         check(
-            !power || ALLOWED_NETWORK == PSIDE_FIXTURE || native_installed(),
+            !power || TEST_NETWORK || native_installed(),
             "Native PowerPlay is disabled or unavailable",
         );
         let roll_count = rounds as usize * seats;
@@ -1879,7 +1969,7 @@ pub mod service {
         let issue = room.token == 0;
         if issue {
             check(
-                (ALLOWED_NETWORK == PSIDE_FIXTURE || NATIVE_POWER)
+                (TEST_NETWORK || NATIVE_POWER)
                     && room.status == "settled"
                     && AwardTable::read()
                         .get_index_pk()

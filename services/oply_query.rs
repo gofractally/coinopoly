@@ -6,14 +6,14 @@ mod token_terms;
 #[allow(non_snake_case)]
 mod service {
     use oply::tables::{
-        AwardTable, ScoreTable, ListingTable, LobbyMessageTable, PaidTable, RoomTable,
+        AwardTable, ScoreTable, ListingTable, PaidTable, RoomTable,
         SeatIndexTable, SeatTable, ShareTable,
     };
     use oply_core::{
         block,
         query::{Query, Read},
-        Lobby, LobbyPost, OpenGame, Stake, ALLOWED_NETWORK, APP, LOBBY_CAPACITY,
-        MAX_PENDING_SEATS, PSIDE_FIXTURE,
+        Lobby, OpenGame, Stake, APP, LOBBY_CAPACITY,
+        MAX_PENDING_SEATS, TEST_NETWORK,
     };
     use psibase::services::http_server;
     use psibase::*;
@@ -48,10 +48,6 @@ mod service {
                 .filter(|r| r.seats != 0 && r.expires > now)
                 .map(|r| OpenGame { host: r.host, code: r.code, seats: r.seats.into(), remaining: r.expires - now })
                 .collect();
-            let messages = LobbyMessageTable::with_service(APP)
-                .get_index_pk().iter().take(LOBBY_CAPACITY)
-                .map(|r| LobbyPost { id: r.id, author: r.author, text: r.text })
-                .collect();
             let stakes = SeatTable::with_service(APP)
                 .get_index_by_deadline()
                 .range((now.saturating_add(1), String::new())..)
@@ -59,7 +55,7 @@ mod service {
                 .take(LOBBY_CAPACITY)
                 .map(|row| public_seat(row, now))
                 .collect();
-            Lobby { games, messages, stakes }
+            Lobby { games, stakes }
         }
         fn stake(&self, id: String) -> Option<Stake> {
             if id.len() != 64 {
@@ -181,7 +177,7 @@ mod service {
             } else {
                 None
             };
-            json!({"network":network,"sandbox":network==PSIDE_FIXTURE,"target":ALLOWED_NETWORK,"now":now,"room":room})
+            json!({"network":network,"sandbox":TEST_NETWORK,"now":now,"room":room})
                 .to_string()
         }
     }

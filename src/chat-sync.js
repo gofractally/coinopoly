@@ -54,7 +54,7 @@ async function readFile(plugin,user,file) {
 // compare the exact CID that we opened, including null for first creation.
 export function createChatSync({blocks=chatBlocks,guard=chatGuard,apply=applyReview,resolve=restoreReview}={}) {
   const listeners=new Set()
-  let current,plugin,watch,timer,sessionKey
+  let current,plugin,watch,timer,sessionKey,connect
   let status={phase:'local',user:''}
   function publish(phase) {
     status={phase,user:current?.user || ''}
@@ -163,6 +163,7 @@ export function createChatSync({blocks=chatBlocks,guard=chatGuard,apply=applyRev
   }
   function save(model,policy) {
     const s=current
+    if(!s && status.phase!=='local')throw Error('Wait for Home to reconnect.')
     if(!s)return apply(model,policy)
     check(s)
     const next=preference(model,policy,Math.max(Date.now(),s.choice.at+1))
@@ -172,7 +173,7 @@ export function createChatSync({blocks=chatBlocks,guard=chatGuard,apply=applyRev
     publish('saving')
     void sync(true)
   }
-  function bind() {
+  async function bind() {
     const {user,session}=plugin.state()
     const id=JSON.stringify([user,session])
     if(sessionKey===id)return current?.running
@@ -186,23 +187,41 @@ export function createChatSync({blocks=chatBlocks,guard=chatGuard,apply=applyRev
       apply(null,'')
       return
     }
+    // Bind cache keys to Home's chain before consulting even local choices.
+    // A stale session may finish after the user has switched accounts.
+    if(connect){
+      blocks.scope('')
+      publish('loading')
+      try { await connect() }
+      catch {
+        if(sessionKey===id)publish('network')
+        return
+      }
+      if(sessionKey!==id)return
+    }
     const choice=cached(user)
     current={user,session,cached:!!choice,choice:choice || empty()}
     blocks.scope(user)
     return sync()
   }
-  function attach(adapter) {
+  function attach(adapter,network) {
     if(!adapter?.state || !adapter.onState || !adapter.seal || !adapter.unseal)return
     if(!plugin)blocks.subscribeChanges(changed)
     watch?.()
     current=null
     sessionKey=null
     plugin=adapter
+    connect=network
     watch=plugin.onState(bind)
     return bind()
   }
+  function refresh(request=false) {
+    if(status.phase!=='network')return sync(request)
+    sessionKey=null
+    return bind()
+  }
   return {
-    attach,save,refresh:()=>sync(),retry:()=>sync(true),
+    attach,save,refresh:()=>refresh(),retry:()=>refresh(true),
     get managed(){return !!plugin},
     get status(){return status},
     subscribe(f){listeners.add(f);return ()=>listeners.delete(f)},

@@ -4,7 +4,8 @@ import { practice, peer, recover, verifyProof, calculatePayouts, termsId } from 
 import { BOARD, HISTORICAL_BOARD, GROUPS, CIRCUIT, boardFor, setsFor, applyAction, botAction, createGame, legalActions } from '../src/engine.js'
 import { BOARD_VERSION } from '../src/market.js'
 import { sha, canonical, initial, replay, newSeat, importKeys, signCompletion, checkCompletion } from '../src/receipts.js'
-import { CHAIN_ID, TEST_NETWORK } from '../src/network.js'
+import { bindNetwork, CHAIN_ID, TEST_NETWORK } from '../src/network.js'
+bindNetwork('ab'.repeat(32))
 
 test('signed genesis binds the market snapshot, all spaces and color groups', async () => {
   const match = await practice({names:['One','Two']})

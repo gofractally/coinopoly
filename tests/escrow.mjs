@@ -1,6 +1,6 @@
 // node tests/escrow.mjs PSIDE_SDK_PATH BUILT_RELEASE_PATH
 import assert from 'node:assert/strict'
-import { createSandbox, fixture } from '../tools/lab.mjs'
+import { createSandbox } from '../tools/lab.mjs'
 import {
   newSeat,
   termsId,
@@ -21,8 +21,8 @@ const inspect = async (user, session = '') => {
   const [name, id, json] = await call(user, 'inspect', { session })
   assert.equal(name, user)
   const info = JSON.parse(json)
-  assert.equal(info.sandbox, true)
-  assert.equal(info.network, fixture)
+  assert.equal(info.network, lab.snapshot().chain)
+  assert.equal(info.network, await lab.call(user, 'network'))
   return { ...info, id }
 }
 const accounts = [],
@@ -32,7 +32,7 @@ for (const user of ['alice', 'bob']) {
   seats.push(await newSeat())
 }
 const terms = {
-  network: fixture,
+  network: lab.snapshot().chain,
   accounts,
   token: 1,
   ante: '10000',

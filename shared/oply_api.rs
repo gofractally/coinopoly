@@ -13,6 +13,8 @@ pub struct SettingsFile {
 interface! {
     pub trait Api = "oply" {
         fn login(user: String, service: String, chain: String);
+        /// The active chain from the signed Home session, for binding terms and cache keys.
+        fn network() -> String;
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
         /// Read public games and the selected account's funded seats. Reads never post presence.
@@ -27,6 +29,14 @@ interface! {
         fn refund_seat(id: String) -> String;
         /// Publish one line as the signed-in account.
         fn post_lobby(text: String) -> String;
+        /// Sign a single table line as the selected account.
+        fn sign_table_chat(session: Vec<u8>, seat: u8, nonce: Vec<u8>, text: String) -> Vec<u8>;
+        /// Return a portable receipt only after authenticating the expected sender.
+        fn verify_table_chat(author: String, session: Vec<u8>, seat: u8, nonce: Vec<u8>, text: String, signature: Vec<u8>) -> Vec<u8>;
+        /// Review a public post in Chat. Only the user can send a report.
+        fn report_room_post(room: String, target: u64, author: String) -> bool;
+        /// Review one selected table line and its Vault receipt.
+        fn report_live_message(author: String, text: String, proof: Vec<u8>) -> bool;
         /// List a practice game for up to one hour, or withdraw with ("", 0).
         fn list_game(code: String, seats: u8) -> String;
         /// Optional advice for a local practice opponent. No escrow privilege.
@@ -91,6 +101,7 @@ pub mod live {
     #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
     pub struct Message {
         pub from: String,
+        pub via: String,
         pub text: String,
         pub id: String,
     }
@@ -111,20 +122,35 @@ pub mod live {
     #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
     pub struct Lobby {
         pub games: Vec<Game>,
-        pub messages: Vec<Message>,
         pub stakes: Vec<Stake>,
         pub myStakes: Vec<Stake>,
     }
-    pub struct Root(pub String, pub Lobby);
+    // Record the selected data source while evaluating the prepared query.
+    // Aliases and partial projections work without guessing from PQL offsets.
+    #[derive(Default)]
+    pub struct Root {
+        pub user: String,
+        pub games: Lobby,
+        pub messages: Vec<Message>,
+        pub reads_room: std::cell::Cell<bool>,
+        pub reads_games: std::cell::Cell<bool>,
+    }
     #[psio::graphql_object(name = "Query")]
     impl Root {
         /// The currently selected Home identity.
         fn user(&self) -> String {
-            self.0.clone()
+            self.user.clone()
         }
-        /// Practice games, recent public messages, open stakes and the user's own deposits.
+        /// Practice games, open stakes and the user's own deposits.
         fn lobby(&self) -> Lobby {
-            self.1.clone()
+            self.reads_games.set(true);
+            self.games.clone()
+        }
+        /// The independent room subscription comes from Chat.
+        #[allow(non_snake_case)]
+        fn roomMessages(&self) -> Vec<Message> {
+            self.reads_room.set(true);
+            self.messages.clone()
         }
     }
 }

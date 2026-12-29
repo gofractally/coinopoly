@@ -1,6 +1,18 @@
 {
   "format": 1,
   "interfaces": {
+    "chat": {
+      "sha256": "d04006eed65a1206c6e42f9ea2b83fb1b0185e1460a9de1ca8d9d52eb93ed276",
+      "methods": [
+        "postAppRoom"
+      ]
+    },
+    "contacts": {
+      "sha256": "16f877dcfa87c534fa90accc82ccb2f422f39d5b10843022c835cb58bdaf029b",
+      "methods": [
+        "verifyApp"
+      ]
+    },
     "tokens": {
       "sha256": "fb996642dba075963a93d5dcb163d2ec78a0014e147ed43aa16230f2f0c8ce29",
       "methods": [
@@ -20,13 +32,13 @@
       ]
     },
     "transact": {
-      "sha256": "c35085e6ee7d83fd679c0aa114600167b65e1fe4f83f2f93b755e7e1987a9747",
+      "sha256": "6bd0db7c03f7c0dd5220d5905b573d00117c7cc2eb6150e7a5b6fcef6e67e387",
       "methods": [
         "getTransaction"
       ]
     },
     "verify-r1": {
-      "sha256": "95e46bd0167073826575ceb0defdd4b3c38fb91f1c38a245ca08dc547b475442",
+      "sha256": "13f49609fbc0d0aabd978555c1142fc73bbb1f7397defab43d4b2eaeffe36382",
       "methods": [
         "verifySys"
       ]

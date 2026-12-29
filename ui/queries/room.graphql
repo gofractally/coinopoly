@@ -1,0 +1,3 @@
+query {
+  roomMessages { id from text via }
+}

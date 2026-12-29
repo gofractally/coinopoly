@@ -120,7 +120,7 @@ function read(state, user, data) {
 
 function load(user) {
   const state = empty()
-  if (user) try {
+  if (user && CHAIN_ID) try {
     const raw = localStorage.getItem(storageKey(user))
     if (raw && raw.length <= 65536 && read(state, user, JSON.parse(raw))) return state
     const legacy = localStorage.getItem(storageKey(user, 1))
@@ -157,7 +157,7 @@ export function createChatBlocks() {
     return {v:2, chain:CHAIN_ID, owner:user, rows, seen:user ? [...state.seen].sort(byPost) : []}
   }
   function save() {
-    if (!user) return
+    if (!user || !CHAIN_ID) return
     try {
       localStorage.setItem(storageKey(user), JSON.stringify(snapshot()))
       if (state.migrated) {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { createSandbox, fixture, sdkImport } from '../tools/lab.mjs'
+import { createSandbox, sdkImport, readServices } from '../tools/lab.mjs'
 import { newSeat, termsId, random, signProof } from '../src/receipts.js'
 import { basic as duel } from './oply-full.mjs'
 
@@ -24,8 +24,8 @@ const ledger = async (who, session = '') => {
   const [user, account, data] = await call(who, 'inspect', { session })
   assert.equal(user, who)
   const info = JSON.parse(data)
-  assert.equal(info.network, fixture)
-  assert.equal(info.sandbox, true)
+  assert.equal(info.network, await lab.call(who, 'network'))
+  assert.equal(info.network, lab.snapshot().chain)
   return { ...info, account }
 }
 const page = async who => JSON.parse(await call(who, 'lobby'))
@@ -95,7 +95,14 @@ try {
   assert.equal(await call('alice', 'oply_inbox'), '0.00')
   console.log('Declined and successful OPLY refund through the holder’s Wallet passed.')
 
-  await assert.rejects(call('bob','claim',{session:duel.cert.session}), /nothing to claim/i)
+  // In the portable build work-based legacy withdrawals are disabled.
+  // Both paths must leave an already credited payout untouched.
+  const credited = (await ledger('bob',duel.cert.session)).room
+  assert.equal(credited.claimed,3)
+  await assert.rejects(call('bob','claim',{session:duel.cert.session}),
+    /nothing to claim|a completed work certificate is required/i)
+  assert.deepEqual((await ledger('bob',duel.cert.session)).room,credited)
+  assert.equal(await call('bob','oply_inbox'),'800.00')
 
   // Bob explicitly withdraws his win before exercising a paid, wrong-token deposit.
   await call('bob','accept_oply',{},()=>true)
@@ -156,7 +163,7 @@ try {
   const seats = await Promise.all([newSeat(), newSeat()])
   const accounts = [(await ledger('alice')).account, (await ledger('bob')).account]
   const terms = {
-    network: fixture, accounts, token: first.token, ante: first.ante,
+    network: lab.snapshot().chain, accounts, token: first.token, ante: first.ante,
     keys: seats.map(s => s.key), commitments: seats.map(s => s.commitment), nonce: random(),
   }
   const session = await termsId(terms)
@@ -268,7 +275,7 @@ try {
   await assert.rejects(refund('bob', timeout.id), /awaiting/i)
   now++
   // A successful action advances the disposable ledger clock for PQL.
-  await call('alice', 'post_lobby', { text: 'Activation deadline' })
+  await call('alice', 'list_game', { code: '000000000001', seats: 2 })
   await assert.rejects(activate('bob', pending), /not awaiting/i)
   assert.equal((await lookup(timeout.id)).status, 'expired')
   assert.deepEqual((await page('alice')).stakes, [])
@@ -279,10 +286,10 @@ try {
   const stale = table()
   await reserve('alice', stale)
   now += 3599
-  await call('alice', 'post_lobby', { text: 'One second left' })
+  await call('alice', 'list_game', { code: '', seats: 0 })
   assert.equal((await lookup(stale.id)).remaining, 1)
   now++
-  await call('bob', 'post_lobby', { text: 'Listing deadline' })
+  await call('bob', 'list_game', { code: '000000000002', seats: 2 })
   await assert.rejects(take('bob', stale), /expired/i)
   assert.deepEqual((await page('alice')).stakes, [])
   assert.equal((await page('alice')).myStakes[0].status, 'expired')
@@ -301,13 +308,13 @@ async function directTransfers() {
   const { createRuntime } = await sdkImport(sdk, 'chain-runtime.mjs')
   const { createHash } = await import('node:crypto')
   const run = await createRuntime()
-  const modules = await Promise.all(['oply', 'oply+1'].map(name =>
-    readFile(join(release, 'server', name + '.wasm'))))
+  const services = await readServices(release)
+  const modules = [services.oply, services['oply+1']]
   run.stageServices(modules, 'oply')
   const rpc = data => run('chain_live', JSON.stringify({ now, ...data }))
   const boot = rpc({ op: 'boot', app: 'oply',
     services: modules.map(m => createHash('sha256').update(m).digest('hex')) })
-  assert.equal(boot.chainId, fixture)
+  assert.equal(boot.chainId, duel.args.network)
   const tx = (...actions) => {
     const result = rpc({ op: 'submit', user: 'alice', actions })
     if (!result.ok) throw Error(result.error)

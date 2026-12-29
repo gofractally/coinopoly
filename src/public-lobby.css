@@ -14,7 +14,7 @@ dialog:has(#public-hall) {width:min(850px,95vw); max-height:94dvh}
 #public-hall h3 em {display:inline-block; margin-left:5px; border-radius:6px; background:#312850; color:#cfbeff; font-size:13px; font-style:normal; padding:0 6px}
 #public-hall button {font-size:13px; min-height:34px; padding:6px 11px; line-height:1.2; border-radius:9px; flex:none}
 #public-hall button:is([data-hall=post],[data-hall=create],[data-hall=join],[data-hall=request],[data-hall=start],[data-hall=code]) {background:#8452ed; color:white; border-color:#a083ee}
-#public-hall button[data-hall=refresh],#public-hall button[data-hall=manual] {font-size:12px; padding:3px 0; min-height:24px; background:none; border:0; color:#c9bbff}
+#public-hall button:is([data-hall=refresh],[data-hall=manual],[data-hall=open-chat]) {font-size:12px; padding:3px 0; min-height:24px; background:none; border:0; color:#c9bbff}
 #public-hall input:not([type=checkbox]),#public-hall select {min-width:0; font-size:14px; height:38px; min-height:38px; border:1px solid #433e5e; border-radius:9px; padding:5px 10px}
 #public-hall button:not(:disabled):hover {filter:brightness(1.16)}
 #public-hall small {display:block; color:#bcb8d4; font-size:12px; line-height:1.45}
@@ -26,9 +26,16 @@ dialog:has(#public-hall) {width:min(850px,95vw); max-height:94dvh}
 .hall-game {padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere}
 #hall-feed {height:0; min-height:190px; flex:1; overflow:auto; scrollbar-width:thin; padding:3px 2px 5px}
 #hall-feed p {font-size:14px; margin:0; padding:4px 0; overflow-wrap:anywhere; color:#f4f2ff}
-#hall-feed b {color:#bfadff; margin-right:5px}
+#hall-feed b {color:#bfadff}
+#hall-feed .hall-via {color:#bcb8d4;font-size:12px;margin-right:5px}
+#public-hall .hall-talk .hall-row:first-child {flex-wrap:wrap}
+#public-hall .hall-talk #hall-status {margin-right:auto}
 #hall-feed b.mine {color:#70f2d8}
 .lobby-empty {display:grid; place-content:center; text-align:center; height:100%; gap:4px}
+#public-hall .hall-review {border-top:1px solid var(--line);padding-top:4px;flex-wrap:wrap}
+#public-hall .hall-review button {background:none;border:0;padding:4px 0;color:#c9bbff;min-height:34px}
+#public-hall .hall-review small {flex:1 1 132px}
+#public-hall button[data-hall=post]:disabled {opacity:.5;cursor:default}
 #room-notice:not(:empty) {margin:9px 0 4px; font-size:13px; color:#ffdd9b}
 .guest-picks label {display:flex; align-items:center; gap:9px; margin:5px 0; font-size:14px}
 .guest-picks input {margin:0; min-height:16px; width:16px; accent-color:var(--violet)}

@@ -84,6 +84,7 @@ chatGuard.subscribe(refreshSettings)
 
 const syncInfo={
   loading:['Loading encrypted settings…'],
+  network:['Waiting for Home','Retry','Check your connection. If you switched networks, reopen Coinopoly.'],
   permission:['Enable encrypted sync','Enable sync','Saving a review change asks Files for up to 128 KiB. Sync includes your model choice, extra rules, account warnings and blocks. Future changes sync automatically and may use network resources.'],
   saving:['Saving encrypted settings…'],
   synced:['Encrypted settings synced','Refresh'],
@@ -174,7 +175,7 @@ export function chatPreferences(root) {
   }
   function refresh() {
     showSync(root)
-    const loading=chatSync.status.phase==='loading'
+    const loading=['loading','network'].includes(chatSync.status.phase)
     if(user!==chatSync.status.user || (version!==chatGuard.version && !dirty))load()
     else if(version!==chatGuard.version)conflict.hidden=false
     select.parentElement.hidden=!enabled && !chatGuard.suspended && !chatGuard.model

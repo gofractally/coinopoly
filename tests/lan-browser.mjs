@@ -143,6 +143,13 @@ try {
     await wait(() => s.checkedIn.every(Boolean))
     await all((p) => p.evaluate(() => s.accept()))
     await wait(() => !!s.state)
+    // Anonymous LAN tables remain playable with no Vault or account
+    // lookup, while unsigned peer text stays off the game channels.
+    const before=await host.evaluate(()=>s.evidence.sequence)
+    await all(async p=>{
+      await assert.rejects(p.evaluate(()=>s.chat('Ready at this table '+s.me)),/Home account invitation/)
+      assert.deepEqual(await p.evaluate(()=>[links,s.evidence.sequence,forbidden,s.messages.length]),[n-1,before,0,0])
+    })
     for (let i = 0; i < 120; i++) {
       const actor = await host.evaluate(() => (s.state.phase === 'over' ? -1 : s.state.actor))
       if (actor < 0) break
@@ -154,6 +161,7 @@ try {
     const files = await all((p) => p.evaluate(() => s.export()))
     for (const file of files) assert.deepEqual(file, files[0])
     const file = files[0]
+    assert(!JSON.stringify(file).includes('Ready at this table'), 'Table chat leaked into the game proof')
     assert.equal((await verifyProof(file)).final, true)
     assert.equal(file.history.filter((e) => e.action?.type === 'roll').length, n)
     assert(file.history.every((e) => e.signatures.length === n))
@@ -172,7 +180,7 @@ try {
       ),
     )
     console.log(
-      n + ' local players, ' + file.history.length + ' signed states, identical replay and exit.',
+      n + ' local players, guest text disabled, ' + file.history.length + ' signed states, identical replay and exit.',
     )
   }
 } finally {

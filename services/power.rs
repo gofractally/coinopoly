@@ -381,7 +381,7 @@ impl Ticket {
 
 // The disposable fixture reconstructs its own program. Native deployments
 // use the pinned PWP service and check its per-seat receipts instead.
-use oply_core::{ALLOWED_NETWORK, GAME_BITS, PSIDE_FIXTURE};
+use oply_core::{block, GAME_BITS, TEST_NETWORK};
 use psibase::sha256;
 pub fn qualifies(
     session: &str,
@@ -391,7 +391,7 @@ pub fn qualifies(
     window: u32,
     nonce: u64,
 ) -> bool {
-    if ALLOWED_NETWORK != PSIDE_FIXTURE {
+    if !TEST_NETWORK {
         return false;
     }
     let binding =
@@ -401,7 +401,7 @@ pub fn qualifies(
     {
         return false;
     }
-    let seed = sha256(format!("cryptopoly/pwp/fixture/v1|{PSIDE_FIXTURE}|{window}").as_bytes());
+    let seed = sha256(format!("cryptopoly/pwp/fixture/v1|{}|{window}", block().0).as_bytes());
     let ticket = Ticket {
         seed,
         difficulty: 14,

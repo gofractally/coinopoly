@@ -1,6 +1,18 @@
-// Match the service and Home plugin at build time. Never accept a chain
-// selection from a URL, another player, a room payload or browser storage.
-export const CHAIN_ID = '000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc'
-export const TEST_NETWORK = true
-// Requires a different network pin and the reviewed PWP service.
+// The Home plugin supplies host::chain() via PSSZ. Never choose a network
+// using an invitation, query string, storage, peer or uploaded game file.
+// Keep one chain per view so an open payment dialog cannot follow a switch.
+export let CHAIN_ID = ''
+export function bindNetwork(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/i.test(value) || /^0+$/.test(value))
+    throw Error('Home has no active chain.')
+  const chain = value.toLowerCase()
+  if (CHAIN_ID && CHAIN_ID !== chain)
+    throw Error('The Home network changed. Reopen Coinopoly.')
+  CHAIN_ID = chain
+  return chain
+}
+
+// These are optional work modes, independent of which chain serves the app.
+// Synthetic work is for isolated PsiDE labs only, never a public installation.
+export const TEST_NETWORK = false
 export const NATIVE_POWER = false

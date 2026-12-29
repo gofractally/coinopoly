@@ -195,13 +195,13 @@ test('peer sessions synchronize mutual pause and time out offers without timing 
   assert.equal(host.state.maxRounds,0)
 
   tick(12)
-  guest.chat('Off turn')
-  await until(()=>host.messages.length===1)
+  // A manual guest session has no authenticated roster. A rejected
+  // message must neither enter a peer connection nor reset an idle clock.
+  assert.throws(()=>guest.chat('Off turn'),/Home account invitation/)
+  assert.throws(()=>host.chat('My turn'),/Home account invitation/)
   assert.equal(host.idleRemaining(),63)
-  host.chat('My turn')
-  await until(()=>guest.messages.length===2)
-  assert.equal(host.idleRemaining(),75)
-  assert.equal(guest.idleRemaining(),75)
+  assert.equal(guest.idleRemaining(),63)
+  assert.ok(!wire.sent.some(({m})=>m.type==='chat'))
 
   host.requestPause()
   await until(()=>guest.pauseVotes[0])
@@ -224,8 +224,8 @@ test('peer sessions synchronize mutual pause and time out offers without timing 
   await assert.rejects(guest.play({type:'accept'}),/Resume/)
   host.resume()
   await until(()=>!guest.paused)
-  guest.chat('Still considering')
-  await until(()=>host.messages.length===3)
+  assert.throws(()=>guest.chat('Still considering'),/Home account invitation/)
+  assert.equal(host.messages.length,0)
   assert.equal(guest.offerRemaining(),20)
   tick(20)
   assert.equal(await host.expireOffer(),false)
@@ -235,14 +235,14 @@ test('peer sessions synchronize mutual pause and time out offers without timing 
   assert.equal(host.lastAction.type,'decline')
   assert.deepEqual(host.state.players.map(p=>p.balance),[1000,1000])
 
-  const prior=wire.sent.find(({m})=>m.type==='chat').m
+  const prior={type:'chat',table:wire.sent.find(({m})=>m.table).m.table,seat:1,parent:host.stateHash,text:'Unsigned',seal:Array(84).fill(1)}
   wire.inject(0,prior)
   await new Promise(resolve=>setImmediate(resolve))
-  assert.equal(host.messages.length,3)
+  assert.equal(host.messages.length,0)
   assert.equal(host.error,'')
   wire.inject(0,{...prior,seat:0,parent:host.stateHash})
   await until(()=>/sender/.test(host.error))
-  assert.equal(host.messages.length,3)
+  assert.equal(host.messages.length,0)
 
   tick(76)
   assert.equal(await host.expireTurn(),true)
@@ -483,8 +483,8 @@ for(const [n,lan] of [[3,true],[4,false]]) test('clock, invitation and unanimous
   const returnPhase=host.state.phase
   await move({type:'openTrade'})
   const actor=players[host.state.actor]
-  actor.chat('A question')
-  await wait(p=>p.messages.length===1)
+  assert.throws(()=>actor.chat('A question'),lan ? /Home account invitation/ : /invited account/)
+  assert.ok(players.every(p=>!p.messages.length))
   for(const p of players.slice(1))p.requestPause()
   await wait(p=>p.pauseVotes.slice(1).every(Boolean))
   assert.ok(!host.paused)

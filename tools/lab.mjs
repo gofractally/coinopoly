@@ -7,8 +7,9 @@ import { pathToFileURL } from 'node:url'
 
 export const sdkImport = (sdk, file) =>
   import(pathToFileURL(resolve(sdk, file)).href)
-export const fixture =
-  '000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc'
+// Legacy synthetic receipts bind a particular VM, never the application.
+import { duel } from '../tests/cpl-vectors.mjs'
+export const fixture = duel.args.network
 
 // Runs only inside the disposable VM's boot hook, before a view exists.
 // No action constructor or setup authority is exposed to a page.
@@ -129,8 +130,6 @@ export async function createSandbox(sdk, release) {
       },
     },
   )
-  if (machine.snapshot().chain !== fixture)
-    throw Error('Unexpected PsiDE test fixture')
   // Keep up to four isolated test identities alive so Wallet read grants survive
   // a turn switch. Older kits support only one Home channel at a time.
   function call(actor, method, args = {}, approve = () => false) {
@@ -199,6 +198,8 @@ export async function createSandbox(sdk, release) {
         return machine.handle({ session: channel, type: 'stop', id })
       }
     },
+    // Only SDKs with the setup hook install a second, independent game token.
+    hasTestToken: seeded,
     receipts: messages,
     snapshot: () => machine.snapshot(),
     close: () => machine.close(),

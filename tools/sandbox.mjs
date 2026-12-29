@@ -43,6 +43,7 @@ const index = new TextDecoder()
 const lab = await createSandbox(sdk, release)
 const sessions = new Map()
 const methods = new Set([
+  'network',
   'inspect',
   'resolve',
   'token',

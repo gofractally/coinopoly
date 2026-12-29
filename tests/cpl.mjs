@@ -12,6 +12,7 @@ let now=duel.now
 Date.now = () => now * 1000
 const lab = await createSandbox(sdk, release)
 const { call } = lab
+const oplyTokenId = lab.hasTestToken ? 3 : 2
 const board = async (user = 'alice', after = '', first = 25) =>
   JSON.parse(await call(user, 'leaderboard', { after, first }))
 const score = (user, units, games) => ({
@@ -21,7 +22,11 @@ const score = (user, units, games) => ({
   net: (units / 100).toFixed(2),
   games,
 })
-const balance = async (user) => walletToken(await call(user, 'oply')).balance
+const balance = async user => {
+  // Single-channel simulators retire wallet grants on every user switch.
+  if (!lab.hasTestToken) assert(await call(user,'read_wallet',{},()=>true))
+  return walletToken(await call(user, 'oply')).balance
+}
 const own = (user) => ({
   trustee: user,
   beneficiary: user,
@@ -35,7 +40,7 @@ const incoming =
   (row) => {
     assert.equal(row.what, 'payment')
     assert.equal(row.user, user)
-    assert.equal(row.token, 3)
+    assert.equal(row.token, oplyTokenId)
     assert.equal(row.memo, memo)
     assert.equal(row.units, String(units))
     assert.deepEqual(row.from, inbox(user))
@@ -47,7 +52,7 @@ const accept = (user, allow = true) =>
   call(user, 'accept_oply', {}, (row) => {
     assert.equal(row.what, 'accept')
     assert.equal(row.user, user)
-    assert.equal(row.token, 3)
+    assert.equal(row.token, oplyTokenId)
     assert.equal(row.amount, '')
     assert.equal(row.units, '')
     return allow
@@ -56,7 +61,7 @@ const gift = (amount, allow = true) =>
   call('alice', 'send_oply', { user: 'bob', amount }, (row) => {
     assert.equal(row.what, 'payment')
     assert.equal(row.amount, amount)
-    assert.equal(row.token, 3)
+    assert.equal(row.token, oplyTokenId)
     assert.deepEqual(row.from, own('alice'))
     assert.deepEqual(row.to, inbox('bob'))
     assert.equal(row.standing, null)
@@ -239,7 +244,7 @@ try {
   assert.equal(asset.issuer, 'oply')
   assert.equal(asset.symbol, 'OPLY')
   assert.equal(asset.precision, 2)
-  assert.equal(asset.id, 3)
+  assert.equal(asset.id, oplyTokenId)
   assert.equal(asset.balance, null)
   assert.equal(asset.eligible, true)
   const pending = () => call('alice', 'oply_inbox')
@@ -358,11 +363,12 @@ try {
   assert.equal(await call('alice', 'oply_inbox'), '0.00')
   assert.deepEqual(await board(), duelBoard)
   for (const user of people) {
+    if (!lab.hasTestToken) assert(await call(user,'read_wallet',{},()=>true))
     assert.equal(
       walletToken(await call(user, 'token', { id: 1 })).balance,
       '100.0000',
     )
-    assert.equal(
+    if (lab.hasTestToken) assert.equal(
       walletToken(await call(user, 'token', { id: 2 })).balance,
       '1000.00',
     )

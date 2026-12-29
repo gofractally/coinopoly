@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createChatBlocks } from '../src/chat-blocks.js'
 import { chatProblem } from '../src/chat-safety.js'
-import { CHAIN_ID } from '../src/network.js'
+import { bindNetwork, CHAIN_ID } from '../src/network.js'
+bindNetwork('ab'.repeat(32))
 
 const link = chatProblem('https://example.com')
 const ad = 'AI flagged an ad or an unrelated product.'

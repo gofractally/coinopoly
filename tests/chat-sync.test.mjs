@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {bindNetwork} from '../src/network.js'
 import {createChatSync} from '../src/chat-sync.js'
 import {createChatBlocks} from '../src/chat-blocks.js'
 import {createChatGuard,unavailable} from '../src/chat-guard.js'
@@ -45,7 +46,8 @@ function world(t) {
         assert.equal(state.user,user)
         assert.equal(user,p.user)
         switch(method){
-          case 'settings_read': if(d.down)throw Error('offline')
+          case 'settings_read':
+            if(d.down)throw Error('offline')
             return files.get(user) || null
           case 'settings_allowed':return grants.has(user)
           case 'settings_request':
@@ -64,7 +66,7 @@ function world(t) {
         }
       },
     }
-    d.open=()=>sync.attach(plugin)
+    d.open=()=>sync.attach(plugin,async()=>bindNetwork((d.wrongNetwork?'cd':'ab').repeat(32)))
     d.switchTo=user=>{state.user=user;state.session++;return watcher()}
     return d
   }
@@ -183,4 +185,22 @@ test('denied grant, reload, reconnect, missing model and failed unseal keep safe
   await c.sync.refresh()
   assert.equal(c.writes+c.asks,0)
   assert.equal(w.stored().choice.policy,rules)
+})
+
+test('a Home network change cannot be bypassed by a grant or a cached local choice',async t=>{
+  const w=world(t),cache=new Map(),first=w.device('first',cache)
+  await first.open()
+  first.sync.save(null,'')
+  await first.sync.refresh()
+  const b=w.device('wrong',cache)
+  b.wrongNetwork=true
+  await b.open()
+  assert.equal(b.sync.status.phase,'network')
+  assert.equal(b.guard.check('Hello'),unavailable)
+  await b.sync.retry()
+  assert.equal(b.asks+b.writes,0)
+  b.wrongNetwork=false
+  await b.switchTo('carol')
+  assert.equal(b.sync.status.phase,'permission')
+  assert.equal(b.guard.check('Hello'),'')
 })

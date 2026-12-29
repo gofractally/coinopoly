@@ -50,7 +50,7 @@ const rules = '<div class="ante-rules"><b>How the pot pays out</b>' +
   '<small>'+(TEST_NETWORK?'Test network. ':'')+'Wallet asks before payment. Seats and deposits are public.</small></div>'
 
 export function anteLobby({root, me, wallet, html, available, canSeat, write, read, connectStake, recoverStake}) {
-  const key = 'cryptopoly.antes.v1.' + CHAIN_ID + '.' + me
+  const key = () => CHAIN_ID && 'cryptopoly.antes.v1.' + CHAIN_ID + '.' + me
   const $ = selector => root.querySelector(selector)
   const valid = () => root.isConnected && available()
   const ids = new Set(), rows = new Map(), assets = new Map(), loading = new Set()
@@ -66,14 +66,14 @@ export function anteLobby({root, me, wallet, html, available, canSeat, write, re
   const header = (row,t) => '<div class="ante-facts"><span>Per seat<b>'+price(row,t)+'</b></span><span>Full pot<b>'+price(row,t,row.seats)+'</b></span><span>Seats<b>'+row.accounts.length+' / '+row.seats+'</b></span></div>'
   const limit = 32
   try {
-    const saved = JSON.parse(localStorage.getItem(key) || '[]')
+    const saved = JSON.parse((key() && localStorage.getItem(key())) || '[]')
     if (Array.isArray(saved)) for (const id of saved.slice(-limit)) if (typeof id==='string' && idPattern.test(id)) ids.add(id)
   } catch { /* The account query also finds paid seats. */ }
   function remember(id, keep=true) {
     if (ids.has(id) === keep) return
     if (keep) ids.add(id)
     else ids.delete(id)
-    try { localStorage.setItem(key, JSON.stringify([...ids].slice(-limit))) } catch {}
+    try { if (key()) localStorage.setItem(key(), JSON.stringify([...ids].slice(-limit))) } catch {}
   }
   function put(row) {
     const seat = seatState(row,me)

@@ -1,8 +1,10 @@
 // The standalone practice bundle imports the game without this Home adapter.
+import { CHAIN_ID, bindNetwork } from '../src/network.js'
 import { registerHomeAI } from '../src/home-ai.js'
 import { chatSync } from '../src/chat-sync.js'
 import { clientPlugin } from '@psibase/common-lib'
 import { lobbyQuery } from './generated/lobby.pql'
+import { roomQuery } from './generated/room.pql'
 import { checkedIdentity, tokenId, walletToken } from '../src/accounts.js'
 
 type Terms = {
@@ -35,13 +37,20 @@ type Share = {
   nonce: string
 }
 type Request<T> = { args: T; result: string }
+type TableLine = { session: Uint8Array; seat: number; nonce: Uint8Array; text: string }
+type ReceivedLine = TableLine & { author: string; signature: Uint8Array }
 type Methods = {
+  network: Request<Record<string, never>>
   lobby: Request<Record<string, never>>
   stake: Request<{ id: string }>
   stake_seat: Request<{ id: string; seats: number; token: number; ante: string; create: boolean }>
   activate: Request<Terms & { id: string }>
   refund_seat: Request<{ id: string }>
   post_lobby: Request<{ text: string }>
+  sign_table_chat: { args: TableLine; result: Uint8Array }
+  verify_table_chat: { args: ReceivedLine; result: Uint8Array }
+  report_room_post: { args: {room: string; target: string; author: string}; result: boolean }
+  report_live_message: { args: {author: string; text: string; proof: Uint8Array}; result: boolean }
   list_game: Request<{ code: string; seats: number }>
   settings_allowed: { args: { user: string }; result: boolean }
   settings_request: { args: { user: string }; result: boolean }
@@ -80,7 +89,10 @@ type Methods = {
 
 const plugin = clientPlugin<Methods, Record<string, never>>()
 registerHomeAI(plugin)
-void chatSync.attach(plugin)
+const connect = async () => bindNetwork(await plugin.call('network', {}))
+void chatSync.attach(plugin, connect)
+// The disposable PsiDE preview has no persistent Files or session events.
+if (!chatSync.managed) void connect().catch(() => {})
 // Catch up on another device's edits when returning to Home. Re-reading
 // a matching document never schedules a write or requests a new grant.
 if (chatSync.managed) {
@@ -103,7 +115,13 @@ const bridge = {
     plugin.call('stake_seat', { id, seats, token: tokenId(token), ante, create }),
   activate: (id: string, terms: Terms) => plugin.call('activate', { ...terms, id }),
   refundSeat: (id: string) => plugin.call('refund_seat', { id }),
-  postLobby: (text: string) => plugin.call('post_lobby', { text }),
+  postLobby: (text: string, account: string) => plugin.callAs(account, 'post_lobby', { text }),
+  signTableChat: (line: TableLine, me: string) => plugin.callAs(me, 'sign_table_chat', line),
+  verifyTableChat: (line: ReceivedLine, me: string) => plugin.callAs(me, 'verify_table_chat', line),
+  reportRoomPost: (target: string, author: string, me: string) =>
+    plugin.callAs(me, 'report_room_post', { room: 'lobby', target, author }),
+  reportLiveMessage: (author: string, text: string, proof: Uint8Array, me: string) =>
+    plugin.callAs(me, 'report_live_message', { author, text, proof }),
   listGame: (code: string, seats: number) => plugin.call('list_game', { code, seats }),
   watchLobby(onUpdate: (snapshot: unknown, followed: boolean) => void, onEnd: (error?: string) => void) {
     return plugin.live(lobbyQuery.request(), item => {
@@ -112,6 +130,18 @@ const bridge = {
         if (result.kind !== 'data' || !result.data || result.errors.length)
           throw Error('The public lobby needs a fresh snapshot.')
         onUpdate(result.data.lobby, item.followed)
+      } catch (error) {
+        onEnd(String(error))
+      }
+    }, onEnd)
+  },
+  watchRoom(onUpdate: (messages: unknown, followed: boolean) => void, onEnd: (error?: string) => void) {
+    return plugin.live(roomQuery.request(), item => {
+      try {
+        const result = roomQuery.read(item.answer)
+        if (result.kind !== 'data' || !result.data || result.errors.length)
+          throw Error('Could not open lobby chat.')
+        onUpdate(result.data.roomMessages, item.followed)
       } catch (error) {
         onEnd(String(error))
       }
@@ -144,9 +174,12 @@ const bridge = {
     return (await plugin.call('tokens', {})).map((row) => walletToken(row))
   },
   async info(session = '') {
+    if (!CHAIN_ID) await connect()
     const [user, account, data] = await plugin.call('inspect', { session })
-    if (!user || account === '0') throw Error('Choose a PsiDE test account.')
-    return { ...JSON.parse(data), user, account }
+    if (!user || account === '0') throw Error('Choose a Home account.')
+    const info = JSON.parse(data)
+    if (info.network !== CHAIN_ID) throw Error('The Home network changed. Reopen Coinopoly.')
+    return { ...info, user, account }
   },
   async workRound(window = 0) {
     return JSON.parse(await plugin.call('work_round', { window }))
@@ -165,14 +198,16 @@ const bridge = {
   claim: (session: string) => plugin.call('claim', { session }),
 }
 Object.defineProperty(window, 'cryptopolyEscrow', {
-  // Check every call, including requests from a dialog that was already
-  // open when the connection dropped. The cold offline frame omits this adapter.
+  // An existing WebRTC channel can outlive the node connection. Let Vault
+  // decide if signed table text can use cached public keys. Transactions,
+  // new invitations and reports still require connectivity. Cold offline
+  // frames omit this adapter entirely.
   value: Object.freeze(
     Object.fromEntries(
       Object.entries(bridge).map(([name, fn]) => [
         name,
         (...args: unknown[]) =>
-          navigator.onLine === false
+          navigator.onLine === false && name !== 'signTableChat' && name !== 'verifyTableChat'
             ? Promise.reject(Error('Reconnect to Home to use your account.'))
             : Reflect.apply(fn, bridge, args),
       ]),

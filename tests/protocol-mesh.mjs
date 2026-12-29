@@ -12,6 +12,8 @@ for (const f of ['table','mesh','invitations','invitation-codec','protocol','rec
   files.set('/'+f+'.js',await readFile(new URL((['network','invitation-codec'].includes(f)?'../src/':'../src/')+f+'.js',import.meta.url)))
 for (const name of ['peer-preview.mjs','peer-codec.mjs']) files.set('/'+name,await readFile(join(sdk,name)))
 files.set('/schema',await readFile(new URL('../ui/message-schema',import.meta.url)))
+// Exercise synthetic work inside the in-memory browser fixture only.
+files.set('/network.js',files.get('/network.js').toString().replace('const TEST_NETWORK = false','const TEST_NETWORK = true'))
 const server=http.createServer((req,res)=>{
   if (!files.has(req.url)) return res.end('<!doctype html><title>Group test</title>')
   res.setHeader('Content-Type',req.url==='/schema'?'application/octet-stream':'application/javascript')
@@ -33,7 +35,8 @@ try {
     const {tableOptions,peer,recover,verifyProof,calculatePayouts,rankedPayouts,termsId}=await import('/protocol.js')
     const {table}=await import('/table.js')
     const {legalActions}=await import('/engine.js')
-    const {CHAIN_ID,TEST_NETWORK}=await import('/network.js')
+    const {bindNetwork,TEST_NETWORK}=await import('/network.js')
+    const CHAIN_ID=bindNetwork('ab'.repeat(32))
     const schema=new Uint8Array(await (await fetch('/schema')).arrayBuffer())
     const router=createPeerRouter('oply',schema)
     const check=(ok,message)=>{ if (!ok) throw Error(message) }

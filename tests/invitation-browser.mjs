@@ -37,7 +37,8 @@ try {
     const { invitations } = await import('/invitations.js')
     const { peer, verifyProof } = await import('/protocol.js')
     const { decodeEnvelope } = await import('/invitation-codec.js')
-    const { CHAIN_ID, TEST_NETWORK } = await import('/network.js')
+    const { bindNetwork, TEST_NETWORK } = await import('/network.js')
+    const CHAIN_ID = bindNetwork('ab'.repeat(32))
     const require = (x, msg) => {
       if (!x) throw Error(msg)
     }

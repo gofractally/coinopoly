@@ -1,7 +1,6 @@
 query {
   lobby {
     games { host code seats expiresIn }
-    messages { from text id }
     stakes { id seats token ante accounts remaining status session confirmed claimed }
     myStakes { id seats token ante accounts remaining status session confirmed claimed }
   }

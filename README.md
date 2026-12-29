@@ -6,7 +6,7 @@ A free 3D property game for 1–4 players on Psibase. Buy blockchains, collect r
 
 Open the `gofractally/coinopoly` checkout in PsiDE and choose **Tests** → **Run all**. From the same folder, run `psidk test .` or list cases with `psidk test . --list`. Both runners use [tests/suite.json](tests/suite.json) and the sources in this checkout. No deployment is required.
 
-The suite runs 274 cases from 49 files, including trading, protocol replay, incremental saves and AI. The worker mining and full Chrome storage reload checks still use their separate runners.
+The suite covers trading, network binding, protocol replay, incremental saves and AI. The worker mining and full Chrome storage reload checks still use their separate runners.
 
 To check the real IndexedDB implementation, run `node tests/solo-storage-browser.mjs` with Node 22+, Playwright Core and its WebKit and Chromium browsers. It starts a disposable loopback server and uses fresh profiles to exercise migration, interrupted writes, signed recovery, stale tabs and cleanup. See [Offline play](OFFLINE.md) for how saves are stored.
 
@@ -14,25 +14,64 @@ To check the real IndexedDB implementation, run `node tests/solo-storage-browser
 
 The repository root is a complete PsiDE project. Open the folder containing `app.toml` in PsiDE or use its GitHub importer with `gofractally/coinopoly`. Choose the matching SDK for this branch and build the project. The game, services, icons, sound code, interface definitions, tests and play rules live here. No parent Psibase source checkout, signing keys or external AI service is needed to build.
 
-For a command-line build, use a prepared service-v1 PsiDE SDK with its matching clpsi, Python 3.9+ and Node.js 22.13+. Set `PSIDE_SDK` to the extracted SDK folder. Check `pside.lock` in your checkout against the SDK’s `sdk/cargo.lock`. The SDK supplies the Cargo workspace used by the Rust components. Always build through PsiDE.
+For a command-line build, use the native `psidk` from the PsiSDK installation whose `ide/sdk/cargo.lock` matches `pside.lock`. Build and verify from an unmodified checkout. No chain, source edits, network ID or signing credentials are required.
 
 ```sh
-git clone https://github.com/gofractally/coinopoly.git
-cd coinopoly
-export PSIDE_SDK=/path/to/PsiDE
-python3 tools/build.py --clean --out ../coinopoly-build
-node --test tests/*.test.mjs
-node tests/cpl.mjs "$PSIDE_SDK" ../coinopoly-build/release
-node tests/token.mjs "$PSIDE_SDK" ../coinopoly-build/release
-node tests/ante-chain.mjs "$PSIDE_SDK" ../coinopoly-build/release
-node tools/sandbox.mjs "$PSIDE_SDK" ../coinopoly-build/release 4873
+export PSIDK_HOME=/path/to/installed/PsiSDK
+export PATH="$PSIDK_HOME:$PATH"
+psidk build . --release --out ../coinopoly-build --zip ../Coinopoly.zip
+psidk verify ../Coinopoly.zip
+psidk test .
 ```
 
-The script checks interfaces, compiles the app, exports `Coinopoly.zip` and verifies the release against its embedded source. Inspect `verification.json` alongside the ZIP. Choose a fresh output directory for every build. Open the [local store](http://127.0.0.1:4873/) while the sandbox is running. Use its player links for a multiplayer test or [play solo](http://127.0.0.1:4873/play/). Stopping the sandbox discards its test ledger. The Home shortcut is for the separate Home preview.
+### Check the target providers
 
-The command-line tests use a disposable VM. For browser tests install Playwright Core separately, set `PLAYWRIGHT_MODULE` to its absolute `index.mjs` path and install Chrome. Run `node tests/protocol-mesh.mjs` for two to four browser peers. Keep dependencies, build outputs, local configurations and credentials outside the checkout.
+The public lobby uses Chat’s `postAppRoom`. Signed messages use Contacts’ `verifyApp`. The release SDK interface snapshot predates these actions and the change to 32-byte claim verifiers. Use schemas from the actual target network. `transact.getTransaction` and `verify-r1.verifySys` must both use the full stored-code hash in each claim. Coinopoly reads the verifier from the installed R1 code row, enforces a successful one-byte result, and projects only the chain ID and time from the native status row.
 
-The default build targets the test ledger. See [deployment and escrow](ESCROW.md), [network work](MINING.md) and [offline builds](OFFLINE.md) before targeting another network. This development project is for play with valueless test tokens only.
+For an offline check, put each compiled service schema in a directory as `chat.json`, `contacts.json`, `tokens.json`, `transact.json` and `verify-r1.json`. The helper also accepts the `NAME/interfaces/NAME/service.schema.json` layout of built account folders. Missing or different interfaces fail the check.
+
+```sh
+python3 tools/build.py --providers ../target-schemas --check-only
+```
+
+To do the same check and then produce a verified archive in one step, replace `--check-only` with `--out ../checked-coinopoly`. The helper uses Python 3.9+ and calls native `psidk` for all compilation and verification. Compare the installed interfaces against the intended network before enabling transactions.
+
+### Service tests
+
+With Node.js 22.13+ and a local installation of the same SDK, exercise the active ledger binding, isolation from foreign payment requests, room policy and compiled settlement code.
+
+```sh
+export PSIDE_SDK="$PSIDK_HOME/ide"
+node tests/network-portability.mjs "$PSIDE_SDK" ../coinopoly-build
+node tests/lobby-policy-chain.mjs "$PSIDE_SDK" ../coinopoly-build
+```
+
+The end-to-end settlement test requires a freshly booted, disposable local psinet with auth-any test accounts, an installed Coinopoly and the matching psibase CLI. It checks the chain ID before creating accounts or issuing a token. It funds two seats, verifies rollback of incorrect transfers, checks both R1 calls in the trace and collects the resulting balances. The test makes persistent records on that test ledger.
+
+```sh
+PSINET_HOST=playtest.localhost node tests/playground-settlement.mjs "$PSIDE_SDK" \
+  "$PSIBASE" "$SOCKET" "$EXPECTED_CHAIN_ID" --disposable
+```
+
+The additional live event integration scripts (`lobby-chain.mjs`, `ante-chain.mjs` and `escrow.mjs`) require an SDK simulator that passes block time as the third parameter of the host's four-argument `events` callback. Older simulators report an error after the first successful submission on a subscribed stream.
+
+The default release disables synthetic work. Use a separate output tree to exercise test-only PoWeR Play receipts. The simulator bundled with this SDK omits native checker code rows and still has account-based claims. Its lab build uses the matching SDK checker while the release always requires the native stored-code verifier. Never deploy the lab build.
+
+```sh
+node tools/power-mode.mjs --disposable-lab --out ../coinopoly-lab
+cd ../coinopoly-lab
+psidk build . --release --out ../coinopoly-lab-build
+node tests/table-chat-receipt.mjs "$PSIDE_SDK" ../coinopoly-lab-build
+node tests/cpl.mjs "$PSIDE_SDK" ../coinopoly-lab-build
+node tests/token.mjs "$PSIDE_SDK" ../coinopoly-lab-build
+node tools/sandbox.mjs "$PSIDE_SDK" ../coinopoly-lab-build 4873
+```
+
+Open the [local store](http://127.0.0.1:4873/) while the sandbox is running. Use its player links for multiplayer or [play solo](http://127.0.0.1:4873/play/). Stopping the sandbox discards its test ledger.
+
+The command-line tests use a disposable VM. For browser tests install Playwright Core separately, set `PLAYWRIGHT_MODULE` to its absolute `index.mjs` path and install Chrome. Run `node tests/protocol-mesh.mjs "$PSIDE_SDK"` for two to four browser peers. Keep dependencies, build outputs, local configurations and credentials outside the checkout.
+
+The same default bundle runs on compatible networks. Home supplies the chain ID at runtime. The client and service enforce that ID on signed game terms. Use the disposable lab variant only in the test VM. See [deployment and escrow](ESCROW.md), [network work](MINING.md) and [offline builds](OFFLINE.md) before targeting another network. This development project is for play with valueless test tokens only.
 
 ## Start playing
 
@@ -70,6 +109,12 @@ Open **OPLY ranks** to see your pending balance at `@oply/yourname`. To withdraw
 A search can use up to six workers. CPU load can increase heat and battery use. Pause or stop at any time. Missing work or signatures prevent the entire table from scoring. The local preview uses simulated rounds and pays no real PSI. Read [how mining works](MINING.md) and [what the signatures establish](PROTOCOL.md).
 
 ## Chat and computer players
+
+Open **Game lobby** to read the public `oply/lobby` timeline from Chat. The first post creates it. **Open in Chat** follows the same messages in Chat. Public messages can remain in transaction history. At the table, conversation uses the existing WebRTC peer channels and never enters the room or the signed game proof.
+
+The Coinopoly plugin uses the current account’s Vault K1 key for every lobby post and every peer text message, including signed-in practice tables. Guests can play and use game commands. Sign in to exchange text. The transaction authorizes a lobby post, and Chat checks the independent signature against Contacts. A peer verifies the sender’s account, application, session, seat, message ID and exact text before displaying a line. If the node becomes unavailable, an established WebRTC table can continue exchanging signed text while Vault has the verified keys available. Choosing **Report** opens Civility through Chat. Submitting evidence discloses that line and proof in transaction history, even after the table has closed.
+
+The service calls Chat through its pinned `postAppRoom` interface. The `client/rooms.rs` binding uses the owner methods of `chat-client-api/src/rooms.rs`. Listings and chat use independent PQL LiveQueries. The original message table keeps its storage slot for upgrades. Historical posts stay in the original service and only the new room receives new messages.
 
 Type `/help` in chat to see commands. Built-in and tournament opponents run locally. A compatible Home can offer optional model sharing, banter and text review with separate permissions. Voice is unfiltered. See [model data and integration](AI.md) and [terms and chat safety](appstore/terms.md).
 

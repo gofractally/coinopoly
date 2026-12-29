@@ -2,11 +2,41 @@
 use psibase::{kv_get, sha256, status_key, AccountNumber, DbId, KvHandle, KvMode, StatusRow};
 
 pub const APP: AccountNumber = AccountNumber::new(psibase::account_raw!("oply"));
-pub const PSIDE_FIXTURE: &str = "000000027ef905cd6f42a86d923fb96f89944beca3e6f9d4f1b8019dcded7ecc";
-// A different chain needs a reviewed rebuild of both the service and the client.
-pub const ALLOWED_NETWORK: &str = PSIDE_FIXTURE;
-// Separate opt-in for networks that install the reviewed PowerPlay extension.
-// The fixture never calls a miner, even if a caller could install a mock.
+
+// Both the plugin and the service rebuild the signed PSSZ bytes from the
+// exact same fields. An account can disclose one line after a table ends.
+pub const TABLE_CONTEXT: &[u8] = b"oply.table-chat.v2";
+pub const TABLE_TAG: [u8; 4] = *b"VK02";
+pub type TableLine = ([u8; 4], [u8; 32], u8, u64, [u8; 16], String, Vec<u8>);
+
+pub fn table_payload(line: &TableLine) -> Option<Vec<u8>> {
+    let (tag, session, seat, author, nonce, text, _) = line;
+    if *tag != TABLE_TAG || *session == [0; 32] || *seat >= 4 || *author == 0
+        || *nonce == [0; 16] || text.is_empty() || text.trim() != text
+        || text.len() > 1080 || text.encode_utf16().count() > 360
+        || text.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    {
+        return None;
+    }
+    Some(psio::to_pssz(&(*tag, *session, *seat, *author, *nonce, text.clone())))
+}
+
+pub fn table_receipt(proof: &[u8]) -> Option<(TableLine, Vec<u8>)> {
+    if proof.len() > 2048 {
+        return None;
+    }
+    let line: TableLine = psio::from_pssz(proof).ok()?;
+    if line.6.len() != 68 || psio::to_pssz(&line).as_slice() != proof {
+        return None;
+    }
+    let body = table_payload(&line)?;
+    Some((line, body))
+}
+
+// Neither synthetic tickets nor native mining are enabled in a normal install.
+// Disposable tests can opt into synthetic tickets independently of chain identity.
+pub const TEST_NETWORK: bool = false;
+// Native mining also requires an exact match with the reviewed PowerPlay binary.
 pub const NATIVE_POWER: bool = false;
 pub const PWP: AccountNumber = AccountNumber::new(psibase::account_raw!("pwp"));
 pub const PWP_CODE: &str = "480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a";
@@ -14,7 +44,7 @@ pub const GAME_BITS: u8 = 13;
 pub type WorkRound = (u32, [u8; 32], u8, [u8; 32], u32);
 
 pub fn native_installed() -> bool {
-    if !NATIVE_POWER || ALLOWED_NETWORK == PSIDE_FIXTURE || block().0 != ALLOWED_NETWORK {
+    if !NATIVE_POWER || TEST_NETWORK {
         return false;
     }
     let db = KvHandle::new(DbId::Native, &[], KvMode::Read);
@@ -73,13 +103,6 @@ pub struct OpenGame {
 }
 
 #[derive(Clone, Default, psio::GraphqlObject)]
-pub struct LobbyPost {
-    pub id: u64,
-    pub author: u64,
-    pub text: String,
-}
-
-#[derive(Clone, Default, psio::GraphqlObject)]
 pub struct Stake {
     pub id: String,
     pub seats: u32,
@@ -96,7 +119,6 @@ pub struct Stake {
 #[derive(Clone, Default, psio::GraphqlObject)]
 pub struct Lobby {
     pub games: Vec<OpenGame>,
-    pub messages: Vec<LobbyPost>,
     pub stakes: Vec<Stake>,
 }
 
@@ -106,10 +128,15 @@ pub fn hex(value: &[u8]) -> String {
 
 pub fn block() -> (String, u32) {
     let native = KvHandle::new(DbId::Native, &[], KvMode::Read);
-    let row = kv_get::<StatusRow, _>(&native, &status_key())
-        .unwrap()
-        .unwrap();
-    (hex(&row.chainId), row.current.time.ticks())
+    // This row belongs to the node. Project only the two fields we consume:
+    // chainId and current.time. Decoding the entire consensus record ties a
+    // game to unrelated changes in validator, claim and header formats.
+    let bytes = psibase::native::kv_get_bytes(&native, &psio::to_key(&status_key()))
+        .expect("Chain status is missing");
+    let status = psio::PsszView::<StatusRow>::trusted(&bytes);
+    let chain = status.field::<0>();
+    let time = status.field::<1>().field::<2>();
+    (hex(chain.bytes()), u32::from_le_bytes(time.bytes().try_into().unwrap()))
 }
 
 pub fn session_id(
@@ -165,7 +192,7 @@ pub mod query {
     pub struct Query(pub Box<dyn Read>);
     #[psio::graphql_object]
     impl Query {
-        /// Open practice tables, current paid tables and the latest public messages.
+        /// Open practice tables and current paid tables.
         fn lobby(&self) -> Lobby {
             self.0.lobby()
         }

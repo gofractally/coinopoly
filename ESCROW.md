@@ -1,6 +1,6 @@
 # Testing settlement in PsiDE
 
-**This build uses disposable test tokens.** No live service has been installed. The local test chain creates Alice, Bob, Carol, Door and Other with 100.0000 test PSI each. The shared sandbox also gives Alice and Bob 1,000.00 test CHIPS each. Closing the local server discards the ledger. The wallet in a normal practice game is a score display.
+**Use disposable test tokens in the local VM.** A network installation can transfer real assets. The local test chain creates Alice, Bob, Carol, Door and Other with 100.0000 test PSI each. The shared sandbox also gives Alice and Bob 1,000.00 test CHIPS each. Closing the local server discards the ledger. The wallet in a normal practice game is a score display.
 
 ## Open funded games
 
@@ -98,15 +98,17 @@ The disposable ledger uses 420-second windows measured from chain time, a fixed 
 
 ## Before use outside the sandbox
 
-`shared/oply_types.rs` pins `ALLOWED_NETWORK` to `PSIDE_FIXTURE`. Both the Rust service and the plugin enforce the pin. The browser checks `info().sandbox` separately. Never point the test harness at real users. A live deployment needs reviewed account authorities for the escrow, a verified chain and asset policy, deployed action and query services, fresh wallet integration and independent review of the signing and settlement rules. The network pin alone is insufficient.
+The ordinary bundle takes no chain parameter. The UI asks the Coinopoly plugin for the chain bound by Home. The plugin checks network-bearing terms against `host::chain()` before opening Wallet and the service rechecks them against `StatusRow.chainId` before registering a table. Signed games, chat preferences and cached deposits stay tied to the original chain. Reopen the view when changing networks.
+
+Never point the test harness at real users. A live deployment needs reviewed account authorities for escrow, a verified asset policy, deployed action and query services, Wallet integration and independent review of signing and settlement rules.
 
 Plan for durable evidence storage and deadline monitoring before relying on a five-minute window. The test environment assumes reachable peers and a user who can respond during a dispute. A participant may disconnect or withhold a reveal before a new checkpoint is signed. In that case only previously signed progress can be enforced. Losing contact or missing the deadline can forfeit an otherwise valid position. The design has no automatic adjudication of who caused a disconnect.
 
 ## Optional native PoWeR Play integration
 
-A chain-specific build disables reward games unless explicitly enabled at generation. A network with the reviewed PoWeR Play extension can be targeted separately for integration testing.
+The standard bundle disables mining and accepts free OPLY games without work. Run `node tools/power-mode.mjs --power-play --out ../coinopoly-power` for an integration build with the reviewed service, or use `--disposable-lab` for the synthetic work tests in an isolated VM. Neither option selects a chain.
 
-The `--power-play` option in `tools/target-network.mjs` adds the optional `tools/optional/pwp/contract.json` schema and enables the native work path in the game and service. The offline dependency check compares local schemas only. The integration needs the reviewed `PowerPlay.psi` service on that network. The service compares the installed `pwp` WebAssembly SHA-256 to `480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a`. A different binary requires review and a fresh build. The game expects a round denominated in native PSI token 1.
+The `--power-play` option in `tools/power-mode.mjs` adds the supplied `tools/optional/pwp/contract.json` schema and enables the native work path in the game and service. The offline dependency check compares local schemas only. The integration needs the reviewed `PowerPlay.psi` service on that network. The service compares the installed `pwp` WebAssembly SHA-256 to `480f0e8a013f5825ebe1c4d182471cd13e7a4aeca243db271d1a71fe63777d4a`. A different binary requires review and a fresh build. The game expects a round denominated in native PSI token 1.
 
 1. Read `workRound()` or `workRound(window)` from the client. They use the pinned service's `workRound` and `workAt` methods. Only current or still-open previous rounds can accept new work.
 2. Let `scope` be the raw SHA-256 of the ASCII string `coinopoly/miner/v1|session|index|account` using the lowercase hex session, zero-based decimal roll index and unsigned decimal account number. Use the challenge described above. Derive the ticket seed by SHA-256 over the prefix `powerplay/app-ticket/v1` followed by a zero byte, the raw round seed, the app account number in eight little-endian bytes, the raw scope and raw challenge digest. The round program still comes from the original round seed.

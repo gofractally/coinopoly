@@ -1,3 +1,5 @@
+import {messageActions} from './message-actions.js'
+import {chatSync} from './chat-sync.js'
 import {chatBlocks} from './chat-blocks.js'
 import {moderatedIncoming} from './chat-moderation.js'
 import {chatGuard, unavailable, limited} from './chat-guard.js'
@@ -20,13 +22,21 @@ export function roomRef(value,home) {
 const remaining=until=>Math.max(0,Math.ceil((until-Date.now())/1000))
 const time=seconds=>Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s'
 
+// Refresh even in an empty lobby. Reading settings and checking messages
+// are separate from the subscription to the public feed.
+export function lobbyReview(guard,phase) {
+  if(phase==='network')return {paused:true,label:'Reconnecting to your account…'}
+  if(guard.suspended)return {paused:true,label:phase==='loading'?'Loading chat settings…':'Chat paused. Couldn’t open your chat settings.'}
+  return {paused:guard.failed,label:guard.status}
+}
+
 export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,accountChanged,manual,connectStake,recoverStake}) {
   const me=inbox?.account
   const home=/^oply\./.test(location.host)
     ? location.protocol+'//home.'+location.host.slice(location.host.indexOf('.')+1)+'/@oply/'
     : location.origin+location.pathname
   let table,root,timer,stop,following=false,loading=false,writing=false,pending,lastRead=0,stakes
-  let offGuard,offBlocks,lines=[]
+  let offGuard,offSync,offBlocks,lines=[],checking=false,room
   let games=[],source='',waitingUntil=0,waitingFor=''
   const requests=new Map(), selected=new Set()
   const $=selector=>root?.querySelector(selector)
@@ -48,10 +58,20 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       status('Select and copy this text.')
     }
   }
+  function updateReview(){
+    if(!active())return
+    const {paused,label}=lobbyReview(chatGuard,chatSync.status.phase)
+    $('#hall-review').textContent=label
+    $('[data-hall=post]').disabled=checking || writing || paused || !room?.ready || !publicOK()
+  }
   function dispose() {
     offGuard?.()
+    offSync?.()
+    checking=false
     offBlocks?.()
-    lines=[]
+    closeRoom()
+    window.removeEventListener('online',connectRoom)
+    window.removeEventListener('offline',connectRoom)
     clearInterval(timer)
     timer=undefined
     stop?.()
@@ -127,7 +147,7 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     target.innerHTML=content
   }
   function acceptSnapshot(data){
-    if(!active() || !current() || !Array.isArray(data?.games) || !Array.isArray(data?.messages))return
+    if(!active() || !current() || !Array.isArray(data?.games))return
     stakes?.snapshot(data)
     const prev=games.find(g=>g.host===me)?.code
     games=data.games.filter(g=>g && validAccount(g.host) && codePattern.test(g.code) && [2,3,4].includes(g.seats) && Number(g.expiresIn)>0)
@@ -139,8 +159,56 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     source=''
     paintGames()
     if(!table && prev!==games.find(g=>g.host===me)?.code)paintHost()
-    lines=data.messages.slice(-64).filter(m=>m && validAccount(m.from) && typeof m.text==='string' && m.text.length<=240)
-    paintFeed()
+  }
+  // The game stream and the Chat stream have independent lifetimes. An
+  // empty room has a valid first snapshot and is created only on posting.
+  function closeRoom(){
+    const previous=room
+    room=undefined
+    lines=[]
+    previous?.stop?.()
+  }
+  function connectRoom(){
+    closeRoom()
+    if(!active())return
+    const feed=$('#hall-feed')
+    const state=$('#hall-status')
+    const input=$('#hall-message')
+    const notice=(label,text,retry=false)=>{
+      state.textContent=label
+      feed.snapshot=null
+      feed.backlog=null
+      feed.innerHTML='<div class="lobby-empty"><small>'+text+'</small>'+
+        (retry?button('retry-chat','Try again'):'')+'</div>'
+      input.disabled=true
+      updateReview()
+    }
+    if(!current())return notice('Sign in','Sign in through Home to chat.')
+    if(!navigator.onLine)return notice('Offline','Chat will reconnect when you’re online.')
+    if(!wallet?.watchRoom)return notice('Unavailable','Open Coinopoly in Home to chat.')
+    notice('Connecting','Loading messages…')
+    const stream=room={ready:false}
+    const watching=()=>room===stream && active() && current()
+    const failed=()=>{
+      if(!watching())return
+      closeRoom()
+      notice('Unavailable','Couldn’t load lobby chat.',true)
+    }
+    try {
+      const cancel=wallet.watchRoom((messages,live)=>{
+        if(!watching())return
+        if(!Array.isArray(messages))return failed()
+        lines=messages.slice(-64).filter(m=>m && validAccount(m.from) && validAccount(m.via) &&
+          typeof m.text==='string' && m.text.length<=240 && /^\d{1,20}$/.test(m.id))
+        stream.ready=true
+        input.disabled=false
+        state.textContent=live?'Live':'Connected'
+        updateReview()
+        paintFeed()
+      },failed)
+      if(room===stream)stream.stop=cancel
+      else cancel()
+    } catch { failed() }
   }
   function paintFeed(){
     if(!active() || !current())return
@@ -148,41 +216,56 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     const version=chatGuard.version
     // Backlog should be filtered without replying to people for old posts.
     feed.backlog??=new Set(lines.map(m=>String(m.id)))
-    const snapshot=JSON.stringify([version,lines.map(m=>[m.id,m.from,m.text,chatBlocks.blocked('@'+m.from)])])
-    if(feed.snapshot!==snapshot) {
+    const rowsBefore=feed.snapshot
+    const snapshot={version,lines:lines.map(m=>({...m,blocked:chatBlocks.blocked('@'+m.from)}))}
+    if(rowsBefore?.version!==version || rowsBefore.lines.length!==lines.length || snapshot.lines.some((row,i)=>{
+      const old=rowsBefore.lines[i]
+      return old.id!==row.id || old.from!==row.from || old.via!==row.via || old.text!==row.text || old.blocked!==row.blocked
+    })) {
       feed.snapshot=snapshot
       const rows=lines.map(()=>''), reasons=lines.map(()=>null)
       const render=()=>{
         if(!active() || !current() || feed!==$('#hall-feed') || feed.snapshot!==snapshot || version!==chatGuard.version)return
         const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<30
-        const note=reasons.find(r=>r===unavailable || r===limited) ||
+        const note=reasons.includes(unavailable)?'Unchecked messages are hidden.':reasons.find(r=>r===limited) ||
           (reasons.includes(null)?'Checking chat…':reasons.some(Boolean)?'Some messages were filtered.':'')
         feed.innerHTML=rows.join('')+(note?'<small>'+html(note)+'</small>':'') ||
           '<div class="lobby-empty"><b>Welcome to the lobby</b><small>Say hello or ask who wants to play.</small></div>'
+        if(wallet.reportRoomPost)for(const line of feed.querySelectorAll('p[data-line]')){
+          const m=snapshot.lines[Number(line.dataset.line)]
+          if(m && m.from!==me)messageActions(line,m.from,()=>{
+            if(!current() || feed.snapshot!==snapshot || !active())throw Error('Lobby changed')
+            return wallet.reportRoomPost(String(m.id),m.from,me)
+          },status)
+        }
         if(follow)feed.scrollTop=feed.scrollHeight
       }
       for(const [i,m] of lines.entries()){
         const complete=reason=>{
           reasons[i]=reason
-          if(!reason)rows[i]='<p><b class="'+(m.from===me?'mine':'')+'">@'+html(m.from)+'</b> <bdi>'+html(m.text)+'</bdi></p>'
+          if(!reason){
+            const source=m.via==='oply'?'':m.via==='chat'?'Chat':'@'+m.via
+            const byline=source?'<span class="hall-via"> via '+html(source)+'</span>':''
+            rows[i]='<p data-line="'+i+'"><b class="'+(m.from===me?'mine':'')+'">@'+html(m.from)+'</b>'+
+              byline+' <bdi>'+html(m.text)+'</bdi></p>'
+          }
         }
         const key='@'+m.from
         if(m.from!==me && chatBlocks.blocked(key)){complete('blocked');continue}
         let approved=false
-        void moderatedIncoming(key,m.text,{
+        void Promise.resolve(moderatedIncoming(key,m.text,{
           id:'lobby:'+m.id,
           history:m.from===me || feed.backlog.has(String(m.id)) || !/^\d{1,20}$/.test(String(m.id)),
           show:()=>{approved=true},
           warn:n=>inbox.warnChat?.(m.from,n),
           active:()=>active() && current() && feed===$('#hall-feed') && feed.snapshot===snapshot
-        }).then(reason=>{
+        })).then(reason=>{
           complete(approved?'':reason || 'hidden')
           render()
         })
       }
       render()
     }
-    $('#hall-status').textContent=following?'Live':'Connected'
   }
   async function read(){
     if (loading || !publicOK() || !active() || document.hidden) return
@@ -195,13 +278,18 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     } catch {
       if(view!==root || !active())return
       source='Public games unavailable. Use a room code.'
-      $('#hall-status').textContent='Reconnecting'
       paintGames()
     } finally { loading=false }
   }
   function tick(){
     if(!active())return dispose()
-    if(!current() && me) { release(); status('The active account changed. Reopen Coinopoly.'); return dispose() }
+    if(!current() && me) {
+      release()
+      connectRoom()
+      $('#hall-message').value=''
+      status('The active account changed. Reopen Coinopoly.')
+      return dispose()
+    }
     stakes?.tick()
     if(table && !writing && remaining(table.until)===0){
       release()
@@ -225,15 +313,16 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     updateRequests()
     if(!following && Date.now()-lastRead>=5000)void read()
   }
-  async function write(fn) {
+  async function write(fn,{chat=false}={}) {
     if(writing || !publicOK()) throw Error('Connect through Home to use the public lobby.')
     writing=true
-    status('Waiting for the account to approve…')
+    updateReview()
+    status(chat?'Posting…':'Waiting for the account to approve…')
     try {
       await fn()
-      status('Saved to the public lobby.')
-    } finally { writing=false }
-    if(active())void read()
+      status(chat?'':'Saved to the public lobby.')
+    } finally { writing=false;updateReview() }
+    if(!chat && active())void read()
   }
   async function unlist(){
     if(table?.listed || games.some(g=>g.host===me)){
@@ -245,6 +334,8 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     paintGames()
   }
   async function act(action,el){
+    if(action==='open-chat')return window.cryptopolyDock.open('chat','/rooms/oply/lobby')
+    if(action==='retry-chat')return connectRoom()
     if(writing)throw Error('Finish the pending lobby action first.')
     if(action==='copy-in') return copy(pending.ref)
     if(!current())throw Error('Sign in to Psibase to request a seat.')
@@ -252,13 +343,24 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       const field=$('#hall-message'), text=field.value.trim()
       if(!text || new TextEncoder().encode(text).length>240)throw Error('Write a message of up to 240 UTF-8 bytes.')
       const version=chatGuard.version, owner=root
-      if(chatGuard.model)status('Checking message…')
-      const reason=await chatGuard.check(text,true)
-      if(owner!==root || !current() || version!==chatGuard.version || field.value.trim()!==text)return
-      if(reason)throw Error(reason)
-      await write(()=>wallet.postLobby(text))
-      if(field.value.trim()===text)field.value=''
-      field.focus()
+      const stream=room
+      if(!stream?.ready || checking || lobbyReview(chatGuard,chatSync.status.phase).paused)return
+      checking=true
+      updateReview()
+      status(chatGuard.model?'Checking message…':'')
+      try {
+        const reason=await chatGuard.check(text,true)
+        if(owner!==root || !current() || room!==stream)return
+        if(version!==chatGuard.version || field.value.trim()!==text || reason===unavailable){status('');return}
+        if(reason)throw Error(reason)
+        await write(()=>wallet.postLobby(text,me),{chat:true})
+        if(owner===root && current()){
+          if(field.value.trim()===text)field.value=''
+          field.focus()
+        }
+      } finally {
+        if(owner===root){checking=false;updateReview()}
+      }
       return
     }
     if(action==='refresh') return read()
@@ -320,10 +422,12 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       '<div id="open-games"></div></section>'+
       '<section><h3>Join by code</h3><div class="hall-row"><input id="join-code" placeholder="Host.code or invite link" aria-label="Room code" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">'+button('code','Join',!current()||!canPlay())+'</div><div id="room-preview"></div></section>'+
       '<section><h3>Host a practice room</h3><div id="room-host"></div></section></div>'+
-      '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status"></small></div>'+
+      '<section class="hall-talk"><div class="hall-row"><h3>Lobby chat</h3><small id="hall-status" role="status"></small>'+
+      (window.cryptopolyDock?.open?button('open-chat','Open in Chat <span aria-hidden="true">↗</span>'):'')+'</div>'+
       '<div id="hall-feed" role="log" aria-label="Public chat" aria-live="polite"></div>'+
       '<div class="hall-row"><input id="hall-message" aria-label="Public message" placeholder="Message everyone…" maxlength="240" autocomplete="off" '+(!publicOK()?'disabled':'')+'>'+button('post','Post',!publicOK())+'</div>'+
-      '<small>Public posts stay on chain. Listings last up to an hour. No links, ads or personal details. <span data-chat-status>'+html(chatGuard.status)+'</span>. Change in Game settings.</small></section></div>'+
+      '<small>Public posts stay on chain. No links, ads or personal details.</small>'+
+      '<div class="hall-row hall-review"><small id="hall-review" role="status"></small><button type="button" data-do="settings">Game settings</button></div></section></div>'+
       '<input hidden id="room-copy" aria-label="Copy invite" readonly><div id="room-notice" role="status"></div>'+
       button('manual','Manual connection options')+'</div>')
     root=document.getElementById('public-hall')
@@ -333,12 +437,17 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
       stakes=anteLobby({root:panel,me,wallet,html,available:publicOK,write,read,connectStake,recoverStake,
         canSeat:()=>canPlay() && !table && !remaining(waitingUntil)})
     }
-    $('#hall-status').textContent=publicOK()?'Connecting':'Sign in to Home'
     root.addEventListener('click',async e=>{
       const b=e.target.closest('button[data-hall]')
       if(!b || b.disabled)return
       b.disabled=true
-      try{await act(b.dataset.hall,b)}catch(e){status(e.message)}finally{b.disabled=false}
+      const owner=root
+      try{await act(b.dataset.hall,b)}catch(e){if(owner===root)status(e.message)}finally{
+        if(owner===root){
+          if(b.dataset.hall==='post')updateReview()
+          else b.disabled=false
+        }
+      }
     })
     root.addEventListener('change',e=>{
       const field=e.target
@@ -358,11 +467,16 @@ export function publicLobby({inbox,wallet,html,modal,notify,play,canPlay,account
     source=publicOK()?'Loading the table list…':'Sign in through Home for public games.'
     paintGames()
     // Refilter even when a quiet lobby has no new PQL snapshot.
-    offGuard=chatGuard.subscribe(()=>{if(lines.length)paintFeed()})
+    updateReview()
+    offSync=chatSync.subscribe(updateReview)
+    offGuard=chatGuard.subscribe(()=>{updateReview();if(lines.length)paintFeed()})
     offBlocks=chatBlocks.subscribe(()=>{
       if(active() && current()){paintGames();if(lines.length)paintFeed()}
     })
     timer=setInterval(tick,1000)
+    window.addEventListener('online',connectRoom)
+    window.addEventListener('offline',connectRoom)
+    connectRoom()
     if(publicOK()) {
       void read()
       if(wallet.watchLobby) {

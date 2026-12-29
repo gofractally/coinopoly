@@ -1,3 +1,5 @@
+import { signTableChat, receiveTableChat, tableChatStatus } from './receipts.js'
+import { messageActions } from './message-actions.js'
 import { chatGuard } from './chat-guard.js'
 import { chatBlocks } from './chat-blocks.js'
 import { moderatedIncoming, peerKey, warningText } from './chat-moderation.js'
@@ -56,6 +58,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   root.className = 'conversation'
   root.setAttribute('aria-label', 'Table chat')
   root.innerHTML = `<div class="calltools"></div>
+   <small class="chat-identity" role="status" hidden></small>
    <small class="blocked-players" role="status" hidden></small>
    <div class="chatlines" role="log" aria-live="polite" aria-relevant="additions">
     <div class="chatstart">${icon('lock-keyhole', 15)}<span>Keep it friendly. No links, ads or personal details. Players may use AI to check text. Voice is unfiltered.</span></div>
@@ -65,9 +68,18 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
   const get = (id) => root.querySelector(id)
   const lines = get('.chatlines'),
     flag = get('.blocked-players'),
+    identity = get('.chat-identity'),
     tools = get('.calltools'),
     form = get('form'),
     compose = get('input')
+  const refreshIdentity = () => {
+    const reason = tableChatStatus(s)
+    identity.hidden = !reason
+    identity.textContent = reason
+    compose.placeholder = reason ? 'Game commands · /help' :
+      chatGuard.model ? 'AI checks text · /help' : 'Message the table or type /help'
+    return reason
+  }
   const posts = messageClock()
   let unread = 0,
     localTrack,
@@ -110,6 +122,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
         : btn('enter', 'headphones', 'Join voice')
     tools.innerHTML = `<span class="voice-caption ${both ? 'green' : ''}">${icon(localTrack && !muted ? 'mic' : 'mic-off', 14)}${text}${state}</span>
       ${blocked && localTrack ? btn('play', 'volume-2', 'Listen') : ''}${controls}`
+    refreshIdentity()
     compose.disabled = stopped
     form.querySelector('button').disabled = stopped || checking
     changed()
@@ -233,7 +246,7 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       update()
     }
   })
-  function append(from, body) {
+  function append(from, body, proof = new Uint8Array()) {
     s.chatActivity?.(from)
     const scroll = from === s.me || lines.scrollHeight - lines.scrollTop - lines.clientHeight < 20
     const el = document.createElement('div')
@@ -247,6 +260,14 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     text.textContent = body
     if (badge) el.insertAdjacentHTML('afterbegin', badge(from))
     el.append(stamp, who, text)
+    const author = peers[from]?.key, me = s.introduction?.accounts?.[s.me]
+    if (proof.length && author?.startsWith('@') && me && globalThis.cryptopolyEscrow?.reportLiveMessage) {
+      messageActions(el, author.slice(1), () => {
+        if (stopped || me !== globalThis.cryptopolyDock?.account || author !== peerKey(s, from))
+          throw Error('Table changed')
+        return globalThis.cryptopolyEscrow.reportLiveMessage(author.slice(1),body,proof,me)
+      }, notice, 'Share this line and its signed receipt with Chat and Civility for review? Nothing is submitted yet.')
+    }
     lines.append(el)
     while (lines.children.length > 101) lines.children[1].remove()
     if (!root.isConnected || !root.offsetWidth || document.hidden) unread++
@@ -269,6 +290,8 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     if (!text || stopped || checking) return
     // Commands originate only in local input. Received text is never executable.
     if (handleCommand?.(text,compose)) return
+    const reason = refreshIdentity()
+    if (reason) return notice(reason)
     if (!available()) return notice('Chat is blocked for the other players. Game commands still work.')
     if (posts.remaining(s.me)) return notice('Wait three seconds between messages.')
     const version=chatGuard.version
@@ -278,9 +301,11 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       const reason=await chatGuard.check(text,true)
       if(stopped || version!==chatGuard.version || normalize(compose.value)!==text)return
       if(reason)return notice(reason)
+      const seal = await signTableChat(s, text)
+      if(stopped || version!==chatGuard.version || normalize(compose.value)!==text)return
       const recipients = others.filter(reachable)
       if (!recipients.length || !posts.take(s.me)) return
-      for (const peer of recipients) send({ text }, peer.id)
+      for (const peer of recipients) send({ text, seal }, peer.id)
       append(s.me, text)
       compose.value = ''
       compose.focus()
@@ -309,15 +334,18 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
       update()
     } else {
       const text = normalize(item.text)
-      if (!text || !posts.take(peer.id))return
+      if (!text || text !== item.text || tableChatStatus(s) || !posts.take(peer.id)) return
       const revision = peer.revision
-      moderatedIncoming(peer.key, text, {
-        active: () => !stopped && peer.revision === revision,
-        show: () => append(from, text),
-        warn: n => {
-          if (!stopped) send({ warning: n }, from)
-        },
-      })
+      void receiveTableChat(s,from,text,item.seal).then(proof => {
+        if (stopped || peer.revision !== revision) return
+        return moderatedIncoming(peer.key, text, {
+          active: () => !stopped && peer.revision === revision,
+          show: () => append(from, text, proof),
+          warn: n => {
+            if (!stopped) send({ warning: n }, from)
+          },
+        })
+      }).catch(() => {})
     }
   }
   function syncBlocks(initial = false) {
@@ -347,11 +375,16 @@ export function createSocial(pc, s, send, { notice, changed, badge, handleComman
     update()
   }
   syncBlocks(true)
+  refreshIdentity()
+  window.addEventListener('online', refreshIdentity)
+  window.addEventListener('offline', refreshIdentity)
   const unsubscribe = chatBlocks.subscribe(() => syncBlocks())
   function stop() {
     if (stopped) return
     stopped = true
     unsubscribe()
+    window.removeEventListener('online', refreshIdentity)
+    window.removeEventListener('offline', refreshIdentity)
     leave()
     for (const { sound } of others) {
       sound.pause()

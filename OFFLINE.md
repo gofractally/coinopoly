@@ -11,6 +11,10 @@
 
 Home remembers successful sign-ins and confirmed acting paths. It shows who is acting for whom in its own selector. Only the effective name goes to the game. A cached name is a label. Signing in again, sending funds, issuing invitations by name, earning rewards and changing roles require the connected services. Signing out clears automatic selection. **Forget** removes a saved path. A confirmed key removal also drops dependent paths. An unavailable key check preserves the last known profile until the next successful check.
 
+## Keeping a signed-in table open
+
+If the node becomes unreachable during a game, leave both windows open. Players who already exchanged signed messages can keep chatting over the existing WebRTC connection while Vault has their verified keys available. Coinopoly checks every message before displaying it. A missing key, a locked Vault or an account change can interrupt text chat. Reconnect before using the public lobby, submitting a report or starting a new invitation.
+
 ## Local games for 2–4 people
 
 Connect the players to the same Wi-Fi or wired network. Internet access is unnecessary once everyone has the cached game. The Mac preview addresses point to that computer only. For another computer, install the same preview there or prepare the same HTTPS deployment on each device.
@@ -18,7 +22,7 @@ Connect the players to the same Wi-Fi or wired network. Internet access is unnec
 1. Choose **New game → Host LAN**. In a connected window choose **New game → Play on the local network** first. Set the number of players, rounds, nickname and piece.
 2. Select **Create invites**. Give each guest a different invite using **Save file** and local file sharing or copy and paste. Keep the codes private. They contain local connection information and expire after 15 minutes.
 3. Each guest chooses **Join LAN**, opens the invite file or pastes the code, and returns the generated answer. On the host, open or paste each answer and click **Connect guest**.
-4. Wait for the WebRTC links, check the roster and use table chat. Everyone chooses **Ready up** and confirms the practice terms. Each player starts with 1,000 simulated credits. Names are unverified. LAN games have no wallet, points, voice, mining or leaderboard credit.
+4. Wait for the WebRTC links and check the roster. Guest tables support game commands only. Text chat requires a signed-in account invitation. Everyone chooses **Ready up** and confirms the practice terms. Each player starts with 1,000 simulated credits. Names are unverified. LAN games have no wallet, points, voice, mining or leaderboard credit.
 
 Leave the windows open for the duration of a multiplayer game. If the local links fail, check the browser’s local-network permission and use a network that allows devices to communicate with one another. Blocking multicast name resolution or isolating clients on guest Wi-Fi can prevent direct links. New invites require new answers.
 

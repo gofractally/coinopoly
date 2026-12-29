@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createSandbox, fixture } from '../tools/lab.mjs'
+import { createSandbox } from '../tools/lab.mjs'
 import { tokenId, walletToken, checkedIdentity } from '../src/accounts.js'
 import { newSeat, signProof, termsId, random } from '../src/receipts.js'
 
@@ -60,14 +60,13 @@ try {
     /peer account/,
   )
   const before = await tokens('alice')
-  assert.deepEqual(
-    before.map((t) => t.label),
-    ['psi', 'alice.chips'],
-  )
+  const sandbox = JSON.parse((await call('alice', 'inspect', {session:''}))[2]).sandbox
+  assert.deepEqual(before.map((t) => t.label), sandbox ? ['psi', 'alice.chips'] : ['psi'])
   assert(before.every((t) => t.eligible && t.balance === null))
-  assert.equal(before[1].issuer, 'alice')
-  assert.equal(before[1].precision, 2)
-  assert.equal(before[1].symbol, 'CHIPS')
+  const chips = await token('alice', 2)
+  assert.equal(chips.issuer, 'alice')
+  assert.equal(chips.precision, 2)
+  assert.equal(chips.symbol, 'CHIPS')
   await assert.rejects(token('bob', 777), /unknown token/i)
   assert.throws(() => walletToken(['1', 'psi', 'psi', 'psi', '4', '', ''], 2))
   const read = (actor, decision) =>
@@ -91,7 +90,7 @@ try {
   )
   const seats = await Promise.all([newSeat(), newSeat()])
   const terms = {
-    network: fixture,
+    network: lab.snapshot().chain,
     accounts,
     token: 2,
     ante: '250',

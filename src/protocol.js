@@ -8,7 +8,7 @@ import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 // One authoritative rules engine, whether all seats are local or held by
 // independent WebRTC peers. The UI only sees states signed by every seat.
 import {
-  check, random, newSeat, soloSeat, termsId, importKeys, canonical, sha, hex, hex32, checkReveal, validPiece,
+  check, bindTableChat, signTableChat, receiveTableChat, tableChatStatus, random, newSeat, soloSeat, termsId, importKeys, canonical, sha, hex, hex32, checkReveal, validPiece,
   initial, advance, signProof, checkSignature, signMarket, checkMarket, signPing, checkPing, replay, calculatePayouts, rankedPayouts, checkRankedDelivery,
   MIN_REWARD_ROUNDS, REWARD_SECONDS, RANKED_BITS, signCompletion, checkCompletion, LEGACY_BOARD_HASH
 } from './receipts.js'
@@ -175,7 +175,7 @@ export function backups() {
       if (key?.startsWith(PREFIX)) {
         try {
           const data=JSON.parse(localStorage.getItem(key))
-          if (data?.session===key.slice(PREFIX.length) && hex32(data.session) && data.bundle?.meta &&
+          if (data?.session===key.slice(PREFIX.length) && hex32(data.session) && data.bundle?.meta?.terms?.network===CHAIN_ID &&
             Number.isSafeInteger(data.savedAt)) list.push(data)
         } catch { /* Ignore corrupt entries from other tables. */ }
       }
@@ -1071,12 +1071,16 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     check(m.seat===i && hex32(m.parent),'Unexpected message sender or state')
     if (!sidebandOpen() || m.parent!==state().proof.hash) return true
     if (m.type==='chat') {
+      if (tableChatStatus(s)) return true
       const text=chatText(m.text)
-      if(s.social)s.social.receive({text},i)
-      else void moderatedIncoming(peerKey(s,i),text,{
-        show:()=>addChat(i,text),active:sidebandOpen,
-        warn:warning=>direct(i,{type:'chat-warning',warning})
-      })
+      if(s.social)s.social.receive({text,seal:m.seal},i)
+      else void receiveTableChat(s,i,text,m.seal).then(proof=>{
+        if(!sidebandOpen())return
+        return moderatedIncoming(peerKey(s,i),text,{
+          show:()=>addChat(i,text,undefined,proof),active:sidebandOpen,
+          warn:warning=>direct(i,{type:'chat-warning',warning})
+        })
+      }).catch(()=>{})
     }
     else {
       check(pauseIntents.has(m.intent),'Invalid pause request')
@@ -1168,8 +1172,7 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
     const finish=reason=>{
       if(version!==chatGuard.version)return false
       if(reason){ if(outgoing)throw Error(reason);return false }
-      accept()
-      return true
+      return accept() ?? true
     }
     const result=chatGuard.check(text,outgoing)
     if(!outgoing)return deliver(result,finish)
@@ -1182,9 +1185,9 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
       if(sidebandOpen() && !s.state.players[seat]?.out) addChat(seat,line,{online:!!online})
     })
   }
-  function addChat(seat,text,reply) {
+  function addChat(seat,text,reply,proof) {
     if (s.messages.length>=CHAT_LIMIT) s.messages.shift()
-    s.messages.push({seat,text,...reply})
+    s.messages.push({seat,text,...reply,...(proof?.length ? {proof} : {})})
     if (!reply && seat===state().data.state.actor) resetIdle(false)
     emit('chat')
     if (!reply && seat===state().data.state.actor) emit('clock')
@@ -1195,6 +1198,8 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
   }
   function chat(input) {
     check(sidebandOpen(),'Chat is available during play')
+    const reason = !local && tableChatStatus(s)
+    check(!reason, reason)
     const text=chatText(input)
     checkSoloChat()
     return checkLine(text,true,()=>{
@@ -1208,7 +1213,15 @@ export function tableControls(s,{emit,send,direct,connected,state,closed,blocked
         connected()
         const other=s.names.map((_,i)=>i).filter(i=>i!==me() && !chatBlocks.blocked(peerKey(s,i)))
         check(other.length>0,'Chat is blocked for the other players')
-        for(const i of other)direct(i,{type:'chat',parent:state().proof.hash,seat:me(),text})
+        const version=chatGuard.version
+        return signTableChat(s,text).then(seal=>{
+          if(!sidebandOpen() || version!==chatGuard.version)return false
+          connected()
+          for(const i of other)if(!chatBlocks.blocked(peerKey(s,i)))
+            direct(i,{type:'chat',parent:state().proof.hash,seat:me(),text,seal})
+          addChat(me(),text)
+          return true
+        })
       }
       addChat(me(),text)
     })
@@ -1326,8 +1339,8 @@ function makeSession(options,callbacks,local,recovery=false) {
   async function wallet(session='') {
     check(ledger && typeof ledger.info==='function','Open this table in Home')
     const info=await ledger.info(session)
-    check(info?.sandbox===TEST_NETWORK && typeof info.account==='string' && info.network===CHAIN_ID &&
-      info.network!==ZERO, 'Use a signed-in account on the configured network')
+    check(CHAIN_ID && info?.sandbox===TEST_NETWORK && typeof info.account==='string' && info.network===CHAIN_ID &&
+      info.network!==ZERO, 'Use a signed-in account on the current Home network')
     if (meta) check(info.account===meta.terms.accounts[me()] && info.network===meta.terms.network,
       'Home account or network changed')
     return info
@@ -1372,6 +1385,7 @@ function makeSession(options,callbacks,local,recovery=false) {
     }
     if (preset) Object.assign(meta,{mode:'practice',preset})
     publicKeys=await importKeys(meta.publicKeys,terms)
+    if (!local && !recovery) bindTableChat(s,terms,sessionId,me())
     genesis=await initial(meta)
     // Bind human-facing terms and rules to the transport check as well.
     challenge=await sha(canonical({sessionId,genesis:genesis.proof.hash}))

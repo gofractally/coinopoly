@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-import { createSandbox, fixture, sdkImport } from '../tools/lab.mjs'
+import { createSandbox, sdkImport } from '../tools/lab.mjs'
 
 const [sdk, release] = process.argv.slice(2)
 assert(sdk, 'Pass the PsiDE SDK directory')
@@ -21,8 +21,8 @@ if (release) {
       assert.equal(name, user)
       assert.ok(BigInt(account) > 0n)
       const info = JSON.parse(data)
-      assert.equal(info.network, fixture)
-      assert.equal(info.sandbox, true)
+      assert.equal(info.network, await lab.call(user, 'network'))
+      assert.equal(info.network, lab.snapshot().chain)
       console.log('Read the compiled client plugin as @' + name)
     }
   } finally {

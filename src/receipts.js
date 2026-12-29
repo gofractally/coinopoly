@@ -427,3 +427,70 @@ export function calculatePayouts(ante, balances, eligible=balances.map(()=>true)
   for (let i=0;i<rest;++i) amounts[order[i].i]++
   return amounts.map(x=>typeof ante==='string'?String(x):Number(x))
 }
+
+// The WebRTC channel authenticates the seat. Vault authenticates each
+// line independently, including at practice tables without a ledger row.
+// A screen name or an anonymous seat key never establishes an account.
+const chats = new WeakMap()
+export function bindTableChat(s, terms, session, seat) {
+  const accounts = s.introduction?.accounts
+  if (s.lan || !Array.isArray(accounts) || accounts.length !== terms.accounts.length ||
+      !accounts[seat] || !hex32(session) || new Set(accounts).size !== accounts.length) {
+    chats.delete(s)
+    return
+  }
+  chats.set(s, {accounts:[...accounts], session, seat, recent:new Set()})
+}
+export function tableChatStatus(s) {
+  const b = chats.get(s)
+  if (!b) return 'Text chat requires a Home account invitation. Game commands still work.'
+  if (s.me !== b.seat || globalThis.cryptopolyDock?.account !== b.accounts[b.seat] ||
+      b.accounts.some((name,i)=>name !== s.introduction?.accounts?.[i]))
+    return 'Sign in with your invited account to use text chat.'
+  const wallet = globalThis.cryptopolyEscrow
+  if (!wallet?.signTableChat || !wallet.verifyTableChat)
+    return 'Connect to Home and Vault to use text chat.'
+  return ''
+}
+function activeChat(s, b) {
+  const reason = tableChatStatus(s)
+  check(!reason && b && b === chats.get(s), reason || 'Table changed')
+}
+function tableLine(b, seat, nonce, text) {
+  check(Number.isInteger(seat) && seat >= 0 && seat < b.accounts.length &&
+    typeof text === 'string' && !!text && text.length <= 360 && text.trim() === text &&
+    !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text),
+    'Invalid table message')
+  return {session:unhex(b.session), seat, nonce, text}
+}
+export async function signTableChat(s, text) {
+  const b = chats.get(s)
+  activeChat(s, b)
+  const nonce = crypto.getRandomValues(new Uint8Array(16))
+  const line = tableLine(b, b.seat, nonce, text)
+  const signature = await globalThis.cryptopolyEscrow.signTableChat(line, b.accounts[b.seat])
+  activeChat(s, b)
+  check(signature instanceof Uint8Array && signature.length === 68, 'Vault could not sign this message.')
+  // Only the nonce and versioned signature travel beside the original
+  // text in the existing RTC game frame. Rebuild all other fields locally.
+  return [...nonce, ...signature]
+}
+export async function receiveTableChat(s, from, text, seal) {
+  const b = chats.get(s)
+  activeChat(s, b)
+  check(from !== b.seat && Array.isArray(seal) && seal.length === 84 &&
+    seal.every(x=>Number.isInteger(x) && x>=0 && x<256), 'Invalid table receipt')
+  const nonce = Uint8Array.from(seal.slice(0,16))
+  const line = tableLine(b, from, nonce, text)
+  const id = from + ':' + hex(nonce)
+  check(!b.recent.has(id), 'Repeated table message')
+  const proof = await globalThis.cryptopolyEscrow.verifyTableChat({
+    ...line, author:b.accounts[from], signature:Uint8Array.from(seal.slice(16))
+  }, b.accounts[b.seat])
+  activeChat(s, b)
+  check(proof instanceof Uint8Array && proof.length > 68 && proof.length <= 2048, 'Invalid table receipt')
+  // Verification is asynchronous. A concurrent duplicate can finish first.
+  check(!b.recent.has(id), 'Repeated table message')
+  b.recent.add(id)
+  return proof
+}

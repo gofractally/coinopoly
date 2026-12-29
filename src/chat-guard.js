@@ -89,7 +89,7 @@ export function createChatGuard(defaultInvoke) {
     return result
   }
   return {check,configure,suspend,get suspended(){return suspended},get model(){return selected}, get policy(){return policy}, get failed(){return failed}, get version(){return version},
-    get status(){return suspended?'Chat paused · Check Game settings':failed?'AI review paused · Unchecked messages hidden': selected?'AI + local chat checks':'Local chat checks'},
+    get status(){return suspended?'Chat paused':failed?'AI review paused · Unchecked messages hidden': selected?'AI + local chat checks':'Local chat checks'},
     subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener)}}
 }
 export const chatGuard=createChatGuard()

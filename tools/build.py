@@ -1,53 +1,80 @@
 #!/usr/bin/env python3
-"""Build and verify Coinopoly from a standalone checkout with the pinned PsiDE SDK."""
+"""Build Coinopoly, verify its release, and optionally check a provider set."""
 import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import zipfile
+from tempfile import TemporaryDirectory
+
+
+def providers(root, accounts, run):
+    """Require all five exports from the intended network, including system services."""
+    pinned = json.loads((root / "dependencies.lock").read_bytes())["interfaces"]
+    with TemporaryDirectory() as tmp:
+        for name in pinned:
+            files = (accounts / (name + ".json"),
+                     accounts / "service" / (name + ".json"),
+                     accounts / name / "interfaces" / name / "service.schema.json")
+            path = next((p for p in files if p.is_file()), None)
+            if path is None:
+                raise SystemExit(f"Missing @{name} schema under {accounts}")
+            raw = json.loads(path.read_bytes())
+            contract = raw.get("schema", raw)
+            if contract.get("service") != name:
+                raise SystemExit(f"Expected @{name} in {path}")
+            (Path(tmp) / (name + ".json")).write_text(json.dumps(contract))
+        report = run("deps", "check", root, "--source", tmp, "--report", "json",
+                     stdout=subprocess.PIPE).stdout
+        rows = json.loads(report)["rows"]
+        if ({r["account"] for r in rows} != set(pinned)
+                or any(r["status"] != "exact" for r in rows)):
+            raise SystemExit("Provider schemas differ from dependencies.lock")
+        print("Matched", len(rows), "provider schemas")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sdk", type=Path, default=os.environ.get("PSIDE_SDK"),
-                        help="Prepared PsiDE SDK folder (default PSIDE_SDK)")
-    parser.add_argument("--out", required=True, type=Path, help="New directory outside this checkout")
-    parser.add_argument("--clean", action="store_true", help="Bypass PsiDE build caches")
+    parser.add_argument("--sdk", type=Path, default=os.environ.get("PSIDK_HOME"),
+                        help="Installed PsiSDK root holding psidk and ide/")
+    parser.add_argument("--out", type=Path, help="New directory outside this checkout")
+    parser.add_argument("--providers", type=Path, help="Provider directory with NAME.json or NAME/interfaces/NAME/service.schema.json")
+    parser.add_argument("--check-only", action="store_true", help="Check providers without a build")
+    parser.add_argument("--clean", action="store_true", help="Bypass build caches")
     args = parser.parse_args()
-    if not args.sdk:
-        parser.error("Pass --sdk or set PSIDE_SDK to the prepared PsiDE SDK directory")
+    if args.check_only and not args.providers:
+        parser.error("Pass --providers with --check-only")
+    if not args.out and not args.check_only:
+        parser.error("Pass --out for a build")
     root = Path(__file__).resolve().parents[1]
-    sdk, out = args.sdk.expanduser().resolve(), args.out.expanduser().resolve()
+    program = "psidk.exe" if os.name == "nt" else "psidk"
+    cli = (args.sdk.expanduser() / program if args.sdk else shutil.which(program))
+    if not cli:
+        parser.error("Install psidk or pass --sdk with its installation path")
+    cli = Path(cli).resolve()
+    sdk = cli.parent
+    lock = json.loads((root / "pside.lock").read_bytes())
+    kit = sdk / "ide/sdk/cargo.lock"
+    if not kit.is_file() or json.loads(kit.read_bytes()) != lock:
+        parser.error("This checkout requires the PsiSDK cargo profile " + lock["sdk"])
+
+    def psidk(*command, **kwargs):
+        return subprocess.run([cli, *command], cwd=root, check=True,
+                              env={**os.environ, "PSIDK_HOME": str(sdk)}, **kwargs)
+
+    if args.providers:
+        providers(root, args.providers.expanduser().resolve(), psidk)
+    if args.check_only:
+        return
+    out = args.out.expanduser().resolve()
     if out.exists() or root in out.parents or sdk in out.parents:
         parser.error("Choose a new output directory outside both the project and SDK")
-    lock = json.loads((root / "pside.lock").read_bytes())
-    kit = sdk / "sdk" / "cargo.lock"
-    if not kit.is_file() or json.loads(kit.read_bytes()) != lock:
-        parser.error("This checkout requires the service-v1 PsiDE SDK with fingerprint " + lock["sdk"])
-    program = "clpsi.exe" if os.name == "nt" else "clpsi"
-    cli = shutil.which(program, path=str(sdk / "bin")) or shutil.which(program)
-    if not cli:
-        parser.error("Install clpsi or use a prepared SDK containing bin/clpsi")
     out.mkdir(parents=True)
-    release = out / "release"
     bundle = out / "Coinopoly.zip"
-
-    def pside(*command, **kwargs):
-        return subprocess.run([cli, "pside", *command, "--sdk", sdk], cwd=out, check=True, **kwargs)
-
-    pside("deps", "check", root)
-    pside("build", root, *(["--clean"] if args.clean else []), "--out", release)
-    with zipfile.ZipFile(bundle, "x") as z:
-        for path in sorted(release.rglob("*")):
-            if path.is_symlink():
-                raise SystemExit("Unexpected symbolic link in release")
-            if path.is_file():
-                entry = zipfile.ZipInfo(path.relative_to(release).as_posix())
-                entry.compress_type = zipfile.ZIP_DEFLATED
-                z.writestr(entry, path.read_bytes())
-    data = pside("verify", bundle, "--report", "json", stdout=subprocess.PIPE).stdout
+    psidk("build", root, "--release", *(["--clean"] if args.clean else []),
+          "--out", out / "release", "--zip", bundle)
+    data = psidk("verify", bundle, "--report", "json", stdout=subprocess.PIPE).stdout
     (out / "verification.json").write_bytes(data)
     report = json.loads(data)
     if not (report.get("ok") and report.get("locked") and report.get("status") == "verified"

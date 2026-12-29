@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { sdkImport, fixture, readServices } from '../tools/lab.mjs'
+import { sdkImport, readServices } from '../tools/lab.mjs'
 
 const [sdk, release] = process.argv.slice(2)
 assert(sdk && release, 'Pass a local PsiDE SDK and a Coinopoly test build')
@@ -51,89 +51,50 @@ const live = async block => {
   return response.data.lobby
 }
 try {
-  assert.equal(initial.chain,fixture)
+  assert.match(initial.chain,/^[0-9a-f]{64}$/)
   enter('')
-  assert.deepEqual(await lobby(), {games:[],messages:[],stakes:[],myStakes:[]})
+  assert.deepEqual(await lobby(), {games:[],stakes:[],myStakes:[]})
   await assert.rejects(post('Anonymous'), /sign|Home account/i)
   await assert.rejects(list('012345abcdef',2), /sign|Home account/i)
   enter('alice')
   const requestId = ++id
   await send({type:'live',id:requestId,query:query.request})
-  assert.deepEqual(await live(),{games:[],messages:[],stakes:[],myStakes:[]})
+  assert.deepEqual(await live(),{games:[],stakes:[],myStakes:[]})
   assert.equal(messages.filter(m=>m.type==='receipt').length,0)
-  for (const bad of ['', ' ', 'two\nlines', 'hidden\u202e', '🪙'.repeat(61)]) {
-    await assert.rejects(post(bad),/one line/)
-  }
-  // Submit through the compiled plugin without relying on any UI checks.
-  for (const bad of [
-    'https : / / x . co', 'custom://game', 'hxxps://play', 'mailto:alice',
-    'ex ample [dot] com', 'e x a m p l e . c o m', 'foo[.]io', 'www dot foo dot xyz',
-    'foo。net', 'dіscord.gg/code', 'a@b.org', '127.0.0.1:8080', 't.me/game',
-    'f.u.c.k', '𝐟𝐮𝐜𝐤', 'sh1t', 'f***', 'send nudes', 'sexy pics',
-    'DM me', 'what’s your real name?', 'send me your phone #', 'how old are you?',
-    'where do you live?', 'text me on WhatsApp', 'call 555-123-4567',
-    'free gift card', 'free iPhone', 'Buy Nike shoes', 'buy my sneakers',
-    'follow me on TikTok', 'promo code', 'check out my store', 'click here', 'x'.repeat(20),
-  ]) {
-    await assert.rejects(post(bad), /game-friendly/i, bad)
-  }
-  assert.deepEqual((await lobby()).messages, [])
+  // This one-project VM deliberately has no Chat plugin. The game must
+  // remain usable and must not silently store a duplicate transcript.
+  await assert.rejects(post('Hello from the lobby'),/chat|plugin/i)
+  assert.equal(messages.filter(m=>m.type==='receipt').length,0)
   for (const bad of [['',2],['012345abcdef',5],['012345ABCDEf',2],['host:alice',4]]) {
     await assert.rejects(list(...bad),/Invalid practice table/)
   }
-  await post('  Ready for a practice game?  ')
-  const text = [{from:'alice',text:'Ready for a practice game?',id:'1'}]
-  assert.deepEqual((await live(lab.snapshot().block)).messages,text)
-  await assert.rejects(post('Spam'),/3 seconds/)
   await list('012345abcdef',3)
   const listing = {host:'alice',code:'012345abcdef',seats:3,expiresIn:3600}
   assert.deepEqual((await live(lab.snapshot().block)).games,[listing])
   await assert.rejects(list('001122334455',4),/10 seconds/)
   await send({type:'stop',id:requestId})
   enter('bob')
-  assert.deepEqual(await lobby(),{messages:text,games:[listing],stakes:[],myStakes:[]})
+  assert.deepEqual(await lobby(),{games:[listing],stakes:[],myStakes:[]})
   await assert.rejects(list('',0),/No listed game/)
-  await post('Count me in')
   await list('001122334455',4)
   assert.equal((await lobby()).games.length,2)
   await list('',0)
   await assert.rejects(list('001122334455',2),/10 seconds/)
   assert.deepEqual((await lobby()).games,[listing])
   now+=300
-  await post('Still open after five minutes')
+  await list('012345000000',2)
+  await list('',0)
   assert.deepEqual((await lobby()).games,[{...listing,expiresIn:3300}])
   now+=3299
-  await post('One second left')
+  await list('000000abcdef',2)
+  await list('',0)
   assert.equal((await lobby()).games[0].expiresIn,1)
   now++
+  enter('carol')
   await list('aabbccddeeff',2)
-  assert.deepEqual((await lobby()).games.map(g=>g.host),['bob'])
-  for (let i=0;i<65;i++) {
-    now+=3
-    await post('Line '+i)
-  }
-  enter('alice')
-  const recent=(await lobby()).messages
-  assert.equal(recent.length,64)
-  assert.equal(recent[0].text,'Line 1')
-  assert.equal(recent.at(-1).text,'Line 64')
-  assert.ok(recent.every((m,i) => m.from==='bob' && m.id===String(i+6)))
-  for (const good of [
-    'Trade DOT for LINK?', 'I bid 3.75 PSI', 'Mt. Gox', 'Pass', 'Coinbase/Kraken/Bullish',
-    'Nice roll. GG!', 'Trade DOT to me', 'Mt.Gox', 'Always hit the moon', 'Cash item',
-    'I can sell you my last property', 'Send me your offer', 'Join my table @bob 🎲',
-  ]) {
-    now+=3
-    await post(good)
-    assert.equal((await lobby()).messages.at(-1).text,good)
-  }
-  now+=3
-  await assert.rejects(post('  JOIN MY TABLE @bob 🎲  '),/30 seconds/)
-  now+=27
-  await post('Join my table @bob 🎲')
+  assert.deepEqual((await lobby()).games.map(g=>g.host),['carol'])
   assert.deepEqual(lab.snapshot().balances,initial.balances)
-  console.log('Lobby: service-side filtering, ordinary game messages and duplicate cooldown passed.')
-  console.log('Lobby: signed senders, live PQL, cooldowns, listing withdrawal, exact one-hour expiry, 64-message retention and unchanged wallet balances passed.')
+  console.log('Game listings passed without Chat. Verified signed senders, live PQL, cooldowns, withdrawal, exact one-hour expiry and unchanged balances.')
 } finally {
   lab.close()
   Date.now = clock

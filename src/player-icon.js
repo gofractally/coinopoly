@@ -1,5 +1,6 @@
 // Only Home's current identity and verified, named table introductions may
 // address Profiles. Nicknames, LAN packets and saved logs are display text.
+import { CHAIN_ID } from './network.js'
 import { validAccount } from './invitations.js'
 import { icon } from './icons.js'
 import { personCoin, ROBOT_PARTS } from './account-robots.js'
@@ -100,9 +101,9 @@ export function seatIcon(table, seat, online) {
 
 export async function setPlayerIcon(user, online) {
   user = validAccount(user) ? user : ''
-  const key = 'cryptopoly.profile.v1.' + user
+  const key = CHAIN_ID && 'cryptopoly.profile.v2.' + CHAIN_ID + '.' + user
   let saved
-  if (user) {
+  if (user && key) {
     try { saved = localStorage.getItem(key) } catch { /* Private browsing */ }
   }
   self = badge(user, saved)

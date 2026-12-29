@@ -81,6 +81,11 @@ async function start(mismatch=false,choices=[4,4],circuit=false) {
       window.escrow=funded ? Object.fromEntries(
         ['info','join','submit','claim','cancel','respond','finalize'].map(k=>[k,data=>window.wallet(k,data)])
       ) : null
+      if (funded) {
+        const source = other ? '/other-'+mismatch+'/network.js' : '/network.js'
+        const {bindNetwork}=await import(source)
+        bindNetwork((await window.escrow.info('')).network)
+      }
       if (funded) window.escrow.confirm=(session,sequence,hash)=>window.wallet('confirm',{session,sequence,hash})
       const rules=circuit||mismatch==='circuit'||mismatch==='sets' ? {openingRoll:true} : {}
       window.s=protocol.peer({name:['Alice','Bob'][i],piece,maxRounds:2,ante:1,escrow:window.escrow,...rules},

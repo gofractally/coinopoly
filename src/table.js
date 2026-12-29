@@ -3,7 +3,7 @@ import { copyPrices } from './share-prices.js'
 // every signature independently. No host can sign on another player's behalf.
 import { CHAIN_ID, TEST_NETWORK, NATIVE_POWER } from './network.js'
 import {
-  check, sha, random, newSeat, validPiece, hex32, canonical, termsId, importKeys,
+  check, bindTableChat, sha, random, newSeat, validPiece, hex32, canonical, termsId, importKeys,
   initial, advance, signMarket, checkMarket, signPing, checkPing, checkReveal, signProof, checkSignature,
   replay, calculatePayouts, rankedPayouts, checkRankedDelivery
 } from './receipts.js'
@@ -34,6 +34,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
   check(!cfg.earn || ((cfg.power===false || TEST_NETWORK || NATIVE_POWER) && rewards.enroll && rewards.attest),
     'Free OPLY rewards are unavailable on this network')
   const network=ledger ? CHAIN_ID : '0'.repeat(64)
+  check(network,'Wait for Home to confirm the current network')
   const s={
     ...cfg,stakeId:escrow?.stakeId,me,names:[...names],pieces:[piece],local:false,recovery:false,group:true,
     accepted:empty(),checkedIn:empty(),exitVotes:empty(),responded:empty(),
@@ -111,7 +112,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
 
   async function info(id=session||'') {
     const result=await ledger.info(id)
-    check(result.network===CHAIN_ID && result.sandbox===TEST_NETWORK &&
+    check(CHAIN_ID && result.network===CHAIN_ID && result.sandbox===TEST_NETWORK &&
       result.user===mesh.names[me] && result.account===mesh.numbers[me],
       'Account or network changed')
     return result
@@ -130,6 +131,7 @@ export async function table(mesh,{piece=0,callbacks={},rewards,escrow,lan=false}
     // Never sign or disclose a local wallet balance with the token metadata.
     if (asset) meta.asset=copy(asset)
     keys=await importKeys(meta.publicKeys,terms)
+    bindTableChat(s,terms,session,me)
     genesis=await initial(meta)
     Object.assign(s,{pieces:Object.freeze([...pieces]),sessionId:session,terms:copy(terms)})
     if (cfg.earn) work=rewardSession({
