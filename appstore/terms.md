@@ -40,7 +40,7 @@ A search can use up to six workers. CPU load can increase heat and battery use. 
 
 ## Offline practice
 
-Coinopoly looks up the public Profiles pictures of your active Home account and verified opponents. It saves a thumbnail of your own picture per account for offline play. Clearing site data removes it. Other players’ thumbnails stay in memory for the table. Missing pictures use robots generated on the device. The app sends no pictures in game messages, signed proofs or AI requests.
+Coinopoly looks up the public Profiles pictures of your active Home account and verified opponents. It saves a thumbnail of your own picture per account for offline play. Clearing site data removes it. Other players’ thumbnails stay in memory for the table. The Accounts plugin on this device draws account pictures. A silhouette appears if no picture is available. The app sends no pictures in game messages, signed proofs or AI requests.
 
 Home remembers successful login names and confirmed role paths for offline display. Only the selected name goes to the practice frame. The browser stores game files and one practice match per effective account, including its local game keys and roll seeds. Anyone sharing that browser profile may see those names and games. Local network games use unverified nicknames and simulated balances, with no transactions, mining or rewards. Starting a new solo match replaces the save. Finishing or settling clears it. Removing site data also removes your offline copy and progress. Practice tokens have no redemption value.
 

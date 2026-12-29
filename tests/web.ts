@@ -50,6 +50,6 @@ import "./turn-order.test.mjs";
 import "./web-compact.cases.mjs";
 import "./web-listing.cases.mjs";
 import "./web-oply-terms.cases.mjs";
-import "./web-player-icon.cases.mjs";
+import "./player-icon.test.mjs";
 import "./web-solo-save.cases.mjs";
 import "./web-run.mjs";

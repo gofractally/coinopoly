@@ -7,8 +7,10 @@ The built-in OpenAI image generator produced the static artwork. The release emb
 
 Several of the original illustrations use published photographs as likeness references. The photos are not packaged. Bytemaster follows the [Daniel Larimer portrait](https://usethebitcoin.com/crypto-personalities/all-you-need-to-know-about-daniel-larimer-the-cto-of-block-one/). Other references include [Vitalik Buterin](https://decrypt.co/230623/polymarket-raises-70-million-with-backing-from-vitalik-buterin-and-peter-thiel-fund), [Anatoly Yakovenko](https://en.bloomingbit.io/people?seq=74) and [Charlie Lee](https://www.businessinsider.com/litecoin-founder-charlie-lee-on-bitcoin-and-the-cryptocurrency-bubble-2018-1). Satoshi’s portrait deliberately leaves the identity unknown.
 
-## Account robots
+## Account pictures
 
-The fallback uses CommonApi’s personCoin with its original rim and robot recipes, bundled locally for independent builds. The snapshot comes from [Psibase account-image](https://github.com/gofractally/psibase/commit/6afecc2e62b4407041487a98641a3f7696f3f13a). Run [sync-robots.mjs](tools/sync-robots.mjs) only to refresh that snapshot. Tests pin the SVG for both display sizes.
+Coinopoly requests pictures through its own client plugin. The plugin forwards a typed batch of up to 64 account names and a pixel size to the Accounts plugin. Only the signed-in account and authenticated seats qualify. Accounts draws the pictures on the device.
+
+Each SVG is an image resource. A public Profiles photo sits within the inner edge of its frame. A missing photo leaves the robot visible. Without Accounts, players see a photo or a guest silhouette. Only the local player's photo thumbnail is saved for offline use.
 
 The robots are based on [Robohash Classic](https://robohash.org/) by Zikri Kader, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), redrawn as vectors with changes and new parts. See [credits](THIRD_PARTY.txt).

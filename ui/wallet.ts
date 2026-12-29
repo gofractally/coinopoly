@@ -41,6 +41,7 @@ type TableLine = { session: Uint8Array; seat: number; nonce: Uint8Array; text: s
 type ReceivedLine = TableLine & { author: string; signature: Uint8Array }
 type Methods = {
   network: Request<Record<string, never>>
+  pictures: { args: { accounts: string[]; size: number }; result: string[] }
   lobby: Request<Record<string, never>>
   stake: Request<{ id: string }>
   stake_seat: Request<{ id: string; seats: number; token: number; ante: string; create: boolean }>
@@ -105,6 +106,7 @@ if (chatSync.managed) {
   window.setInterval(refresh, 60_000)
 }
 const bridge = {
+  pictures: (accounts: string[], size: number) => plugin.call('pictures', { accounts, size }),
   async lobby() {
     return JSON.parse(await plugin.call('lobby', {}))
   },

@@ -15,6 +15,8 @@ interface! {
         fn login(user: String, service: String, chain: String);
         /// The active chain from the signed Home session, for binding terms and cache keys.
         fn network() -> String;
+        /// Request up to 64 public account pictures in the original seat order.
+        fn pictures(accounts: Vec<String>, size: u32) -> Vec<String>;
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
         /// Read public games and the selected account's funded seats. Reads never post presence.

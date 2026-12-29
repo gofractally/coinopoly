@@ -34,14 +34,20 @@ try {
     })
     await page.clock.install()
     await page.goto('http://localhost/')
-    await page.evaluate(()=>import('./main.js'))
+    // The real Home adapter binds the chain before enabling the per-user
+    // thumbnail cache. This stand-alone page only loads the game modules.
+    await page.evaluate(async () => {
+      const {bindNetwork} = await import('./network.js')
+      bindNetwork('ab'.repeat(32))
+      await import('./main.js')
+    })
     await startSolo(page)
     const asUser=(name,online)=>page.evaluate(async ([name,online])=>{
       const {setPlayerIcon}=await import('./player-icon.js')
       await setPlayerIcon(name,online)
     },[name,online])
     const profile=find('#seats .profile-icon')
-    const photo=profile.locator('img')
+    const photo=profile.locator('.profile-photo')
     await asUser('alice',true)
     await photo.evaluate(img=>img.decode())
     assert.equal(await photo.evaluate(img=>img.naturalWidth),112)

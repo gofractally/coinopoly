@@ -1,22 +1,79 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
-import {accountMark, picturePath, seatIcon} from '../src/player-icon.js'
+import {playerIcons, picturePath, seatIcon} from '../src/player-icon.js'
 
-test('the player icon is stable per account and guests get a neutral silhouette', () => {
-  assert.equal(accountMark('alice'), accountMark('alice'))
-  assert.notEqual(accountMark('bob'), accountMark('alice'))
-  // These byte fixtures come from CommonApi's own person-coin tests.
-  const hash = size => createHash('sha256').update(accountMark('alice7',size)).digest('hex')
-  assert.equal(hash(24),'3bcbc98778dc59f6db2c7ecd73033126690f2b8b105f229f358e116abd966ecb')
-  assert.equal(hash(64),'75a33a1a029cbe0277391990f495a4b7b803a95aba52bddd82963585a6b91ff1')
-  assert.equal(accountMark(''), accountMark('not a login'))
+// Test the boundary with a small, deliberately non-robot image. The provider
+// owns the drawing and its own rendering tests.
+const frame = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title>&quot; "#&amp;</title><circle cx="50" cy="50" r="36.75" fill="none" stroke="#000" stroke-width="1.2"/></svg>'
+const photo = 'data:image/png;base64,AAAA'
+const table = (...accounts) => ({ ready: true, me: 0, introduction: { accounts } })
+
+test('one ordered request serves repeated seats and panels, with each photo inside its own frame', async () => {
+  const calls = []
+  const icons = playerIcons(async (names, size) => {
+    calls.push([names, size])
+    return [frame, frame.replace('36.75','30'), '']
+  }, async name => name === 'bob' ? photo : '')
+  const seats = table('alice','bob','carol')
+  const ready = icons.setPlayerIcon('alice',true)
+  for (const i of [0,1,2,1,0]) icons.seatIcon(seats,i,true)
+  icons.seatIcon(table('bob'),0,true)
+  await ready
+  assert.deepEqual(calls,[[['alice','bob','carol'],48]])
+  const alice = icons.seatIcon(seats,0,true)
+  const bob = icons.seatIcon(seats,1,true)
+  assert.match(alice,/src="data:image\/svg\+xml,/)
+  assert.ok(alice.includes(encodeURIComponent(frame)))
+  assert.doesNotMatch(alice,/<svg|<title|profile-photo/)
+  assert.match(bob,/class="profile-photo"[^>]+width:58.8%;height:58.8%/)
+  assert.ok(bob.includes(photo))
+  assert.doesNotMatch(icons.seatIcon(seats,2,true),/account-picture|profile-photo/)
+  await Promise.resolve()
+  assert.equal(calls.length,1)
+})
+
+test('only authenticated seats reach the picture provider, in batches of up to 64', async () => {
+  const calls = []
+  const icons = playerIcons(async names => {
+    calls.push(names)
+    return names.map(() => '')
+  }, async () => '')
+  icons.seatIcon({me:0, names:['@guest']},0,true)
+  icons.seatIcon({...table('recovering'),recovery:true},0,true)
+  icons.seatIcon(table('not an account'),0,true)
+  icons.seatIcon(table('offline'),0,false)
+  const list = Array.from({length:65},(_,i) => 'user'+i)
+  for (const user of list) icons.seatIcon(table(user),0,true)
+  await icons.setPlayerIcon('user0',true)
+  assert.deepEqual(calls,[list.slice(0,64),list.slice(64)])
+})
+
+test('profile and account pictures fail independently and a late login cannot replace the active one', async () => {
+  const seats = table('alice','bob')
+  let release
+  const icons = playerIcons(names => names[0] === 'alice'
+    ? new Promise(resolve => {release = resolve})
+    : Promise.reject(Error('no Accounts provider')),
+    async name => name === 'alice' ? '' : photo)
+  const old = icons.setPlayerIcon('alice',true)
+  await Promise.resolve()
+  await icons.setPlayerIcon('bob',true)
+  release([frame])
+  await old
+  const bob = icons.seatIcon(seats,1,true)
+  assert.ok(bob.includes(photo))
+  assert.doesNotMatch(bob,/account-picture/)
+  const missing = playerIcons(async () => [frame],async () => {throw Error('no Profiles')})
+  await missing.setPlayerIcon('alice',true)
+  assert.match(missing.seatIcon(seats,0,false),/account-picture/)
 })
 
 test('only a verified named table binds remote seats to Profiles', () => {
   const table = {ready:true, me:0, names:['You','@alice'], terms:{accounts:['bob','alice']}}
   const guest = seatIcon(table,1,false)
   assert.match(guest,/data-account=""/)
+  assert.match(guest,/profile-guest/)
+  assert.doesNotMatch(guest,/<svg/)
   table.introduction = {accounts:['bob','charlie']}
   assert.match(seatIcon(table,1,false),/data-account="charlie"/)
   assert.match(seatIcon(table,0,false),/data-account="bob"/)

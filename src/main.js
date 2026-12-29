@@ -2336,7 +2336,7 @@ function help() {
  ${view.route?'<p>Income Tax Due costs 10% of your cash, rounded up and capped at 100 credits. The Gas Fee costs 75 credits. Both payments go to the bank.</p>':''}
  <p>The Moon is a safe stop. The Rocket to the Moon card flies you straight there, with no mining reward. The SEC sends you to Cold Storage. So can Exchange Freeze${view.order?" and Lose Keys":""}. ${view.route?'Roll an even total to leave.':'Pay 25 to leave or roll an even total.'} An odd total costs one move. Pass or land on Block Reward to find a block and mine up to 45 credits from bank surplus.</p>
  <h4>Player pictures</h4>
- <p>Named seats show their public Profiles picture or their Psibase robot. Guest nicknames use a silhouette. Robots are based on <a href="https://robohash.org/" target="_blank" rel="noopener noreferrer">Robohash Classic by Zikri Kader</a>, redrawn as vectors with changes and new parts under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
+ <p>Accounts supplies the robot and frame for each named player. Your public profile photo appears inside the frame. Guests use a silhouette. Robots are based on <a href="https://robohash.org/" target="_blank" rel="noopener noreferrer">Robohash Classic by Zikri Kader</a>, redrawn as vectors with changes and new parts under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
  <h4>3D camera</h4>
  <p>Drag to orbit. Scroll or pinch to zoom. Shift-drag or move two fingers to pan. Reset view returns to the table. The angle button toggles overhead view. When WebGL 2 is unavailable, a 2D version of the same game opens.</p>
  ${

@@ -13,6 +13,16 @@ use psibase_client_plugin::names::kept;
 use psio::to_pssz;
 use tokens_client_api as wallet;
 
+// The prepared Accounts bindings predate pictures. Project just its public
+// signature so the broker calls the installed provider with typed PSSZ.
+mod accounts {
+    psibase_client_plugin::interface! {
+        pub trait Api = "accounts" {
+            fn pictures(accounts: Vec<String>, size: u32) -> Vec<String>;
+        }
+    }
+}
+
 // The pinned PsiDE client profile ships the Wallet bindings but has no
 // Contacts crate. Keep the two public method signatures identical to
 // Contacts/client-plugin/api, using the same typed PSSZ proxy generator.
@@ -584,6 +594,15 @@ impl ApiHandler for Game {
     async fn network(&self) -> Result<String> {
         own()?;
         active_chain()
+    }
+    async fn pictures(&self, accounts: Vec<String>, size: u32) -> Result<Vec<String>> {
+        own()?;
+        if accounts.len() > 64 {
+            return Err(Error::new("Request up to 64 account pictures at a time"));
+        }
+        accounts::api::Proxy(Remote::new("accounts"))
+            .pictures(accounts, size)
+            .await
     }
     async fn pql(&self, query: Vec<u8>) -> Result<Vec<u8>> {
         own()?;

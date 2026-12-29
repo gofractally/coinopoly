@@ -3,13 +3,6 @@
 import { CHAIN_ID } from './network.js'
 import { validAccount } from './invitations.js'
 import { icon } from './icons.js'
-import { personCoin, ROBOT_PARTS } from './account-robots.js'
-
-export function accountMark(user, size = 48) {
-  return validAccount(user)
-    ? personCoin(user, { size, robots: ROBOT_PARTS }).svg
-    : icon('user-round', 32)
-}
 
 // Ask for the public picture only. An empty path means the photo has been
 // removed. A network failure leaves the last successful thumbnail intact.
@@ -47,67 +40,134 @@ async function thumbnail(path) {
   }
 }
 
-const tables = new WeakMap()
+// Accounts owns the drawing. Keep returned markup inside an image resource,
+// even when the picture contains text or quotes. The last circle outlines
+// the photo opening in a 100-unit viewBox. Only its numbers become CSS.
+function frame(svg) {
+  if (typeof svg !== 'string' || !svg.startsWith('<svg ')) return
+  const rim = /<circle cx="50" cy="50" r="([\d.]+)" fill="none" stroke="[^"]+" stroke-width="([\d.]+)"\/><\/svg>$/.exec(svg)
+  if (!rim) return
+  const diameter = 2 * Number(rim[1]) - Number(rim[2])
+  if (!(diameter > 0 && diameter <= 100)) return
+  return { diameter: Number(diameter.toFixed(3)), src: 'data:image/svg+xml,' + encodeURIComponent(svg) }
+}
+
+const silhouette = icon('user-round', 32).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
+const guestIcon = '<span class="profile-guest" style="mask-image:url(&quot;data:image/svg+xml,' +
+  encodeURIComponent(silhouette) + '&quot;)"></span>'
+function face({ rim, photo }) {
+  let html = rim ? '<img class="account-picture" alt="" src="' + rim.src + '">' : ''
+  if (photo && photo.length <= 80000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(photo)) {
+    const size = rim ? rim.diameter : 100
+    html += '<img class="profile-photo" alt="" style="width:' + size + '%;height:' + size + '%" src="' + photo + '">'
+  }
+  return html || guestIcon
+}
+
 let nextId = 0
-function badge(user, picture) {
-  return { user, id: ++nextId, face: image(user, picture) }
+function badge(user, photo) {
+  return { user, id: ++nextId, photo }
 }
-function image(user, picture) {
-  return picture && picture.length <= 80000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(picture)
-    ? '<img alt="" src="' + picture + '">'
-    : accountMark(user)
-}
-let self = badge('')
-const guest = badge('')
 function markup(item, own = false) {
   return '<span class="profile-icon" aria-hidden="true" data-account="' + item.user +
-    '" data-badge="' + item.id + '"' + (own ? ' data-self' : '') + '>' + item.face + '</span>'
+    '" data-badge="' + item.id + '"' + (own ? ' data-self' : '') + '>' + face(item) + '</span>'
+}
+function update(item) {
+  for (const node of globalThis.document?.querySelectorAll('.profile-icon[data-badge="' + item.id + '"]') ?? [])
+    node.innerHTML = face(item)
 }
 
-// One lookup per introduced account at this table. A late result patches
-// only this badge, including any open dialog, never the board or another seat.
-async function refresh(item, cacheKey) {
-  try {
-    const path = await picturePath(item.user)
-    if (path === undefined || (cacheKey && item !== self)) return
-    const picture = path ? await thumbnail(path) : ''
-    if (picture === undefined || (cacheKey && item !== self)) return
-    item.face = image(item.user, picture)
-    for (const node of document.querySelectorAll('.profile-icon[data-badge="' + item.id + '"]'))
-      node.innerHTML = item.face
-    if (cacheKey) {
-      if (picture) localStorage.setItem(cacheKey, picture)
-      else localStorage.removeItem(cacheKey)
+// All seats rendered together share one typed plugin call. One name can
+// appear in the table, the conversation and a dialog during the same render.
+function batchPictures(request) {
+  const pending = new Map()
+  let scheduled
+  async function flush() {
+    const entries = [...pending]
+    pending.clear()
+    scheduled = undefined
+    for (let start = 0; start < entries.length; start += 64) {
+      const batch = entries.slice(start, start + 64)
+      try {
+        const pictures = await request(batch.map(([name]) => name), 48)
+        if (!Array.isArray(pictures) || pictures.length !== batch.length) continue
+        pictures.forEach((svg, i) => {
+          const rim = frame(svg)
+          if (!rim) return
+          for (const item of batch[i][1]) {
+            item.rim = rim
+            update(item)
+          }
+        })
+      } catch {
+        // A missing provider must leave photos and offline play usable.
+      }
     }
-  } catch {
-    // Missing Profiles or a full disk cannot prevent play.
+  }
+  return item => {
+    if (!pending.has(item.user)) pending.set(item.user, [])
+    pending.get(item.user).push(item)
+    return (scheduled ??= Promise.resolve().then(flush))
   }
 }
 
-export function seatIcon(table, seat, online) {
-  const user = table.ready && !table.recovery && table.introduction?.accounts?.[seat]
-  if (!validAccount(user)) return seat === table.me ? markup(self, true) : markup(guest)
-  if (user === self.user) return markup(self)
-  let accounts = tables.get(table)
-  if (!accounts) tables.set(table, accounts = new Map())
-  let item = accounts.get(user)
-  if (!item) accounts.set(user, item = badge(user))
-  if (online && !item.requested) {
-    item.requested = true
-    void refresh(item)
-  }
-  return markup(item)
+async function profilePhoto(user) {
+  const path = await picturePath(user)
+  return path ? thumbnail(path) : path
 }
 
-export async function setPlayerIcon(user, online) {
-  user = validAccount(user) ? user : ''
-  const key = CHAIN_ID && 'cryptopoly.profile.v2.' + CHAIN_ID + '.' + user
-  let saved
-  if (user && key) {
-    try { saved = localStorage.getItem(key) } catch { /* Private browsing */ }
+export function playerIcons(readPictures, readPhoto = profilePhoto) {
+  const request = batchPictures(readPictures)
+  const tables = new WeakMap()
+  const guest = badge('')
+  let self = guest
+  // Photo and frame arrive independently. A late response cannot replace
+  // a different seat or the next signed-in account's thumbnail.
+  async function refresh(item, cacheKey) {
+    try {
+      const photo = await readPhoto(item.user)
+      if (photo === undefined || (cacheKey && item !== self)) return
+      item.photo = photo
+      update(item)
+      if (cacheKey) {
+        if (photo) localStorage.setItem(cacheKey, photo)
+        else localStorage.removeItem(cacheKey)
+      }
+    } catch {
+      // Missing Profiles or a full disk cannot prevent play.
+    }
   }
-  self = badge(user, saved)
-  for (const node of document.querySelectorAll('.profile-icon[data-self]'))
-    node.outerHTML = markup(self, true)
-  if (user && online) await refresh(self, key)
+
+  function seatIcon(table, seat, online) {
+    const user = table.ready && !table.recovery && table.introduction?.accounts?.[seat]
+    if (!validAccount(user)) return seat === table.me ? markup(self, true) : markup(guest)
+    if (user === self.user) return markup(self)
+    let accounts = tables.get(table)
+    if (!accounts) tables.set(table, accounts = new Map())
+    let item = accounts.get(user)
+    if (!item) accounts.set(user, item = badge(user))
+    if (online && !item.requested) {
+      item.requested = true
+      void request(item)
+      void refresh(item)
+    }
+    return markup(item)
+  }
+
+  async function setPlayerIcon(user, online) {
+    user = validAccount(user) ? user : ''
+    const key = CHAIN_ID && 'cryptopoly.profile.v2.' + CHAIN_ID + '.' + user
+    let saved
+    if (user && key) {
+      try { saved = localStorage.getItem(key) } catch { /* Private browsing */ }
+    }
+    self = badge(user, saved)
+    for (const node of globalThis.document?.querySelectorAll('.profile-icon[data-self]') ?? [])
+      node.outerHTML = markup(self, true)
+    if (user && online) await Promise.all([request(self), refresh(self, key)])
+  }
+  return { seatIcon, setPlayerIcon }
 }
+
+export const { seatIcon, setPlayerIcon } = playerIcons((accounts, size) =>
+  globalThis.cryptopolyEscrow?.pictures?.(accounts, size))

@@ -32,7 +32,7 @@ Home caches its own shell. Coinopoly precaches its isolated practice frame at `/
 
 A solo game keeps one signed checkpoint per effective account, with its practice keys and future dice material in browser storage. These are separate from account keys. Local profiles are not a privacy boundary between people sharing a browser profile. Starting another solo game replaces the save. Settling clears it. A LAN game leaves the solo save alone. Clearing site data or storage eviction can remove cached files and progress. Open Home and the game while connected after an update.
 
-A small copy of your public Profiles picture stays on the game origin, scoped to your selected account. This local thumbnail is separate from signed history and model requests. If you remove the picture, opening the game online refreshes the icon. If you have no saved picture, the game draws your Psibase robot locally. Verified opponents’ public pictures remain in memory for their table. The app never contacts an external avatar service.
+A small copy of your public Profiles picture stays on the game origin, scoped to your selected account. This local thumbnail is separate from signed history and model requests. If you remove the picture, opening the game online refreshes the icon. The Accounts plugin supplies the robot behind each picture. When Accounts is unavailable, the game shows your saved picture or a silhouette. Verified opponents’ public pictures remain in memory for their table. The app never contacts an external avatar service.
 
 ## How solo saves work
 

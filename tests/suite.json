@@ -57,7 +57,7 @@
     "tests/web-compact.cases.mjs": "import { file } from \"./web-spec.mjs\"; file(\"Invite compression\");",
     "tests/web-listing.cases.mjs": "import { file } from \"./web-spec.mjs\"; file(\"Store assets and SDK\");",
     "tests/web-oply-terms.cases.mjs": "import { file } from \"./web-spec.mjs\"; file(\"OPLY terms\");",
-    "tests/web-player-icon.cases.mjs": "import { file } from \"./web-spec.mjs\"; file(\"Player icon\");",
+    "tests/player-icon.test.mjs": "import { file } from \"./web-spec.mjs\"; file(\"Player icon\");",
     "tests/web-solo-save.cases.mjs": "import { file } from \"./web-spec.mjs\"; file(\"Practice saves\");",
     "src/cast.js": "import { document } from \"../tests/web-globals.mjs\";",
     "src/solo-save.js": "import { window, location, indexedDB } from \"../tests/web-globals.mjs\";"

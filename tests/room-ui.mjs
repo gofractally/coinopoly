@@ -63,15 +63,16 @@ async function installProfiles(page, i) {
 async function checkProfiles(selector) {
   await both(async (page, i) => {
     for (const [user, kind, model] of [
-      ['alice', 'img', 'Whale'],
-      ['bob', 'svg[aria-label="bob"]', 'Rocket'],
+      ['alice', '.profile-photo', 'Whale'],
+      // This isolated ledger has no Accounts picture provider.
+      ['bob', '.profile-guest', 'Rocket'],
     ]) {
       const seat = page.locator(selector).filter({ hasText: '@' + user })
       const face = seat.locator('.profile-icon[data-account="' + user + '"]')
       const icon = face.locator(kind)
       await icon.waitFor()
       if (user === 'alice') await icon.evaluate((img) => img.decode())
-      else assert((await icon.locator('g path').count()) > 1, 'Robot artwork is present')
+      else assert.equal(await face.locator('.profile-photo').count(), 0)
       const piece = seat.locator('.paired .player-piece[alt="' + model + '"]')
       await piece.waitFor()
       const overlaps = await piece.evaluate(async (img) => {
@@ -287,7 +288,7 @@ try {
   })
   await checkProfiles('#seats .seat')
   await both((p, i) => snapshot(p, 'profiles-' + users[i]))
-  console.log('Both clients show Alice’s uploaded picture and Bob’s robot behind their chosen pieces.')
+  console.log('Both clients show Alice’s photo and Bob’s fallback behind their chosen pieces.')
   await once(b, 'Your roll!')
   await a.getByText('Your roll!', { exact: true }).waitFor()
   await snapshot(a, 'playing')
