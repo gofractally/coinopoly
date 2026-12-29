@@ -4,7 +4,7 @@ Pick your piece and number of opponents on the opening screen. Choose **Play sol
 
 **Portfolio** shows your investments alongside **Shares**, where ownership pies show how many shares each player and the bank’s pool hold. Look for the **80%** indicator to see which holdings meet the building threshold. After you roll, **Trade** opens the offer editor, **Buy / sell** lists market quotes, player offers and bank options, **Stake** shows construction choices and **ICO** lets you auction your shares. Other players can see that you’re preparing a trade. Your draft stays private.
 
-Roll manually or wait seven seconds for an automatic roll. Clicking or typing restarts the roll timer, and opening a dialog pauses it. This includes opening rolls and tiebreaks. **End turn** and **Take extra turn** have their own seven-second countdown. A dialog freezes the remaining time and a signed change starts a fresh countdown. Automatic actions use the same signatures as manual ones and require no extra ledger transaction.
+Roll manually or wait seven seconds for an automatic roll. Clicking or typing restarts the roll timer, and opening a dialog pauses it. This includes opening rolls and tiebreaks. After doubles, finish managing your properties, then tap **Roll again** to end the turn and roll in one step. **End turn** and **Roll again** each have a seven-second countdown. Earlier boards with pre-roll choices still show **Take extra turn**. A dialog freezes the remaining time and a signed change starts a fresh countdown. Automatic actions use the same signatures as manual ones and require no extra ledger transaction.
 
 Each seat starts at **Block Reward** with **1,000 credits**. Choose a game length when you create the table.
 

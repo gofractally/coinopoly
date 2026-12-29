@@ -1,4 +1,12 @@
-import { boardFor, boardSlot, canOpenTrade, legalActions, marketActions } from './engine.js'
+import { awaitingRoll, boardFor, boardSlot, canOpenTrade, legalActions, marketActions } from './engine.js'
+
+// A current board requires the dice before any turn action. Older boards
+// allow trades and portfolio changes first. Pool orders are independent.
+export function rollsOnEnd(state) {
+  if (state.phase !== 'end' || !state.doubles || state.actor !== state.turn) return false
+  const player = state.players[state.turn]
+  return !player.out && !player.locked && awaitingRoll({ ...state, phase:'roll' })
+}
 
 // Group legal intents for the current actor, without committing a move or
 // interpreting an unowned property as an invitation to buy it from the bank.

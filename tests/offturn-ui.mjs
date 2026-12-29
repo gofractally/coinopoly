@@ -67,8 +67,10 @@ try{
       id=circuit.find(t=>t.name===name).id
       owner=p
     }
+    const before=await seq(p)
+    const again=await p.getByRole('button',{name:'Roll again',exact:true}).count()
     await press(p,action,'#decision')
-    await sync(i+1)
+    await sync(before+(again?2:1))
   }
   assert.ok(owner,'No network landed on')
   const other=pages.find(p=>p!==owner)

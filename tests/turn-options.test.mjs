@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createIpoGame, applyAction, stakeCost, rent, marketQuote, MARKET_INTERVAL } from '../src/engine.js'
-import { turnOptions, turnActivity } from '../src/turn-options.js'
+import { rollsOnEnd, turnOptions, turnActivity } from '../src/turn-options.js'
 
 function turn() {
   let game=createIpoGame(['Rhea','Orion'],0,{openingRoll:true,liveMarket:true})
@@ -48,4 +48,24 @@ test('waiting status has a fixed vocabulary',()=>{
   assert.equal(turnActivity('trade'),'Preparing a trade')
   assert.equal(turnActivity('stake'),'Managing stakes')
   for(const kind of ['','constructor','__proto__','buy 99 BTC']) assert.equal(turnActivity(kind),'Finishing turn')
+})
+
+test('doubles combine end and roll only when there is no pre-roll choice',()=>{
+  for (const historical of [false,true]) {
+    let s=createIpoGame(['Rhea','Orion'],0,{openingRoll:true,historical,liveMarket:!historical})
+    for (const dice of [[6,5],[2,1],[1,1]]) s=applyAction(s,{type:'roll',dice})
+    assert.equal(s.phase,'end')
+    assert.equal(s.doubles,1)
+    assert.equal(rollsOnEnd(s),!historical)
+    const next=applyAction(s,{type:'end'})
+    assert.equal(next.actor,0)
+    assert.equal(next.phase,'roll')
+    assert.equal(turnOptions(next).trade,historical)
+    assert.equal(rollsOnEnd(next),false)
+    if (!historical) {
+      assert.ok(turnOptions(next).market.some(a=>a.type==='buyMarket'))
+      assert.equal(rollsOnEnd({...s,doubles:2}),true)
+    }
+  }
+  assert.equal(rollsOnEnd(turn()),false)
 })

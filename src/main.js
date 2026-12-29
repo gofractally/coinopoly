@@ -3,7 +3,7 @@ import { tradeEditor, legs } from './trade.js'
 import { parseCommand, commandHelp } from './commands.js'
 import { tableOffers, packageOffer } from './chat-offers.js'
 import { portfolio, portfolioList } from './portfolio.js'
-import { turnActivity, turnOptions } from './turn-options.js'
+import { rollsOnEnd, turnActivity, turnOptions } from './turn-options.js'
 import { compressManual, expandManual } from './compact.js'
 import { publicLobby } from './public-lobby.js'
 import { paidOptions, paidTable } from './paid-table.js'
@@ -568,15 +568,16 @@ function syncTurnClock() {
   clock.since = hold ? null : now
   if (button) {
     button.style.setProperty('--turn-left',clock.left/TURN_ACTION_MS)
-    button.title = hold ? 'Automatic '+type+' paused' :
-      (rolling?'Rolls':'Ends')+' automatically in '+Math.ceil(clock.left/1000)+'s'
+    const rolls = rolling || rollsOnEnd(state)
+    button.title = hold ? 'Automatic '+(rolls?'roll':'end')+' paused' :
+      (rolls?'Rolls':'Ends')+' automatically in '+Math.ceil(clock.left/1000)+'s'
   }
   if (hold || clock.left > 0) return
   clock.sent = true
   play({type}).catch(e => {
     // Leave manual control available after a rejected or disconnected play.
     if (s===session && state===view) {
-      button.title=rolling?'Roll dice':'End turn'
+      button.title=button.textContent.trim()
       error(e)
     }
   })
@@ -1456,7 +1457,8 @@ function decision() {
   if ((p.phase!=='end' && !awaitingRoll(p)) || !mineNow) turnClock=undefined
   const onTurn = mineNow ? 'Your turn' : name(p.actor) + '’s turn'
   const act = (t, label, ic, cls = 'primary') => btn(t, label, ic, cls, can(t) ? '' : 'disabled')
-  if (moving) {
+  // Hide the intermediate Roll dice button while the table collects signatures.
+  if (moving || (working && mineNow && p.phase === 'roll' && p.doubles && awaitingRoll(p))) {
     area.innerHTML = `<div class="turn quiet-turn"><span>Rolling…</span><b>Rocket to the Moon</b></div>`
     return
   }
@@ -1544,7 +1546,12 @@ function decision() {
     )
       extra = btn('tile', 'View set', 'coins', 'secondary', `data-id="${here}"`)
     choices = endChoices(p)
-    output = act('end', p.doubles ? 'Take extra turn' : 'End turn', 'arrow-right') + extra
+    if (rollsOnEnd(p)) {
+      if (p.doubles === 2) title = 'Two doubles · one more sends you to Cold Storage'
+      output = act('end', 'Roll again', 'dices', 'primary roll') + extra
+    } else {
+      output = act('end', p.doubles ? 'Take extra turn' : 'End turn', 'arrow-right') + extra
+    }
   }
   if (p.phase==='offer' && p.offer && s.state && !s.paused && !s.finished && !s.deadline && !s.recovery &&
       (s.local || s.connected) && !s.exitVotes?.some(Boolean)) {
@@ -1851,12 +1858,26 @@ function changed(s, event) {
 }
 async function play(action) {
   if (moving || working || session.busy) return
+  const s = session
+  const again = action.type === 'end' && mine() && view === s.state && rollsOnEnd(view)
   working = true
   try {
-    await session.play(action)
+    await s.play(action)
+    if (!again || session !== s) return
+    // Keep both signed moves in the replay. Only the player who ended the
+    // turn may request dice, after all peers have confirmed the extra roll.
+    await queued
+    if (s !== session || view !== s.state || !mine() || view.phase !== 'roll' ||
+        !view.doubles || !awaitingRoll(view) || moving || page || dialog.open ||
+        s.busy || s.paused || s.deadline || (!s.local && !s.connected) ||
+        s.exitVotes?.some(Boolean) || s.pauseVotes?.some(Boolean) || oplyPending()) return
+    await s.play({type:'roll'})
   } finally {
-    working = false
-    schedule()
+    if (s === session) {
+      working = false
+      if (again && !moving && view.phase === 'roll') decision()
+      schedule()
+    }
   }
 }
 const homeCopy = {
@@ -2286,7 +2307,7 @@ function help() {
  <p>Send a private offer with /offer @name Hive:5 20 for EOS:4 BTC:3. This offers five Hive shares and 20 credits for four EOS shares and three Bitcoin shares. Choose Yes, No or Counter. A quote expires after 30 seconds. A change to the assets or available funds can invalidate it sooner. Finish opening rolls, the auction or an active turn offer before accepting.</p>
  ${btn('commands','See table commands',null,'wide')}
  <h4>On your turn</h4>
- <p>Roll both dice and move clockwise. ${view.route?'Roll before managing properties or negotiating a turn offer. You may trade pool shares before rolling. The dice roll automatically after seven idle seconds. ':''}End turn shows the actions available now. Open Trade, Buy / sell or Stake to review your options. Other players can see which activity you’re considering, while draft terms stay private. The bar under End turn counts down seven seconds. Tap to finish immediately. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
+ <p>Roll both dice and move clockwise. ${view.route?'Roll before managing properties or negotiating a turn offer. You may trade pool shares before rolling. The dice roll automatically after seven idle seconds. ':''}End turn shows the actions available now. Open Trade, Buy / sell or Stake to review your options. Other players can see which activity you’re considering, while draft terms stay private. ${view.route && !view.ranked ? 'After doubles, Roll again ends the turn and rolls in one tap. ' : ''}Tap to act now or wait seven seconds for the countdown. Opening a panel or pausing the game stops this countdown. Buy an available property or send it to auction. The highest bidder pays the bank. Visiting a rival’s active network costs you rent.</p>
  <h4>Market caps</h4>
  <p>${view.route?'Eight color sets run clockwise. Copper and Cobalt each have two networks. The other six colors have three each.':'Every color has three adjacent networks.'} Small numbers show market cap rank among the ${networks.length} networks as of ${SNAPSHOT}. Prices are in game credits.</p>
  ${btn('markets', 'See ranked networks', 'chart-no-axes-column-increasing', 'wide')}

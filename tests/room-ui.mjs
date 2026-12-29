@@ -106,11 +106,12 @@ async function advanceTable() {
     return page
   }))
   const sequence = Number((await p.locator('#receipt code').innerText()).slice(1))
+  const again = await p.getByRole('button', {name:'Roll again',exact:true}).count()
   if (await p.locator('dialog[open]').count()) await click(p, 'close', '.modal-head')
   const button = p.locator(controls).first()
   const auction = (await button.getAttribute('data-do')) === 'auction'
   await button.click()
-  const next = '#' + String(sequence + 1).padStart(3, '0')
+  const next = '#' + String(sequence + (again ? 2 : 1)).padStart(3, '0')
   await both(page => page.locator('#receipt code').filter({hasText:next}).waitFor())
   if (auction) await both(page => page.locator('#decision[data-phase=auction]').waitFor({state:'hidden',timeout:20000}))
 }

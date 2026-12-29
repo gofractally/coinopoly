@@ -6,7 +6,7 @@ A free 3D property game for 1–4 players on Psibase. Buy blockchains, collect r
 
 Open the `gofractally/coinopoly` checkout in PsiDE and choose **Tests** → **Run all**. From the same folder, run `psidk test .` or list cases with `psidk test . --list`. Both runners use [tests/suite.json](tests/suite.json) and the sources in this checkout. No deployment is required.
 
-The suite runs 273 cases from 49 files, including trading, protocol replay, incremental saves and AI. The worker mining and full Chrome storage reload checks still use their separate runners.
+The suite runs 274 cases from 49 files, including trading, protocol replay, incremental saves and AI. The worker mining and full Chrome storage reload checks still use their separate runners.
 
 To check the real IndexedDB implementation, run `node tests/solo-storage-browser.mjs` with Node 22+, Playwright Core and its WebKit and Chromium browsers. It starts a disposable loopback server and uses fresh profiles to exercise migration, interrupted writes, signed recovery, stale tabs and cleanup. See [Offline play](OFFLINE.md) for how saves are stored.
 
@@ -37,7 +37,7 @@ The default build targets the test ledger. See [deployment and escrow](ESCROW.md
 ## Start playing
 
 1. Pick a piece and one to three opponents, then choose **Play solo**. Set your rivals, strategy and game length. Select **Start game** to begin. In Home and installed offline play, **Resume solo game** continues your last signed position. **Shares practice** opens with stakes in BitShares, Hive and EOS so you can try trading immediately.
-2. Roll for turn order, then roll to move. High total starts. Doubles earn an extra turn. Three in a row send you to Cold Storage. The roll and end-turn controls each have a seven-second clock. Open a panel to pause it.
+2. Roll for turn order, then roll to move. High total starts. After doubles, finish managing your properties and tap **Roll again** to take your extra turn. Three in a row send you to Cold Storage. The roll and end-turn controls each have a seven-second clock. Open a panel to pause it.
 3. Buy a network or let the table bid. The winner gets 80 shares. The other 20 go into its pool with one quarter of the price paid. Use **Portfolio** to inspect your holdings or invest in another network. Trade pool shares at any time, even while somebody else rolls. Each Buy adds one share, each Sell subtracts one and **Send** confirms your quoted trade. Each person and computer has an independent five-second wait between trades across all networks. You can also enter a quantity.
 4. Own at least 80 shares of each network in a complete, unmortgaged set to build. The fifth stake creates a Validator hub. Need cash? Sell shares to the pool or auction a lot in an ICO. Check [all prices, rent and trade rules](RULES.md).
 5. In fixed rounds, finish with the most cash after the bank buys back holdings. In elimination, be the last player standing. Ranked play uses a fixed order and a fixed roll schedule.

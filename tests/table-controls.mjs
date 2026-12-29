@@ -27,6 +27,7 @@ window.tableTest = {
   restore: () => { view = session.state; draw() },
   view: () => session && ({
     round: session.state.round,
+    doubles: session.state.doubles,
     maxRounds: session.state.maxRounds,
     idleSeconds: session.idleSeconds,
     idle: session.idleRemaining(),
@@ -189,7 +190,7 @@ async function endTurnTrade(acting,other) {
   await shortcut.waitFor()
   await activity('Finishing turn').waitFor()
   assert.equal(await other.locator('#decision [data-do=turnTrade]').count(),0)
-  const seq=(await snapshot(acting)).sequence
+  const {sequence:seq,doubles}=await snapshot(acting)
   const remaining=()=>end.evaluate(b=>Number(b.style.getPropertyValue('--turn-left')))
   await advance(acting,2)
   await acting.waitForFunction(()=>{
@@ -219,9 +220,12 @@ async function endTurnTrade(acting,other) {
   },resumed)
   await advance(acting,7)
   for (const peer of [acting,other]) {
-    await waitView(peer,'last','end')
-    assert.equal((await snapshot(peer)).sequence,seq+1)
+    await peer.waitForFunction(n=>tableTest.view().sequence>=n,seq+(doubles?2:1))
+    const after=await snapshot(peer)
+    assert.equal(after.last,doubles?'roll':'end')
+    assert.equal(after.sequence,seq+(doubles?2:1))
   }
+  assert.equal((await snapshot(acting)).hash,(await snapshot(other)).hash)
   console.log('End-turn trade shortcut, remote activity, countdown hold and signed automatic end passed')
 }
 
@@ -246,7 +250,7 @@ try {
   await advance(local,paused.idle+1)
   await local.waitForFunction(n=>tableTest.view().sequence>n && tableTest.view().last==='roll',paused.sequence)
   const end=await reachEnd(local)
-  const beforeEnd=(await snapshot(local)).sequence
+  const {sequence:beforeEnd,doubles}=await snapshot(local)
   await advance(local,3)
   await local.waitForFunction(()=>{
     const button=document.querySelector('#decision [data-do=end]')
@@ -262,8 +266,8 @@ try {
   await local.waitForTimeout(350)
   assert.equal((await snapshot(local)).sequence,beforeEnd)
   await advance(local,3)
-  await local.waitForFunction(seq=>tableTest.view().sequence>seq,beforeEnd)
-  assert.equal((await snapshot(local)).last,'end')
+  await local.waitForFunction(n=>tableTest.view().sequence>=n,beforeEnd+(doubles?2:1))
+  assert.equal((await snapshot(local)).last,doubles?'roll':'end')
   console.log('Automatic End turn signed after seven active seconds, countdown and dialog hold verified')
   await local.close()
 
