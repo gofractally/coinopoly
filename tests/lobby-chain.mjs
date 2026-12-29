@@ -41,7 +41,7 @@ async function call(method,args={}) {
   if (reply.error) throw Error(reply.error)
   return reply.value
 }
-const lobby = async () => JSON.parse(await call('lobby'))
+const lobby = () => call('lobby')
 const post = text => call('post_lobby',{text})
 const list = (code,seats) => call('list_game',{code,seats})
 const live = async block => {

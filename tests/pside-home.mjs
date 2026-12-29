@@ -15,12 +15,11 @@ if (release) {
   const lab = await createSandbox(sdk, release)
   try {
     for (const user of ['alice', 'bob']) {
-      const [name, account, data] = await lab.call(user, 'inspect', {
+      const { user: name, account, info } = await lab.call(user, 'inspect', {
         session: '',
       })
       assert.equal(name, user)
       assert.ok(BigInt(account) > 0n)
-      const info = JSON.parse(data)
       assert.equal(info.network, await lab.call(user, 'network'))
       assert.equal(info.network, lab.snapshot().chain)
       console.log('Read the compiled client plugin as @' + name)

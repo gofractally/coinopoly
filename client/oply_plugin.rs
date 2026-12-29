@@ -4,6 +4,7 @@ mod ai;
 mod rooms;
 mod statement;
 use oply_client_api::{self as api, live as view, ApiHandler};
+use api::projections::{MiningWindow, Ranking, Rankings, ProofShare, Settlement, Snapshot};
 use oply_core::{
     memo, seat_memo, session_id, OPLY_INBOX, OPLY_LABEL, OPLY_UNITS, EX, NATIVE_POWER,
     TEST_NETWORK, WORK_BATCH,
@@ -99,7 +100,7 @@ mod files {
 psio_pql_macros::pql_query! {
     mod snapshot,
     schema = "api/node.bin",
-    query = "query($session:String!){inspect(session:$session)}",
+    query = "query($session:String!){inspect(session:$session){network sandbox now room { shares { index hash window nonce weight } winners rounds power eligible started session token ante accounts keys commitments nonce status joined responded claimed deadline sequence hash balances payouts }}}",
 }
 
 psio_pql_macros::pql_query! {
@@ -212,11 +213,11 @@ async fn room_selection(query: &[u8], follow: bool) -> Result<Live> {
 
 psio_pql_macros::pql_query! {
     mod round, schema = "api/node.bin",
-    query = "query($window:Int!){work(window:$window)}",
+    query = "query($window:Int!){work(window:$window){window seed difficulty program token app target}}",
 }
 psio_pql_macros::pql_query! {
     mod ranked, schema = "api/node.bin",
-    query = "query($account:String!,$after:String!,$first:Int!){leaderboard(account:$account,after:$after,first:$first)}",
+    query = "query($account:String!,$after:String!,$first:Int!){leaderboard(account:$account,after:$after,first:$first){ rows { account user units games net } next me { account user units games net } }}",
 }
 psio_pql_macros::pql_query! {
     mod payout, schema = "api/node.bin",
@@ -663,9 +664,9 @@ impl ApiHandler for Game {
         }
         std::future::pending().await
     }
-    async fn lobby(&self) -> Result<String> {
+    async fn lobby(&self) -> Result<view::Lobby> {
         own()?;
-        Ok(psio::to_json(&read_lobby().await?))
+        read_lobby().await
     }
     async fn settings_allowed(&self, user: String) -> Result<bool> {
         files::allowed(&user).await
@@ -700,9 +701,9 @@ impl ApiHandler for Game {
         unchanged(&user)?;
         Ok(matches!(result, files::WriteIf::Written(_)))
     }
-    async fn stake(&self, id: String) -> Result<String> {
+    async fn stake(&self, id: String) -> Result<Option<view::Stake>> {
         own()?;
-        Ok(psio::to_json(&read_stake(id).await?))
+        read_stake(id).await
     }
     async fn stake_seat(
         &self, id: String, seats: u8, token: u32, ante: u64, create: bool,
@@ -843,7 +844,7 @@ impl ApiHandler for Game {
         let who = ai_user()?;
         same_player(&who, ai::provider().cancel(id).await?)
     }
-    async fn inspect(&self, session: String) -> Result<Vec<String>> {
+    async fn inspect(&self, session: String) -> Result<api::Inspection> {
         own()?;
         let user = host::user();
         let id = number(&user)?;
@@ -858,7 +859,17 @@ impl ApiHandler for Game {
             snapshot::Answer::Data { errors, .. } if !errors.is_empty() => {
                 Err(Error::new(errors[0].message.clone()))
             }
-            snapshot::Answer::Data { data: Some(d), .. } => Ok(vec![user, id, d.inspect]),
+            snapshot::Answer::Data { data: Some(d), .. } => Ok(api::Inspection {
+                user, account: id, info: Snapshot {
+                    network: d.inspect.network, sandbox: d.inspect.sandbox, now: d.inspect.now,
+                    room: d.inspect.room.map(|r| Settlement {
+                        shares: r.shares.into_iter().map(|s| ProofShare {
+                            index: s.index, hash: s.hash, window: s.window, nonce: s.nonce, weight: s.weight
+                        }).collect(),
+                        winners: r.winners, rounds: r.rounds, power: r.power, eligible: r.eligible, started: r.started, session: r.session, token: r.token, ante: r.ante, accounts: r.accounts, keys: r.keys, commitments: r.commitments, nonce: r.nonce, status: r.status, joined: r.joined, responded: r.responded, claimed: r.claimed, deadline: r.deadline, sequence: r.sequence, hash: r.hash, balances: r.balances, payouts: r.payouts
+                    }),
+                },
+            }),
             snapshot::Answer::Refused(why) => Err(Error::new(why)),
             _ => Err(Error::new("App and query definitions differ")),
         }
@@ -918,7 +929,7 @@ impl ApiHandler for Game {
         unchanged(&me)?;
         Ok(result == wallet::read::GRANTED)
     }
-    async fn leaderboard(&self, after: String, first: u32) -> Result<String> {
+    async fn leaderboard(&self, after: String, first: u32) -> Result<Rankings> {
         let me = signed()?;
         if after.len() > 41 || !after.bytes().all(|x| x.is_ascii_digit() || x == b'.') {
             return Err(Error::new("Invalid OPLY cursor"));
@@ -932,7 +943,12 @@ impl ApiHandler for Game {
             }
         );
         unchanged(&me)?;
-        Ok(result.leaderboard)
+        let page = result.leaderboard;
+        Ok(Rankings {
+            rows: page.rows.into_iter().map(|r| Ranking { account: r.account, user: r.user, units: r.units, games: r.games, net: r.net }).collect(),
+            next: page.next,
+            me: page.me.map(|r| Ranking { account: r.account, user: r.user, units: r.units, games: r.games, net: r.net }),
+        })
     }
     async fn oply(&self) -> Result<Vec<String>> {
         let me = signed()?;
@@ -1093,10 +1109,10 @@ impl ApiHandler for Game {
         unchanged(&me)?;
         Ok(out)
     }
-    async fn work_round(&self, window: u32) -> Result<String> {
+    async fn work_round(&self, window: u32) -> Result<Option<MiningWindow>> {
         let me = signed()?;
         if !NATIVE_POWER {
-            return Ok("null".into());
+            return Ok(None);
         }
         if window > u32::MAX / 420 {
             return Err(Error::new("Invalid work window"));
@@ -1108,7 +1124,7 @@ impl ApiHandler for Game {
             }
         );
         unchanged(&me)?;
-        Ok(answer.work)
+        Ok(answer.work.map(|w| MiningWindow { window: w.window, seed: w.seed, difficulty: w.difficulty, program: w.program, token: w.token, app: w.app, target: w.target }))
     }
     async fn prove(
         &self,

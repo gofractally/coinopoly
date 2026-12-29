@@ -11,14 +11,28 @@ try {
   const [alice, bob] = await Promise.all(
     ['alice', 'bob'].map((user) => lab.call(user, 'inspect', { session: '' })),
   )
-  const info = JSON.parse(alice[2])
   const network = await lab.call('alice', 'network')
   assert.equal(network, lab.snapshot().chain)
-  assert.equal(network, info.network)
+  assert.equal(network, alice.info.network)
+  assert.equal(network, bob.info.network)
   assert.equal(network, await lab.call('bob', 'network'))
+  // Exercise the actual compiled PSSZ replies, including absent optionals.
+  assert.equal(alice.user, 'alice')
+  assert.equal(bob.user, 'bob')
+  assert.equal(alice.info.room, null)
+  const lobby = await lab.call('alice', 'lobby')
+  assert.deepEqual(lobby.games, [])
+  assert.deepEqual(lobby.stakes, [])
+  assert.deepEqual(lobby.myStakes, [])
+  const page = await lab.call('alice', 'leaderboard', { after: '', first: 25 })
+  assert.deepEqual(page.rows, [])
+  assert.equal(page.me.account, alice.account)
+  assert.equal(page.me.games, 0)
+  assert.equal(await lab.call('alice', 'stake', { id: '1'.repeat(64) }), null)
+  assert.equal(await lab.call('alice', 'work_round', { window: 0 }), null)
   const target = (network[0] === '0' ? '1' : '0') + network.slice(1)
   assert.notEqual(target, network)
-  const accounts = [alice[1], bob[1]]
+  const accounts = [alice.account, bob.account]
   const people = await Promise.all(accounts.map(() => newSeat()))
   const terms = {
     network: target,

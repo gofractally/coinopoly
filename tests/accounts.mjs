@@ -40,7 +40,7 @@ try {
   const accounts = []
   for (const user of users) {
     const [name, id] = await call('alice', 'resolve', { user })
-    const [actualName, actualId] = await call(user, 'inspect', { session: '' })
+    const { user: actualName, account: actualId } = await call(user, 'inspect', { session: '' })
     assert.deepEqual(checkedIdentity(name, id), {
       user: actualName,
       account: actualId,
@@ -60,7 +60,7 @@ try {
     /peer account/,
   )
   const before = await tokens('alice')
-  const sandbox = JSON.parse((await call('alice', 'inspect', {session:''}))[2]).sandbox
+  const sandbox = (await call('alice', 'inspect', {session:''})).info.sandbox
   assert.deepEqual(before.map((t) => t.label), sandbox ? ['psi', 'alice.chips'] : ['psi'])
   assert(before.every((t) => t.eligible && t.balance === null))
   const chips = await token('alice', 2)
@@ -120,8 +120,8 @@ try {
   const signatures = await Promise.all(seats.map((s) => signProof(s.sign, p)))
   const { final, ...checkpoint } = p
   await call('alice', 'submit', { ...checkpoint, closing: final, signatures })
-  const data = JSON.parse((await call('alice', 'inspect', { session }))[2])
-  assert.deepEqual(data.room.payouts, ['300', '200'])
+  const { info } = await call('alice', 'inspect', { session })
+  assert.deepEqual(info.room.payouts, ['300', '200'])
   for (const user of users) await call(user, 'claim', { session })
   assert.equal((await token('alice', 2)).balance, '1000.50')
   assert.equal((await token('alice', 1)).balance, '100.0000')

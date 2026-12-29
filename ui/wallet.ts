@@ -36,15 +36,23 @@ type Share = {
   window: number
   nonce: string
 }
-type Request<T> = { args: T; result: string }
+type MiningWindow = { window: number; seed: string; difficulty: number; program: string; token: number; app: string; target: number }
+type Ranking = { account: string; user: string; units: string; games: number; net: string }
+type Rankings = { rows: Ranking[]; next: string; me: Ranking | null }
+type ProofShare = { index: number; hash: string; window: number; nonce: string; weight: string }
+type Settlement = { shares: ProofShare[]; winners: string[]; rounds: number | null; power: boolean | null; eligible: boolean | null; started: number | null; session: string; token: number; ante: string; accounts: string[]; keys: string[]; commitments: string[]; nonce: string; status: string; joined: number; responded: number; claimed: number; deadline: number; sequence: number; hash: string; balances: number[]; payouts: string[] }
+type Snapshot = { network: string; sandbox: boolean; now: number; room: Settlement | null }
+type SeatListing = { id: string; seats: number; token: number; ante: string; accounts: string[]; remaining: number; status: string; session: string; confirmed: number; claimed: number }
+type LobbyPage = { games: {host: string; code: string; seats: number; expiresIn: number}[]; stakes: SeatListing[]; myStakes: SeatListing[] }
+type Request<T, R = string> = { args: T; result: R }
 type TableLine = { session: Uint8Array; seat: number; nonce: Uint8Array; text: string }
 type ReceivedLine = TableLine & { author: string; signature: Uint8Array }
 type Methods = {
   network: Request<Record<string, never>>
   pictures: { args: { accounts: string[]; size: number }; result: string[] }
   rings: { args: { accounts: string[]; size: number }; result: { svg: string; inside: number }[] }
-  lobby: Request<Record<string, never>>
-  stake: Request<{ id: string }>
+  lobby: Request<Record<string, never>, LobbyPage>
+  stake: Request<{ id: string }, SeatListing | null>
   stake_seat: Request<{ id: string; seats: number; token: number; ante: string; create: boolean }>
   activate: Request<Terms & { id: string }>
   refund_seat: Request<{ id: string }>
@@ -66,7 +74,7 @@ type Methods = {
   ai_review: Request<{ provider: string; model: string; connection: string; text: string; policy: string }>
   ai_poll: Request<{ id: string }>
   ai_cancel: { args: { id: string }; result: void }
-  inspect: { args: { session: string }; result: string[] }
+  inspect: Request<{ session: string }, { user: string; account: string; info: Snapshot }>
   resolve: { args: { user: string }; result: string[] }
   add_contact: { args: { user: string; account: string }; result: boolean }
   pick_contact: { args: Record<string, never>; result: string }
@@ -75,11 +83,11 @@ type Methods = {
   accept_oply: Request<Record<string, never>>
   collect_oply: Request<Record<string, never>>
   send_oply: Request<{ user: string; amount: string }>
-  leaderboard: Request<{ after: string; first: number }>
+  leaderboard: Request<{ after: string; first: number }, Rankings>
   token: { args: { id: number }; result: string[] }
   tokens: { args: Record<string, never>; result: string[][] }
   read_wallet: { args: Record<string, never>; result: boolean }
-  work_round: Request<{ window: number }>
+  work_round: Request<{ window: number }, MiningWindow | null>
   prove: Request<Share>
   award: Request<{ session: string; window: number }>
   enroll: Request<Terms & { rounds: number }>
@@ -110,10 +118,10 @@ const bridge = {
   pictures: (accounts: string[], size: number) => plugin.call('pictures', { accounts, size }),
   rings: (accounts: string[], size: number) => plugin.call('rings', { accounts, size }),
   async lobby() {
-    return JSON.parse(await plugin.call('lobby', {}))
+    return plugin.call('lobby', {})
   },
   async stake(id: string) {
-    return JSON.parse(await plugin.call('stake', { id }))
+    return plugin.call('stake', { id })
   },
   stakeSeat: (id: string, seats: number, token: number, ante: string, create: boolean) =>
     plugin.call('stake_seat', { id, seats, token: tokenId(token), ante, create }),
@@ -169,7 +177,7 @@ const bridge = {
   collectOply: () => plugin.call('collect_oply', {}),
   sendOply: (user: string, amount: string) => plugin.call('send_oply', { user, amount }),
   async leaderboard(after = '', first = 25) {
-    return JSON.parse(await plugin.call('leaderboard', { after, first }))
+    return plugin.call('leaderboard', { after, first })
   },
   async token(id: number) {
     return walletToken(await plugin.call('token', { id: tokenId(id) }), id)
@@ -179,14 +187,13 @@ const bridge = {
   },
   async info(session = '') {
     if (!CHAIN_ID) await connect()
-    const [user, account, data] = await plugin.call('inspect', { session })
+    const { user, account, info } = await plugin.call('inspect', { session })
     if (!user || account === '0') throw Error('Choose a Home account.')
-    const info = JSON.parse(data)
     if (info.network !== CHAIN_ID) throw Error('The Home network changed. Reopen Coinopoly.')
     return { ...info, user, account }
   },
   async workRound(window = 0) {
-    return JSON.parse(await plugin.call('work_round', { window }))
+    return plugin.call('work_round', { window })
   },
   prove: (share: Share) => plugin.call('prove', share),
   award: (session: string, window: number) => plugin.call('award', { session, window }),
