@@ -40,22 +40,18 @@ async function thumbnail(path) {
   }
 }
 
-// Accounts owns the drawing. Keep returned markup inside an image resource,
-// even when the picture contains text or quotes. The last circle outlines
-// the photo opening in a 100-unit viewBox. Only its numbers become CSS.
-function frame(svg) {
+// Only an image source crosses into the DOM. Accounts owns the frame geometry.
+function frame(svg, inside) {
   if (typeof svg !== 'string' || !svg.startsWith('<svg ')) return
-  const rim = /<circle cx="50" cy="50" r="([\d.]+)" fill="none" stroke="[^"]+" stroke-width="([\d.]+)"\/><\/svg>$/.exec(svg)
-  if (!rim) return
-  const diameter = 2 * Number(rim[1]) - Number(rim[2])
-  if (!(diameter > 0 && diameter <= 100)) return
-  return { diameter: Number(diameter.toFixed(3)), src: 'data:image/svg+xml,' + encodeURIComponent(svg) }
+  if (!Number.isInteger(inside) || inside <= 0 || inside > 10000) return
+  return { diameter: inside / 100, src: 'data:image/svg+xml,' + encodeURIComponent(svg) }
 }
 
 const silhouette = icon('user-round', 32).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
 const guestIcon = '<span class="profile-guest" style="mask-image:url(&quot;data:image/svg+xml,' +
   encodeURIComponent(silhouette) + '&quot;)"></span>'
-function face({ rim, photo }) {
+function face({ portrait, ring, photo }) {
+  const rim = photo ? ring : portrait
   let html = rim ? '<img class="account-picture" alt="" src="' + rim.src + '">' : ''
   if (photo && photo.length <= 80000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(photo)) {
     const size = rim ? rim.diameter : 100
@@ -79,7 +75,7 @@ function update(item) {
 
 // All seats rendered together share one typed plugin call. One name can
 // appear in the table, the conversation and a dialog during the same render.
-function batchPictures(request) {
+function batchPictures(request, rings = false) {
   const pending = new Map()
   let scheduled
   async function flush() {
@@ -91,11 +87,12 @@ function batchPictures(request) {
       try {
         const pictures = await request(batch.map(([name]) => name), 48)
         if (!Array.isArray(pictures) || pictures.length !== batch.length) continue
-        pictures.forEach((svg, i) => {
-          const rim = frame(svg)
-          if (!rim) return
+        pictures.forEach((row, i) => {
+          const art = rings ? frame(row?.svg, row?.inside) : frame(row, 10000)
+          if (!art) return
           for (const item of batch[i][1]) {
-            item.rim = rim
+            if (rings) item.ring = art
+            else item.portrait = art
             update(item)
           }
         })
@@ -116,8 +113,9 @@ async function profilePhoto(user) {
   return path ? thumbnail(path) : path
 }
 
-export function playerIcons(readPictures, readPhoto = profilePhoto) {
+export function playerIcons(readPictures, readPhoto = profilePhoto, readRings) {
   const request = batchPictures(readPictures)
+  const rings = batchPictures(readRings, true)
   const tables = new WeakMap()
   const guest = badge('')
   let self = guest
@@ -127,7 +125,11 @@ export function playerIcons(readPictures, readPhoto = profilePhoto) {
     try {
       const photo = await readPhoto(item.user)
       if (photo === undefined || (cacheKey && item !== self)) return
+      const hadPhoto = !!item.photo
       item.photo = photo
+      if (photo && !hadPhoto) await rings(item)
+      if (!photo && hadPhoto && !item.portrait) await request(item)
+      if (cacheKey && item !== self) return
       update(item)
       if (cacheKey) {
         if (photo) localStorage.setItem(cacheKey, photo)
@@ -164,10 +166,13 @@ export function playerIcons(readPictures, readPhoto = profilePhoto) {
     self = badge(user, saved)
     for (const node of globalThis.document?.querySelectorAll('.profile-icon[data-self]') ?? [])
       node.outerHTML = markup(self, true)
-    if (user && online) await Promise.all([request(self), refresh(self, key)])
+    if (user && online) await Promise.all([saved ? rings(self) : request(self), refresh(self, key)])
   }
   return { seatIcon, setPlayerIcon }
 }
 
-export const { seatIcon, setPlayerIcon } = playerIcons((accounts, size) =>
-  globalThis.cryptopolyEscrow?.pictures?.(accounts, size))
+export const { seatIcon, setPlayerIcon } = playerIcons(
+  (accounts, size) => globalThis.cryptopolyEscrow?.pictures?.(accounts, size),
+  profilePhoto,
+  (accounts, size) => globalThis.cryptopolyEscrow?.rings?.(accounts, size),
+)

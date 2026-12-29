@@ -19,6 +19,7 @@ mod accounts {
     psibase_client_plugin::interface! {
         pub trait Api = "accounts" {
             fn pictures(accounts: Vec<String>, size: u32) -> Vec<String>;
+            fn rings(accounts: Vec<String>, size: u32) -> Vec<oply_client_api::Ring>;
         }
     }
 }
@@ -602,6 +603,15 @@ impl ApiHandler for Game {
         }
         accounts::api::Proxy(Remote::new("accounts"))
             .pictures(accounts, size)
+            .await
+    }
+    async fn rings(&self, accounts: Vec<String>, size: u32) -> Result<Vec<api::Ring>> {
+        own()?;
+        if accounts.len() > 64 {
+            return Err(Error::new("Request up to 64 account rings at a time"));
+        }
+        accounts::api::Proxy(Remote::new("accounts"))
+            .rings(accounts, size)
             .await
     }
     async fn pql(&self, query: Vec<u8>) -> Result<Vec<u8>> {

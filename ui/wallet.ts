@@ -42,6 +42,7 @@ type ReceivedLine = TableLine & { author: string; signature: Uint8Array }
 type Methods = {
   network: Request<Record<string, never>>
   pictures: { args: { accounts: string[]; size: number }; result: string[] }
+  rings: { args: { accounts: string[]; size: number }; result: { svg: string; inside: number }[] }
   lobby: Request<Record<string, never>>
   stake: Request<{ id: string }>
   stake_seat: Request<{ id: string; seats: number; token: number; ante: string; create: boolean }>
@@ -107,6 +108,7 @@ if (chatSync.managed) {
 }
 const bridge = {
   pictures: (accounts: string[], size: number) => plugin.call('pictures', { accounts, size }),
+  rings: (accounts: string[], size: number) => plugin.call('rings', { accounts, size }),
   async lobby() {
     return JSON.parse(await plugin.call('lobby', {}))
   },

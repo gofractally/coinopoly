@@ -10,6 +10,13 @@ pub struct SettingsFile {
     pub bytes: Vec<u8>,
 }
 
+/// A plain metal frame and the diameter of its opening in hundredths of one percent.
+#[derive(Clone, psio::PsszPack, psio::PsszUnpack, psio::ToPsszSchema, psio::JsonText)]
+pub struct Ring {
+    pub svg: String,
+    pub inside: u32,
+}
+
 interface! {
     pub trait Api = "oply" {
         fn login(user: String, service: String, chain: String);
@@ -17,6 +24,7 @@ interface! {
         fn network() -> String;
         /// Request up to 64 public account pictures in the original seat order.
         fn pictures(accounts: Vec<String>, size: u32) -> Vec<String>;
+        fn rings(accounts: Vec<String>, size: u32) -> Vec<Ring>;
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
         /// Read public games and the selected account's funded seats. Reads never post presence.

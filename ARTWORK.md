@@ -11,6 +11,6 @@ Several of the original illustrations use published photographs as likeness refe
 
 Coinopoly requests pictures through its own client plugin. The plugin forwards a typed batch of up to 64 account names and a pixel size to the Accounts plugin. Only the signed-in account and authenticated seats qualify. Accounts draws the pictures on the device.
 
-Each SVG is an image resource. A public Profiles photo sits within the inner edge of its frame. A missing photo leaves the robot visible. Without Accounts, players see a photo or a guest silhouette. Only the local player's photo thumbnail is saved for offline use.
+Each SVG is an image resource. For a public Profiles photo, the same plugin supplies a blank metal ring and its inner diameter. The page centres the photo inside that ring. A missing photo leaves the robot visible. Without Accounts, players see a photo or a guest silhouette. Only the local player's photo thumbnail is saved for offline use.
 
 The robots are based on [Robohash Classic](https://robohash.org/) by Zikri Kader, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), redrawn as vectors with changes and new parts. See [credits](THIRD_PARTY.txt).
