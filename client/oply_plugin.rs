@@ -414,7 +414,7 @@ async fn deposit(
     let ready = async {
         tx.add("prepare", to_pssz(&(token,))).await?;
         if !wallet.request_payment(
-            tx.handle(), token, amount, wallet::Address::own(user),
+            token, amount, wallet::Address::own(user),
             wallet::Address::own(api::SERVICE), note, None, "/".into(),
         ).await? {
             return Err(Error::of(kind::DECLINED, "Ante declined"));
@@ -454,7 +454,7 @@ async fn oply_payment(
             tx.add(method, data).await?;
         }
         if !wallet
-            .request_payment(tx.handle(), token, amount, from, to, note, None, "/".into())
+            .request_payment(token, amount, from, to, note, None, "/".into())
             .await?
         {
             return Err(Error::of(kind::DECLINED, "OPLY transfer declined"));
@@ -957,7 +957,7 @@ impl ApiHandler for Game {
         unchanged(&me)?;
         let wallet = wallet::api::Proxy(Remote::new(wallet::SERVICE).timeout(0));
         let tx = host::open_transaction().await?;
-        let result = wallet.accept_into(tx.handle(), token, "/".into()).await;
+        let result = wallet.accept_into(token, "/".into()).await;
         match result.as_deref() {
             Ok(wallet::accepting::ADDED) if unchanged(&me).is_ok() => Ok(tx.submit().await?.id),
             _ => {
