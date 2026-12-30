@@ -507,10 +507,8 @@ pub mod service {
         WORK_BATCH,
     };
     use psibase::services::tokens::{Address, Kind, Proxies, Terms, TokenSettings, TransferFlags};
-    use psibase::services::{
-        token_types::{Precision, Quantity, TokenName},
-        tokens, transact, verify_r1,
-    };
+    use tokens_service as tokens;
+    use psibase::services::{token_types::{Precision, Quantity, TokenName}, transact, verify_r1};
     use psibase::*;
 
     fn check(cond: bool, why: &str) {

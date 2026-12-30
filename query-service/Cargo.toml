@@ -1,4 +1,5 @@
 [dependencies]
+tokens-service = { path = "../libraries/tokens-service", version = "=0.29.0" }
 oply = { path = "../service", version = "0.29.0" }
 oply-core = { path = "../core", version = "0.29.0" }
 psibase = { workspace = true }
@@ -6,7 +7,6 @@ psibase-user-workspace-hack = { workspace = true }
 psibase_service = { workspace = true }
 psio = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 
 [lib]
 path = "../services/oply_query.rs"
