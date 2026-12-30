@@ -21,15 +21,14 @@ const lab = await createSandbox(sdk, release)
 const { call } = lab
 const balance = () => lab.snapshot().balances
 const ledger = async (who, session = '') => {
-  const [user, account, data] = await call(who, 'inspect', { session })
+  const { user, account, info } = await call(who, 'inspect', { session })
   assert.equal(user, who)
-  const info = JSON.parse(data)
   assert.equal(info.network, await lab.call(who, 'network'))
   assert.equal(info.network, lab.snapshot().chain)
   return { ...info, account }
 }
-const page = async who => JSON.parse(await call(who, 'lobby'))
-const lookup = async (id, who = 'alice') => JSON.parse(await call(who, 'stake', { id }))
+const page = who => call(who, 'lobby')
+const lookup = (id, who = 'alice') => call(who, 'stake', { id })
 const refund = (who, id, approve) => call(who, 'refund_seat', { id }, approve)
 const reserve = (who, order, allow = true) =>
   call(who, 'stake_seat', order, row => {

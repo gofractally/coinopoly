@@ -17,7 +17,7 @@ mod service {
     };
     use psibase::services::http_server;
     use psibase::*;
-    use serde_json::json;
+    use oply_core::projections::*;
 
     fn public_seat(row: PaidTable, now: u32) -> Stake {
         let status = if matches!(row.status.as_str(), "open" | "full") && now >= row.deadline {
@@ -81,18 +81,14 @@ mod service {
                 .map(|row| public_seat(row, now))
                 .collect()
         }
-        fn work(&self, window: u32) -> String {
-            if let Some((window, seed, difficulty, program, token)) =
-                oply_core::active_round(window)
-            {
-                json!({"window":window,"seed":oply_core::hex(&seed),"difficulty":difficulty,
-                    "program":oply_core::hex(&program),"token":token,"app":APP.value.to_string(),
-                    "target":oply_core::GAME_BITS}).to_string()
-            } else {
-                "null".into()
-            }
+        fn work(&self, window: u32) -> Option<MiningWindow> {
+            oply_core::active_round(window).map(|(window, seed, difficulty, program, token)| MiningWindow {
+                window, seed: oply_core::hex(&seed), difficulty: difficulty.into(),
+                program: oply_core::hex(&program), token, app: APP.value.to_string(),
+                target: oply_core::GAME_BITS.into(),
+            })
         }
-        fn leaderboard(&self, account: String, after: String, first: u32) -> String {
+        fn leaderboard(&self, account: String, after: String, first: u32) -> Rankings {
             use std::ops::Bound::{Excluded, Unbounded};
             let start = if after.is_empty() {
                 Unbounded
@@ -109,11 +105,11 @@ mod service {
             let entry = |account: u64, units: i64, games: u32| {
                 let magnitude = units.unsigned_abs();
                 let sign = if units < 0 { "-" } else { "" };
-                json!({
-                    "account":account.to_string(),"user":AccountNumber::new(account).to_string(),
-                    "units":units.to_string(),"games":games,
-                    "net":format!("{sign}{}.{:02}",magnitude/100,magnitude%100)
-                })
+                Ranking {
+                    account: account.to_string(), user: AccountNumber::new(account).to_string(),
+                    units: units.to_string(), games,
+                    net: format!("{sign}{}.{:02}", magnitude / 100, magnitude % 100),
+                }
             };
             let me = account.parse::<u64>().ok().map(|id| {
                 let row = table.get_index_pk().get(&id);
@@ -134,7 +130,7 @@ mod service {
             if entries.next().is_none() {
                 next.clear();
             }
-            json!({"rows":rows,"next":next,"me":me}).to_string()
+            Rankings { rows, next, me }
         }
         fn allocation(&self, session: String, account: String) -> Vec<String> {
             if session.len() == 64 {
@@ -151,34 +147,38 @@ mod service {
             }
             vec![]
         }
-        fn inspect(&self, session: String) -> String {
+        fn inspect(&self, session: String) -> Snapshot {
             let (network, now) = block();
             let room = if session.len() == 64 {
                 let reward = AwardTable::with_service(APP).get_index_pk().get(&session);
-                let shares:Vec<_>=ShareTable::with_service(APP).get_index_pk().range((session.clone(),0)..=(session.clone(),511)).map(|s|
-                    json!({"index":s.index,"hash":s.hash,"window":s.window,"nonce":s.nonce.to_string(),"weight":s.weight.to_string()})).collect();
-                RoomTable::with_service(APP).get_index_pk().get(&session).map(|r|json!({
-                    "shares":shares,
-                    "winners":r.winners(),
-                    "rounds":reward.as_ref().map(|a|a.scheduled()),
-                    "power":reward.as_ref().map(|a|a.power()),
-                    "eligible":reward.as_ref().map(|a| if r.status == "settled" {
-                        r.payouts.iter().any(|v| *v > 0)
-                    } else {
-                        r.status == "active" && a.eligible_at(now)
-                    }),
-                    "started":reward.as_ref().map(|a|a.started),
-                    "session": r.session,"token":r.token,"ante":r.ante.to_string(),"accounts":r.accounts,
-                    "keys":r.keys,"commitments":r.commitments,"nonce":r.nonce,"status":r.status,
-                    "joined":r.joined, "responded":r.responded, "claimed":r.claimed, "deadline":r.deadline,
-                    "sequence":r.sequence,"hash":r.hash,"balances":r.balances,
-                    "payouts":r.payouts.iter().map(u64::to_string).collect::<Vec<_>>(),
-                }))
+                RoomTable::with_service(APP).get_index_pk().get(&session).map(|r| {
+                    let shares = ShareTable::with_service(APP).get_index_pk()
+                        .range((session.clone(), 0)..=(session.clone(), 511))
+                        .map(|s| ProofShare {
+                            index: s.index, hash: s.hash, window: s.window,
+                            nonce: s.nonce.to_string(), weight: s.weight.to_string(),
+                        }).collect();
+                    Settlement {
+                        shares, winners: r.winners(),
+                        rounds: reward.as_ref().map(|a| a.scheduled()),
+                        power: reward.as_ref().map(|a| a.power()),
+                        eligible: reward.as_ref().map(|a| if r.status == "settled" {
+                            r.payouts.iter().any(|v| *v > 0)
+                        } else {
+                            r.status == "active" && a.eligible_at(now)
+                        }),
+                        started: reward.as_ref().map(|a| a.started),
+                        session: r.session, token: r.token, ante: r.ante.to_string(), accounts: r.accounts,
+                        keys: r.keys, commitments: r.commitments, nonce: r.nonce, status: r.status,
+                        joined: r.joined.into(), responded: r.responded.into(), claimed: r.claimed.into(),
+                        deadline: r.deadline, sequence: r.sequence, hash: r.hash, balances: r.balances,
+                        payouts: r.payouts.iter().map(u64::to_string).collect(),
+                    }
+                })
             } else {
                 None
             };
-            json!({"network":network,"sandbox":TEST_NETWORK,"now":now,"room":room})
-                .to_string()
+            Snapshot { network, sandbox: TEST_NETWORK, now, room }
         }
     }
     #[action]

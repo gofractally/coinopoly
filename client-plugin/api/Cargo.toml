@@ -1,5 +1,5 @@
 [dependencies]
-psibase_client_plugin = { path = "../../../../../rust/psibase_client_plugin" }
+psibase_client_plugin = { workspace = true }
 psio = { workspace = true }
 
 [lib]

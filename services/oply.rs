@@ -507,10 +507,8 @@ pub mod service {
         WORK_BATCH,
     };
     use psibase::services::tokens::{Address, Kind, Proxies, Terms, TokenSettings, TransferFlags};
-    use psibase::services::{
-        token_types::{Precision, Quantity, TokenName},
-        tokens, transact, verify_r1,
-    };
+    use tokens_service as tokens;
+    use psibase::services::{token_types::{Precision, Quantity, TokenName}, transact, verify_r1};
     use psibase::*;
 
     fn check(cond: bool, why: &str) {
@@ -922,45 +920,29 @@ pub mod service {
         tokens::Wrapper::call().setState(token, tokens::STATE_ACCEPT);
     }
 
-    // The pinned chain names checkers by all 32 bytes of the stored code
-    // hash. The SDK's older Claim names a service. Keep the wire contract
-    // explicit in both directions until the SDK contains this definition.
-    #[derive(psio::PsszPack, psio::PsszUnpack)]
-    struct ChainClaim {
-        verifier: Checksum256,
-        raw_data: Vec<u8>,
-    }
-
-    #[derive(psio::PsszPack, psio::PsszUnpack)]
-    struct ChainTransaction {
-        tapos: Tapos,
-        actions: Vec<Action>,
-        claims: Vec<ChainClaim>,
-    }
-
     // One exact order with a session-specific memo. Replay cannot credit another
     // seat or table. A second join for this seat would revert the transaction.
     fn payment(token: u32, ante: u64, expected_memo: String) {
         let payer = get_sender();
-        let order = get_current_action();
-        let bytes = native::call(get_service(), transact::SERVICE,
-            MethodNumber::from("getTransaction"), &psio::to_pssz(&()), 0)
-            .unwrap_or_else(|_| abort_message("Cannot read transaction"));
-        let tx: ChainTransaction = psio::from_pssz(&bytes)
-            .unwrap_or_else(|_| abort_message("Invalid transaction layout"));
+        let order = psio::to_pssz(&get_current_action());
+        let read = transact::Wrapper::pack_from(get_service()).getTransaction();
+        let bytes = call_or_abort(read.sender, read.service, read.method, &read.rawData, 0);
+        // Transact has validated this record. Borrow its actions and only
+        // decode the transfer immediately preceding this join.
+        let actions = psio::PsszView::<Transaction>::trusted(&bytes).actions();
         let from = Address::own(payer);
         let to = Address::own(APP);
         check(
-            tx.actions.windows(2).any(|pair| {
-                let [pay, join] = pair else { return false };
-                if join != &order
-                    || pay.sender != payer
-                    || pay.service != tokens::SERVICE
-                    || pay.method != MethodNumber::from("transfer")
+            (1..actions.len()).any(|i| {
+                let pay = actions.get(i - 1);
+                if actions.get(i).bytes() != order.as_slice()
+                    || pay.sender().bytes() != payer.value.to_le_bytes()
+                    || pay.service().bytes() != tokens::SERVICE.value.to_le_bytes()
+                    || pay.method().bytes() != MethodNumber::from("transfer").value.to_le_bytes()
                 {
                     return false;
                 }
-                let Ok(args) = psio::from_pssz::<tokens::action_structs::transfer>(&pay.rawData)
+                let Ok(args) = psio::from_pssz::<tokens::action_structs::transfer>(pay.rawData().bytes())
                 else {
                     return false;
                 };
@@ -1389,9 +1371,9 @@ pub mod service {
             .unwrap_or_else(|| abort_message("Missing verify-r1 service"));
         check(code.codeNum == verify_r1::SERVICE && code.codeHash != [0; 32]
             && code.flags & CodeRow::IS_VERIFY != 0, "Invalid verify-r1 service");
-        let claim = ChainClaim {
+        let claim = Claim {
             verifier: code.codeHash,
-            raw_data: [DER.to_vec(), decode(key, 33)].concat(),
+            rawData: [DER.to_vec(), decode(key, 33)].concat(),
         };
         let reply = native::call(get_service(), verify_r1::SERVICE,
             MethodNumber::from("verifySys"), &psio::to_pssz(&(digest, claim, signature)), 0)

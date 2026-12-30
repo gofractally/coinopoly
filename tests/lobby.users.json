@@ -4,9 +4,9 @@
   "services":{"oply":"server/oply.wasm","oply+1":"server/oply-query.wasm"},
   "users":["alice","bob","carol"],
   "steps":[
-    {"as":"alice","call":"inspect","args":{"session":""},"expect":{"0":"alice"}},
-    {"as":"bob","call":"inspect","args":{"session":""},"expect":{"0":"bob"}},
-    {"as":"carol","call":"inspect","args":{"session":""},"expect":{"0":"carol"}},
+    {"as":"alice","call":"inspect","args":{"session":""},"expect":{"user":"alice"}},
+    {"as":"bob","call":"inspect","args":{"session":""},"expect":{"user":"bob"}},
+    {"as":"carol","call":"inspect","args":{"session":""},"expect":{"user":"carol"}},
     {"as":"alice","call":"list_game","args":{"code":"012345abcdef","seats":2}},
     {"as":"bob","call":"list_game","args":{"code":"abcd01234567","seats":3}},
     {"as":"carol","call":"list_game","args":{"code":"bad","seats":1},"reject":"Invalid practice table"},

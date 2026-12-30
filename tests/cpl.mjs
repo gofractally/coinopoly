@@ -13,8 +13,8 @@ Date.now = () => now * 1000
 const lab = await createSandbox(sdk, release)
 const { call } = lab
 const oplyTokenId = lab.hasTestToken ? 3 : 2
-const board = async (user = 'alice', after = '', first = 25) =>
-  JSON.parse(await call(user, 'leaderboard', { after, first }))
+const board = (user = 'alice', after = '', first = 25) =>
+  call(user, 'leaderboard', { after, first })
 const score = (user, units, games) => ({
   account: group.args.accounts[group.users.indexOf(user)],
   user,
@@ -68,7 +68,7 @@ const gift = (amount, allow = true) =>
     return allow
   })
 try {
-  assert.equal(await call('alice', 'work_round', { window: 0 }), 'null')
+  assert.equal(await call('alice', 'work_round', { window: 0 }), null)
   await assert.rejects(
     call('alice', 'prove', {
       session: duel.cert.session,
@@ -95,7 +95,7 @@ try {
   await assert.rejects(faucet(), /disabled/i)
   for (const user of people) assert.equal(await call(user,'oply_inbox'),'0.00')
   const inspect = async (session) =>
-    JSON.parse((await call('alice', 'inspect', { session }))[2]).room
+    (await call('alice', 'inspect', { session })).info.room
   const free = async (fixture) => {
     const { users, args, cert, invalid } = fixture
     const { session } = cert
@@ -304,7 +304,7 @@ try {
 
   const seats = await Promise.all([newSeat(), newSeat()])
   const accounts = await Promise.all(
-    people.map(async (u) => (await call(u, 'inspect', { session: '' }))[1]),
+    people.map(async (u) => (await call(u, 'inspect', { session: '' })).account),
   )
   const terms = {
     network: fixture,
@@ -350,7 +350,7 @@ try {
     )
   await assert.rejects(get('bob', 800, false), /declined/i)
   assert.equal(
-    JSON.parse((await call('bob', 'inspect', { session }))[2]).room.claimed,
+    (await call('bob', 'inspect', { session })).info.room.claimed,
     0,
   )
   await get('bob', 800)

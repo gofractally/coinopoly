@@ -18,9 +18,8 @@ Date.now = () => start + plus * 1000
 const lab = await createSandbox(sdk, release)
 const call = lab.call
 const inspect = async (user, session = '') => {
-  const [name, id, json] = await call(user, 'inspect', { session })
+  const { user: name, account: id, info } = await call(user, 'inspect', { session })
   assert.equal(name, user)
-  const info = JSON.parse(json)
   assert.equal(info.network, lab.snapshot().chain)
   assert.equal(info.network, await lab.call(user, 'network'))
   return { ...info, id }

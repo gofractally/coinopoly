@@ -220,12 +220,12 @@ const readField = async (key, selection) => {
   )
   const data = JSON.parse(new TextDecoder().decode(result.body))
   assert(!data.errors?.length, JSON.stringify(data))
-  return JSON.parse(data.data[key])
+  return data.data[key]
 }
 const ranked = async () =>
-  (await readField('leaderboard', 'leaderboard(account:"",after:"",first:100)')).rows
+  (await readField('leaderboard', 'leaderboard(account:"",after:"",first:100) { rows { account } }')).rows
 const inspect = async (cert) =>
-  (await readField('inspect', 'inspect(session:"' + cert.session + '")')).room
+  (await readField('inspect', 'inspect(session:"' + cert.session + '") { room { status power eligible claimed payouts rounds started } }')).room
 const vector = JSON.parse(
   await readFile(join(release, 'interfaces/oply/vectors/pssz.json')),
 ).actions

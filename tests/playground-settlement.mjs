@@ -29,9 +29,10 @@ async function read(path, body) {
   })
 }
 async function inspect(session='') {
-  const response=await read('/graphql','{inspect(session:"'+session+'")}')
+  const fields=session ? 'room { status }' : 'network sandbox'
+  const response=await read('/graphql','{ inspect(session:"'+session+'") { '+fields+' } }')
   assert(!response.errors,JSON.stringify(response.errors))
-  return JSON.parse(response.data.inspect)
+  return response.data.inspect
 }
 const network=(await read('/common/chainid')).toLowerCase()
 assert.equal(network,expected)

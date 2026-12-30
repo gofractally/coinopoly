@@ -51,8 +51,8 @@ let paid=0
 
 async function wallet(actor,method,data) {
   if (method==='info') {
-    const [user,account,json]=await lab.call(actor,'inspect',{session:data})
-    return {...JSON.parse(json),user,account}
+    const {user,account,info}=await lab.call(actor,'inspect',{session:data})
+    return {...info,user,account}
   }
   if (method==='join') return lab.call(actor,method,data,row=>{
     assert.equal(row.user,actor)

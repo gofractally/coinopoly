@@ -178,16 +178,19 @@ pub enum Ui {
     LobbyChanged { time: u32 },
 }
 
+pub mod projections;
+
 pub mod query {
+    use crate::projections::{MiningWindow, Rankings, Snapshot};
     use crate::{Lobby, Stake};
     pub trait Read {
         fn lobby(&self) -> Lobby;
         fn stake(&self, id: String) -> Option<Stake>;
         fn my_stakes(&self, account: String) -> Vec<Stake>;
-        fn work(&self, window: u32) -> String;
-        fn leaderboard(&self, account: String, after: String, first: u32) -> String;
+        fn work(&self, window: u32) -> Option<MiningWindow>;
+        fn leaderboard(&self, account: String, after: String, first: u32) -> Rankings;
         fn allocation(&self, session: String, account: String) -> Vec<String>;
-        fn inspect(&self, session: String) -> String;
+        fn inspect(&self, session: String) -> Snapshot;
     }
     pub struct Query(pub Box<dyn Read>);
     #[psio::graphql_object]
@@ -206,12 +209,12 @@ pub mod query {
             self.0.my_stakes(account)
         }
         /// Current or specified active PoWer Play round on an opted-in network.
-        fn work(&self, window: u32) -> String {
+        fn work(&self, window: u32) -> Option<MiningWindow> {
             self.0.work(window)
         }
         /// Cumulative net OPLY from fully attested games, highest first.
         /// Includes zero and negative scores. Pass the previous page's next cursor.
-        fn leaderboard(&self, account: String, after: String, first: u32) -> String {
+        fn leaderboard(&self, account: String, after: String, first: u32) -> Rankings {
             self.0.leaderboard(account, after, first)
         }
         /// Settled token ID and payout in minimum units for the given participant.
@@ -221,7 +224,7 @@ pub mod query {
         /// Public settlement state and block time. A disputed room exposes
         /// its sequence, hash, balances, deadline and current confirmation
         /// bitmap (responded). An empty ID returns the network only.
-        fn inspect(&self, session: String) -> String {
+        fn inspect(&self, session: String) -> Snapshot {
             self.0.inspect(session)
         }
     }

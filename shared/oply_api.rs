@@ -17,6 +17,17 @@ pub struct Ring {
     pub inside: u32,
 }
 
+pub mod projections;
+use projections::{MiningWindow, Rankings, Snapshot};
+use live::{Lobby, Stake};
+
+#[derive(Clone, psio::PsszPack, psio::PsszUnpack, psio::ToPsszSchema, psio::JsonText)]
+pub struct Inspection {
+    pub user: String,
+    pub account: String,
+    pub info: Snapshot,
+}
+
 interface! {
     pub trait Api = "oply" {
         fn login(user: String, service: String, chain: String);
@@ -28,9 +39,9 @@ interface! {
         fn pql(query: Vec<u8>) -> Vec<u8>;
         fn live(query: Vec<u8>) -> psibase_client_plugin::live::Live;
         /// Read public games and the selected account's funded seats. Reads never post presence.
-        fn lobby() -> String;
+        fn lobby() -> Lobby;
         /// Read one funded listing, including closed listings missing from the public feed.
-        fn stake(id: String) -> String;
+        fn stake(id: String) -> Option<Stake>;
         /// Approve exactly one Wallet deposit and reserve one seat atomically.
         fn stake_seat(id: String, seats: u8, token: u32, ante: u64, create: bool) -> String;
         /// Confirm the full game roster and keys against an already paid seat.
@@ -61,7 +72,7 @@ interface! {
         fn ai_review(provider:String, model:String, connection:String, text:String, policy:String) -> String;
         fn ai_poll(id:String) -> String;
         fn ai_cancel(id:String);
-        fn inspect(session:String) -> Vec<String>;
+        fn inspect(session:String) -> Inspection;
         fn resolve(user: String) -> Vec<String>;
         fn add_contact(user: String, account: String) -> bool;
         fn pick_contact() -> String;
@@ -79,11 +90,11 @@ interface! {
         fn oply_inbox() -> String;
         fn collect_oply() -> String;
         fn send_oply(user: String, amount: String) -> String;
-        fn leaderboard(after: String, first: u32) -> String;
+        fn leaderboard(after: String, first: u32) -> Rankings;
         fn token(id: u32) -> Vec<String>;
         fn tokens() -> Vec<Vec<String>>;
         fn read_wallet() -> bool;
-        fn work_round(window:u32) -> String;
+        fn work_round(window:u32) -> Option<MiningWindow>;
         fn prove(session:String,index:u32,hash:String,window:u32,nonce:String) -> String;
         fn award(session:String,window:u32) -> String;
         fn enroll(network:String, accounts:Vec<String>, token:u32, ante:u64, keys:Vec<String>, commitments:Vec<String>, nonce:String, rounds:u32) -> String;
@@ -101,7 +112,7 @@ interface! {
 }
 pub mod live {
     #[allow(non_snake_case)]
-    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText, psio::PsszPack, psio::PsszUnpack, psio::ToPsszSchema)]
     pub struct Game {
         pub host: String,
         pub code: String,
@@ -115,7 +126,7 @@ pub mod live {
         pub text: String,
         pub id: String,
     }
-    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText, psio::PsszPack, psio::PsszUnpack, psio::ToPsszSchema)]
     pub struct Stake {
         pub id: String,
         pub seats: u32,
@@ -129,7 +140,7 @@ pub mod live {
         pub claimed: u32,
     }
     #[allow(non_snake_case)]
-    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText)]
+    #[derive(Clone, Default, psio::GraphqlObject, psio::JsonText, psio::PsszPack, psio::PsszUnpack, psio::ToPsszSchema)]
     pub struct Lobby {
         pub games: Vec<Game>,
         pub stakes: Vec<Stake>,
