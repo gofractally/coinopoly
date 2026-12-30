@@ -2,7 +2,7 @@
 //! Only the active Home user may approve the one-time Wallet transfer.
 mod ai;
 mod rooms;
-mod statement;
+use statement_client as statement;
 use oply_client_api::{self as api, live as view, ApiHandler};
 use api::projections::{MiningWindow, Ranking, Rankings, ProofShare, Settlement, Snapshot};
 use oply_core::{

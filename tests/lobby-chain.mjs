@@ -11,7 +11,7 @@ assert(sdk && release, 'Pass a local PsiDE SDK and a Coinopoly test build')
 const { createLab } = await sdkImport(sdk, 'live.mjs')
 const { loadSchema, compileQuery, readAnswer } = await sdkImport(sdk, 'sdk/pql/pql.js')
 const read = path => readFile(join(release, path))
-const schema = loadSchema(await read('client-plugin/api/schema.bin'))
+const schema = loadSchema(await read('schema/schema.bin'))
 const query = compileQuery(schema, await read('source/ui/queries/lobby.graphql').then(b => b.toString()))
 const services = await readServices(release)
 const messages = []

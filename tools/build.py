@@ -14,9 +14,19 @@ def providers(root, accounts, run):
     pinned = json.loads((root / "dependencies.lock").read_bytes())["interfaces"]
     with TemporaryDirectory() as tmp:
         for name in pinned:
-            files = (accounts / (name + ".json"),
-                     accounts / "service" / (name + ".json"),
-                     accounts / name / "interfaces" / name / "service.schema.json")
+            files = [accounts / (name + ".json"), accounts / "service" / (name + ".json")]
+            owner = name.split("+", 1)[0]
+            release = accounts / owner
+            manifest = release / "psibase.json"
+            if manifest.is_file():
+                data = json.loads(manifest.read_bytes())
+                for module, suffix in data["code"].items():
+                    if data["account"] + suffix != name:
+                        continue
+                    source = Path(module)
+                    if source.parent != Path("server") or source.suffix != ".wasm":
+                        raise SystemExit(f"Invalid service module for @{name}")
+                    files.append(release / source.with_suffix(".schema.json"))
             path = next((p for p in files if p.is_file()), None)
             if path is None:
                 raise SystemExit(f"Missing @{name} schema under {accounts}")
@@ -39,7 +49,7 @@ def main():
     parser.add_argument("--sdk", type=Path, default=os.environ.get("PSIDK_HOME"),
                         help="Installed PsiSDK root holding psidk and ide/")
     parser.add_argument("--out", type=Path, help="New directory outside this checkout")
-    parser.add_argument("--providers", type=Path, help="Provider directory with NAME.json or NAME/interfaces/NAME/service.schema.json")
+    parser.add_argument("--providers", type=Path, help="Provider directory with NAME.json or per-account release folders")
     parser.add_argument("--check-only", action="store_true", help="Check providers without a build")
     parser.add_argument("--clean", action="store_true", help="Bypass build caches")
     args = parser.parse_args()

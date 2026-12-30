@@ -1,7 +1,7 @@
 //! Token escrow. Every seat authorizes the same session with its wallet.
 //! Only an all-seat checkpoint can change the starting cash distribution.
 mod power;
-mod statement;
+use statement_service as statement;
 // Apply to every public write, including direct service calls. Normalize a
 // bounded copy for matching only. The original text is displayed unchanged.
 mod lobby_policy {

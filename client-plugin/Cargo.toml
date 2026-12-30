@@ -1,4 +1,5 @@
 [dependencies]
+statement-client = { path = "../libraries/statement-client" }
 event-wire = { workspace = true }
 oply-client-api = { path = "api", version = "0.29.0" }
 oply-core = { path = "../core", version = "0.29.0" }

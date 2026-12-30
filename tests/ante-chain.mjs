@@ -12,7 +12,7 @@ import { basic as duel } from './oply-full.mjs'
 const [sdk, release] = process.argv.slice(2)
 assert(sdk && release, 'Pass a local PsiDE SDK and a disposable Coinopoly build')
 const { loadSchema, compileQuery, readAnswer } = await sdkImport(sdk, 'sdk/pql/pql.js')
-const schema = loadSchema(await readFile(join(release, 'client-plugin/api/schema.bin')))
+const schema = loadSchema(await readFile(join(release, 'schema/schema.bin')))
 const liveQuery = compileQuery(schema, await readFile(join(release, 'source/ui/queries/lobby.graphql'), 'utf8'))
 const clock = Date.now
 let now = duel.now
