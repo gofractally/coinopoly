@@ -1,7 +1,7 @@
 //! Chat public room client. The calling plugin signs after Chat reviews the line.
 //! Pair this binding with the standard Vault statement helper.
 #![allow(dead_code)]
-use psibase_client_plugin::{self as pcp, host, live::Live, Error, Remote, Result};
+use psibase_client_plugin::{self as pcp, host, live::Live, method, Error, Remote, Result};
 use psio::{PsszPack, PsszUnpack};
 
 pub const LIVE: &[u8; 4] = b"AR01";
@@ -63,6 +63,6 @@ pub async fn get_or_create_post(room: String, text: String) -> Result<String> {
         return Err(Error::new("Could not sign the post with the selected account"));
     }
     let mut tx = host::transaction();
-    tx.add("postRoom", psio::to_pssz(&(room, text, proof)));
-    Ok(tx.submit().await?.id)
+    tx.add(method!("postRoom"), psio::to_pssz(&(room, text, proof)));
+    Ok(tx.submit().await?.id.map(psio::to_hex_lower).unwrap_or_default())
 }

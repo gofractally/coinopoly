@@ -9,7 +9,9 @@ use oply_core::{
     memo, seat_memo, session_id, OPLY_INBOX, OPLY_LABEL, OPLY_UNITS, EX, NATIVE_POWER,
     TEST_NETWORK, WORK_BATCH,
 };
-use psibase_client_plugin::{self as pcp, envelope, host, kind, live::Live, Error, Remote, Result};
+use psibase_client_plugin::{
+    self as pcp, envelope, host, kind, live::Live, method, Error, MethodNumber, Remote, Result,
+};
 use psibase_client_plugin::names::kept;
 use psio::to_pssz;
 use tokens_client_api as wallet;
@@ -362,11 +364,11 @@ fn token_row(t: wallet::TokenInfo, balance: String) -> Vec<String> {
     ]
 }
 
-async fn act(method: &str, bytes: Vec<u8>) -> Result<String> {
+async fn act(method: MethodNumber, bytes: Vec<u8>) -> Result<String> {
     signed()?;
     let mut tx = host::transaction();
     tx.add(method, bytes);
-    Ok(tx.submit().await?.id)
+    Ok(tx.submit().await?.id.map(psio::to_hex_lower).unwrap_or_default())
 }
 
 fn is_oply(t: &wallet::TokenInfo) -> bool {
@@ -406,14 +408,14 @@ fn inbox(user: &str) -> wallet::Address {
 // Never submit a bare payment. The service checks the adjacent transfer
 // and credits that account, token, amount and memo in the same transaction.
 async fn deposit(
-    user: &str, token: u32, ante: u64, note: String, method: &str, args: Vec<u8>,
+    user: &str, token: u32, ante: u64, note: String, method: MethodNumber, args: Vec<u8>,
 ) -> Result<String> {
     let wallet = wallet::api::Proxy(Remote::new(wallet::SERVICE).timeout(0));
     let amount = wallet.to_decimal(token, ante).await?;
     unchanged(user)?;
     let tx = host::open_transaction().await?;
     let ready = async {
-        tx.add("prepare", to_pssz(&(token,))).await?;
+        tx.add(method!("prepare"), to_pssz(&(token,))).await?;
         if !wallet.request_payment(
             token, amount, wallet::Address::own(user),
             wallet::Address::own(api::SERVICE), note, None, "/".into(),
@@ -428,7 +430,7 @@ async fn deposit(
         let _ = tx.drop().await;
         return Err(e);
     }
-    Ok(tx.submit().await?.id)
+    Ok(tx.submit().await?.id.map(psio::to_hex_lower).unwrap_or_default())
 }
 
 // One Wallet action per request. Incoming funds can only go to the
@@ -440,7 +442,7 @@ async fn oply_payment(
     amount: String,
     recipient: Option<String>,
     note: String,
-    before: Option<(&str, Vec<u8>)>,
+    before: Option<(MethodNumber, Vec<u8>)>,
 ) -> Result<String> {
     let (from, to) = if let Some(user) = recipient {
         (wallet::Address::own(me), inbox(&user))
@@ -467,7 +469,7 @@ async fn oply_payment(
         let _ = tx.drop().await;
         return Err(e);
     }
-    Ok(tx.submit().await?.id)
+    Ok(tx.submit().await?.id.map(psio::to_hex_lower).unwrap_or_default())
 }
 
 // Advice is available to our own signed-in Home view only. Unlike escrow
@@ -715,7 +717,7 @@ impl ApiHandler for Game {
             return Err(Error::new("Invalid seat count, token or ante"));
         }
         deposit(
-            &me, token, ante, seat_memo(&id), "stakeSeat",
+            &me, token, ante, seat_memo(&id), method!("stakeSeat"),
             to_pssz(&(id, seats, token, ante, create)),
         ).await
     }
@@ -733,7 +735,7 @@ impl ApiHandler for Game {
         // This confirmation binds the paid deposit to the agreed roster
         // and session. No further Wallet payment is requested.
         act(
-            "activate",
+            method!("activate"),
             to_pssz(&(id, network, accounts, token, ante, keys, commitments, nonce)),
         ).await
     }
@@ -749,11 +751,11 @@ impl ApiHandler for Game {
                 .to_decimal(seat.token, units).await?;
             return oply_payment(
                 &me, seat.token, amount, None, seat_memo(&id),
-                Some(("refundSeat", to_pssz(&(id,)))),
+                Some((method!("refundSeat"), to_pssz(&(id,)))),
             ).await;
         }
         unchanged(&me)?;
-        act("refundSeat", to_pssz(&(id,))).await
+        act(method!("refundSeat"), to_pssz(&(id,))).await
     }
     async fn post_lobby(&self, text: String) -> Result<String> {
         signed()?;
@@ -799,7 +801,7 @@ impl ApiHandler for Game {
         draft_chat_report(&me, "report_live_message", to_pssz(&(author, text, proof))).await
     }
     async fn list_game(&self, code: String, seats: u8) -> Result<String> {
-        act("listGame", to_pssz(&(code, seats))).await
+        act(method!("listGame"), to_pssz(&(code, seats))).await
     }
     async fn ai_status(&self) -> Result<String> {
         let who = ai_user()?;
@@ -967,7 +969,7 @@ impl ApiHandler for Game {
         let me = signed()?;
         if lookup_oply().await?.is_none() {
             unchanged(&me)?;
-            act("openOply", to_pssz(&())).await?;
+            act(method!("openOply"), to_pssz(&())).await?;
         }
         let token = oply_id().await?;
         unchanged(&me)?;
@@ -975,7 +977,7 @@ impl ApiHandler for Game {
         let tx = host::open_transaction().await?;
         let result = wallet.accept_into(token, "/".into()).await;
         match result.as_deref() {
-            Ok(wallet::accepting::ADDED) if unchanged(&me).is_ok() => Ok(tx.submit().await?.id),
+            Ok(wallet::accepting::ADDED) if unchanged(&me).is_ok() => Ok(tx.submit().await?.id.map(psio::to_hex_lower).unwrap_or_default()),
             _ => {
                 let _ = tx.drop().await;
                 unchanged(&me)?;
@@ -1137,13 +1139,13 @@ impl ApiHandler for Game {
         if !NATIVE_POWER {
             return Err(Error::new("Native PowerPlay disabled"));
         }
-        act("prove", to_pssz(&(session, index, hash, window, nonce))).await
+        act(method!("prove"), to_pssz(&(session, index, hash, window, nonce))).await
     }
     async fn award(&self, session: String, window: u32) -> Result<String> {
         if !NATIVE_POWER {
             return Err(Error::new("Native PowerPlay disabled"));
         }
-        act("award", to_pssz(&(session, window))).await
+        act(method!("award"), to_pssz(&(session, window))).await
     }
     async fn enroll(
         &self,
@@ -1171,7 +1173,7 @@ impl ApiHandler for Game {
             return Err(Error::new("Invalid free game registration"));
         }
         act(
-            "enroll",
+            method!("enroll"),
             to_pssz(&(
                 network,
                 accounts,
@@ -1213,12 +1215,12 @@ impl ApiHandler for Game {
         let bytes = to_pssz(&(session, hash, balances, rolls, windows, nonces, signatures));
         if no_work {
             unchanged(&me)?;
-            return act("attest", bytes).await;
+            return act(method!("attest"), bytes).await;
         }
         let mut txid = String::new();
         for _ in (0..count).step_by(if NATIVE_POWER { count } else { WORK_BATCH }) {
             unchanged(&me)?;
-            txid = act("attest", bytes.clone()).await?;
+            txid = act(method!("attest"), bytes.clone()).await?;
         }
         Ok(txid)
     }
@@ -1250,7 +1252,7 @@ impl ApiHandler for Game {
             &nonce,
         );
         deposit(
-            &user, token, ante, memo(&session), "join",
+            &user, token, ante, memo(&session), method!("join"),
             to_pssz(&(network, accounts, token, ante, keys, commitments, nonce)),
         ).await
     }
@@ -1264,24 +1266,24 @@ impl ApiHandler for Game {
         signatures: Vec<String>,
     ) -> Result<String> {
         act(
-            "submit",
+            method!("submit"),
             to_pssz(&(session, sequence, hash, balances, closing, signatures)),
         )
         .await
     }
     async fn respond(&self, session: String) -> Result<String> {
-        act("respond", to_pssz(&(session,))).await
+        act(method!("respond"), to_pssz(&(session,))).await
     }
     async fn confirm(&self, session: String, sequence: u32, hash: String) -> Result<String> {
         // Send exactly what the player reviewed. The ledger rejects this
         // confirmation if a newer submission arrived in the meantime.
-        act("confirm", to_pssz(&(session, sequence, hash))).await
+        act(method!("confirm"), to_pssz(&(session, sequence, hash))).await
     }
     async fn finalize(&self, session: String) -> Result<String> {
-        act("finalize", to_pssz(&(session,))).await
+        act(method!("finalize"), to_pssz(&(session,))).await
     }
     async fn cancel(&self, session: String) -> Result<String> {
-        act("cancel", to_pssz(&(session,))).await
+        act(method!("cancel"), to_pssz(&(session,))).await
     }
     async fn claim(&self, session: String) -> Result<String> {
         let me = signed()?;
@@ -1313,17 +1315,17 @@ impl ApiHandler for Game {
                     amount,
                     None,
                     memo(&session),
-                    Some(("claim", to_pssz(&(session,)))),
+                    Some((method!("claim"), to_pssz(&(session,)))),
                 )
                 .await;
             }
         }
         unchanged(&me)?;
-        act("claim", to_pssz(&(session,))).await
+        act(method!("claim"), to_pssz(&(session,))).await
     }
 }
 pcp::export! {
-    contract: 2,
+    contract: 4,
     interfaces:[api::api::Tag], tables:[],
     dispatch: |m:pcp::Incoming| async move { api::api_dispatch(&Game,&m.method,&m.body).await },
 }
