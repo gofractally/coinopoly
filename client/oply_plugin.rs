@@ -1325,7 +1325,7 @@ impl ApiHandler for Game {
     }
 }
 pcp::export! {
-    contract: 4,
+    contract: 6,
     interfaces:[api::api::Tag], tables:[],
     dispatch: |m:pcp::Incoming| async move { api::api_dispatch(&Game,&m.method,&m.body).await },
 }
