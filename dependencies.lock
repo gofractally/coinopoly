@@ -134,10 +134,10 @@
     },
     "libraries/statement-client": {
       "publisher": "chat",
-      "handle": "bafybeigxr3frsztcaey27eb6q2szndewtuaukca7dtroszgeylvapa73zq",
-      "revision": "651fc775bcb4af15f5e97645b2d1c275456f3f5a",
+      "handle": "bafybeig5rfp3q3wnqkjfaqkqzhyg3clj2lpmcm3ir5eew35bcfzm2vy7by",
+      "revision": "d3204ef209cfb64c144d133d3c0b5f215d610d51",
       "locations": [
-        "https://github.com/gofractally/chat/tree/651fc775bcb4af15f5e97645b2d1c275456f3f5a/libraries/statement-client"
+        "https://github.com/gofractally/chat/tree/d3204ef209cfb64c144d133d3c0b5f215d610d51/libraries/statement-client"
       ]
     },
     "libraries/statement-service": {
