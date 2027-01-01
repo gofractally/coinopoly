@@ -375,7 +375,7 @@ impl Ticket {
         let mut bytes = self.message(FINAL, nonce);
         bytes.extend_from_slice(&low.to_le_bytes());
         bytes.extend_from_slice(&high.to_le_bytes());
-        psibase::sha256(&bytes)
+        psibase::sha256(&bytes).0
     }
 }
 
@@ -401,13 +401,13 @@ pub fn qualifies(
     {
         return false;
     }
-    let seed = sha256(format!("cryptopoly/pwp/fixture/v1|{}|{window}", block().0).as_bytes());
+    let seed = sha256(format!("cryptopoly/pwp/fixture/v1|{}|{window}", block().0).as_bytes()).0;
     let ticket = Ticket {
         seed,
         difficulty: 14,
         owner,
     };
-    let mut round = Reference::new(&seed, |page| sha256(page));
+    let mut round = Reference::new(&seed, |page| sha256(page).0);
     let (lo, hi) = round.run(ticket.input(nonce));
     let digest = ticket.digest(nonce, lo, hi);
     u16::from_be_bytes([digest[0], digest[1]]).leading_zeros() >= GAME_BITS as u32

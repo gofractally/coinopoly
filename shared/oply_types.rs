@@ -50,7 +50,7 @@ pub fn native_installed() -> bool {
     let db = KvHandle::new(DbId::Native, &[], KvMode::Read);
     kv_get::<psibase::CodeRow, _>(&db, &psibase::code_key(PWP))
         .unwrap()
-        .is_some_and(|code| hex(&code.codeHash) == PWP_CODE)
+        .is_some_and(|code| hex(&code.codeHash.0) == PWP_CODE)
 }
 
 pub fn active_round(window: u32) -> Option<WorkRound> {
@@ -158,7 +158,7 @@ pub fn session_id(
         commitments.join(","),
         nonce
     );
-    hex(&sha256(input.as_bytes()))
+    hex(&sha256(input.as_bytes()).0)
 }
 
 pub fn memo(session: &str) -> String {

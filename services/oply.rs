@@ -1692,7 +1692,7 @@ pub mod service {
             nonces.join(",")
         );
         let digest = sha256(message.as_bytes());
-        let id = oply_core::hex(&digest);
+        let id = oply_core::hex(&digest.0);
         if room.status == "settled" {
             check(
                 award.completed == id,
